@@ -37,7 +37,8 @@ final class MenuChartTimeRangeSelectionStore {
 
     func selectedTimeRange(for symbol: String) -> MenuChartTimeRange {
         guard let rawValue = defaults.string(forKey: key(for: symbol)),
-              let range = MenuChartTimeRange(rawValue: rawValue) else {
+              let range = MenuChartTimeRange(rawValue: rawValue),
+              MenuChartTimeRange.menuRanges.contains(range) else {
             return .day
         }
         return range
@@ -446,10 +447,13 @@ struct MenuPriceChartView: View {
     private var headerView: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(symbol)
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                HStack(spacing: 5) {
+                    Text(symbol)
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    InstrumentLogo(symbol: symbol, size: 28)
+                }
                 Text(metrics.exchangeName)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -514,7 +518,7 @@ struct MenuPriceChartView: View {
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .frame(width: 18, height: 18)
-                            .background(StockbarPalette.hoverFill, in: Circle())
+                            .stockbarSurface(.pill, in: Circle())
                     }
                     .buttonStyle(.plain)
                     .help("Edit units")
@@ -604,7 +608,7 @@ struct MenuPriceChartView: View {
             }
         }
         .padding(10)
-        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .stockbarSurface(.notice, tint: .orange, cornerRadius: 10)
         .accessibilityElement(children: .combine)
     }
 

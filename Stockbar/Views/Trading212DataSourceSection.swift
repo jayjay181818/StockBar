@@ -3,6 +3,9 @@ import SwiftUI
 @MainActor
 struct Trading212DataSourceSection: View {
     let dataModel: DataModel
+    /// Why the card is inactive, shown as a pill at its top right; nil while
+    /// Trading 212 can be used.
+    var inactiveNote: String?
 
     @State private var settings = Trading212StoredSettings.defaults
     @State private var apiKey = ""
@@ -75,7 +78,16 @@ struct Trading212DataSourceSection: View {
             HStack {
                 Text("Broker / Portfolio Provider")
                     .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
+                if let inactiveNote {
+                    Text(inactiveNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                        .stockbarPill()
+                }
                 Toggle("Enable Trading 212", isOn: binding(\.isEnabled))
                     .toggleStyle(.switch)
             }
@@ -262,7 +274,8 @@ struct Trading212DataSourceSection: View {
     }
 
     private var actionRow: some View {
-        HStack(spacing: 12) {
+        // Wraps rather than truncating at Settings' shared width.
+        StockbarWrappingRow(spacing: 12) {
             Button {
                 testConnection()
             } label: {
@@ -511,7 +524,11 @@ struct Trading212DataSourceSection: View {
         restartScheduler: Bool = true,
         runImmediately: Bool = false
     ) {
-        settingsStore.save(settingsToSave ?? settings)
+        // What was stored, not the view's copy: a binding has already put the new value there.
+        let previous = settingsStore.load()
+        let saved = settingsToSave ?? settings
+        settingsStore.save(saved)
+        dataModel.trading212SettingsDidChange(from: previous, to: saved)
         if restartScheduler {
             dataModel.restartTrading212LinkedSyncScheduler(runImmediately: runImmediately)
         }
@@ -524,6 +541,7 @@ struct Trading212DataSourceSection: View {
             apiKey = ""
             apiSecret = ""
             refreshKeychainStatus()
+            dataModel.trading212AccountDidChange()
             dataModel.restartTrading212LinkedSyncScheduler(runImmediately: false)
             statusMessage = "Trading 212 credentials saved to Keychain. The fields were cleared intentionally."
         } catch {
@@ -537,6 +555,7 @@ struct Trading212DataSourceSection: View {
             apiKey = ""
             apiSecret = ""
             refreshKeychainStatus()
+            dataModel.trading212AccountDidChange()
             dataModel.restartTrading212LinkedSyncScheduler(runImmediately: false)
             statusMessage = "Trading 212 credentials cleared from Keychain."
         } catch {
@@ -561,6 +580,7 @@ struct Trading212DataSourceSection: View {
             apiKey = ""
             apiSecret = ""
             refreshKeychainStatus()
+            dataModel.trading212AccountDidChange()
         } catch {
             statusMessage = LogRedactor.redact(error.localizedDescription)
         }

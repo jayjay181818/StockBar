@@ -94,21 +94,18 @@ struct DebugLogView: View {
                         ForEach(Array(logEntries.reversed().enumerated()), id: \.offset) { index, entry in
                             Text(entry)
                                 .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(colorForLogEntry(entry))
+                                .foregroundColor(Self.color(forLogLine: entry))
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1)
-                                .background(index % 2 == 0 ? Color.clear : Color(NSColor.controlBackgroundColor).opacity(0.3))
+                                .stockbarRow(isAlternate: index % 2 != 0)
                                 .id(index)
                         }
                     }
                 }
-                .background(Color(NSColor.textBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(StockbarPalette.cardStroke, lineWidth: 1)
-                )
+                // The log reads like a text area: the field surface.
+                .stockbarSurface(.field, cornerRadius: 8)
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     geometry.contentOffset.y <= geometry.contentInsets.top + 8
                 } action: { _, atTop in
@@ -125,8 +122,6 @@ struct DebugLogView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
         .onAppear {
             refreshLogs()
             Task {
@@ -225,15 +220,15 @@ struct DebugLogView: View {
         }
     }
     
-    private func colorForLogEntry(_ entry: String) -> Color {
+    /// Errors and warnings stand out in red and orange (their level is also
+    /// written in the line); everything else reads as ordinary text.
+    static func color(forLogLine entry: String) -> Color {
         if entry.contains("[ERROR]") {
             return .red
         } else if entry.contains("[WARNING]") {
             return .orange
-        } else if entry.contains("[INFO]") {
-            return .blue
         } else if entry.contains("[DEBUG]") {
-            return .gray
+            return .secondary
         } else {
             return .primary
         }
@@ -291,7 +286,7 @@ struct RestoreBackupView: View {
                 .disabled(isRestoring)
             }
             .padding()
-            .background(StockbarPalette.sheetHeaderFill)
+            .stockbarSurface(.sheetHeader, in: Rectangle())
 
             Divider()
 
@@ -456,7 +451,7 @@ struct BackupPreviewView: View {
                 .keyboardShortcut(.cancelAction)
             }
             .padding()
-            .background(StockbarPalette.sheetHeaderFill)
+            .stockbarSurface(.sheetHeader, in: Rectangle())
 
             Divider()
 

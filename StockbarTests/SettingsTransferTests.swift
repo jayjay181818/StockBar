@@ -468,7 +468,8 @@ final class SettingsTransferTests: XCTestCase {
             root: acceptanceRoot,
             runID: "acceptance-run-0001",
             folyncKeychainService: "com.stockbar.folync.acceptance.acceptance-run-0001",
-            liveProviderRequestsAllowed: false
+            liveProviderRequestsAllowed: false,
+            loopbackFolyncAllowed: true
         )
         let acceptancePlan = try StockbarRelauncher.launchPlan(
             runtime: acceptance, bundleURL: bundle, executableURL: executable,
@@ -483,7 +484,8 @@ final class SettingsTransferTests: XCTestCase {
         let production = StockbarAcceptanceRuntime(
             root: nil, runID: nil,
             folyncKeychainService: StockbarAcceptanceRuntime.productionFolyncKeychainService,
-            liveProviderRequestsAllowed: true
+            liveProviderRequestsAllowed: true,
+            loopbackFolyncAllowed: false
         )
         let productionPlan = try StockbarRelauncher.launchPlan(
             runtime: production, bundleURL: bundle, executableURL: executable,
@@ -534,6 +536,28 @@ final class SettingsTransferTests: XCTestCase {
         XCTAssertFalse(kept.preview.keepsDestructiveOptionsOff)
         try await already.service.apply(kept) { true }
         XCTAssertTrue(already.defaults.bool(forKey: "trading212.deleteMissingLinkedHoldings"))
+    }
+
+    func testEarningsFiguresChoicesTravelAndOnlyKnownChoicesAreImported() async throws {
+        XCTAssertEqual(SettingsTransferKeys.settingsKeys[EarningsFiguresSettings.key], .stringDictionary)
+        let source = try makeSide("source")
+        source.defaults.set(["ALPHA": "EUR", "BETA.L": "hide", "GAMMA": "GBX", "DELTA": "eur", "omega": "USD",
+                             "EPSILON": "hidden", "BAD SYM": "EUR", "ZETA": "CHF"],
+                            forKey: EarningsFiguresSettings.key)
+        let file = root.appendingPathComponent("earnings-figures.stockbarexport")
+        _ = try await source.service.export(.settingsAndKeys, password: password, to: file)
+
+        let target = try makeSide("target")
+        target.defaults.set(["OLD": "JPY"], forKey: EarningsFiguresSettings.key)
+        let prepared = try await target.service.prepareImport(from: file, password: password)
+        try await target.service.apply(prepared) { true }
+
+        XCTAssertEqual(target.defaults.dictionary(forKey: EarningsFiguresSettings.key) as? [String: String],
+                       ["ALPHA": "EUR", "BETA.L": "hide", "ZETA": "CHF"],
+                       "pence, lower-case codes and symbols, unknown words and bad symbols are dropped, not guessed")
+        let imported = (target.defaults.dictionary(forKey: EarningsFiguresSettings.key) as? [String: String]) ?? [:]
+        let choices = EarningsFiguresSettings.validated(imported).compactMapValues(EarningsFiguresChoice.init(storedValue:))
+        XCTAssertEqual(choices, ["ALPHA": .currency("EUR"), "BETA.L": .hidden, "ZETA": .currency("CHF")])
     }
 
     func testLeftoverStagedDatabaseCopiesAreRemovedAtLaunch() throws {
@@ -746,11 +770,16 @@ private final class TransferSide {
             : nil
 
         defaultsSuite = suite
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        // In memory, not the suite itself: a suite named by a path goes
+        // through cfprefsd, which on a busy CI runner has handed back a value
+        // the test had already replaced (twice: a removed key that still
+        // read as set, then a setting that read as the imported value after
+        // the rollback had put the old one back). The suite name only backs
+        // anything this class does not override, so nothing reaches the
+        // standard domain.
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
         self.defaults = defaults
-        // The service and the test share one defaults object. A second object
-        // for the same suite can briefly return a value the first has already
-        // removed, which made an assertion after an import fail now and then.
+        // The service and the test share one defaults object.
         let sharedDefaults = SharedTestDefaults(defaults)
         self.configDirectory = configDirectory
         self.configuration = configuration
@@ -786,6 +815,36 @@ private final class TransferSide {
         }
         try? folync.delete()
         try? marketData.deleteAll()
+    }
+}
+
+/// `UserDefaults` kept in a dictionary, so a test reads back exactly what was
+/// last written. The typed getters and setters (`bool`, `string`,
+/// `set(_:forKey:)` with an `Int`, and so on) go through these overrides.
+/// Like the real thing, it accepts only property-list values.
+private final class InMemoryTestDefaults: UserDefaults {
+    private let lock = NSLock()
+    private var values: [String: Any] = [:]
+
+    override func object(forKey defaultName: String) -> Any? {
+        lock.withLock { values[defaultName] }
+    }
+
+    override func set(_ value: Any?, forKey defaultName: String) {
+        guard let value else { return removeObject(forKey: defaultName) }
+        precondition(
+            PropertyListSerialization.propertyList(value, isValidFor: .binary),
+            "UserDefaults accepts only property-list values; \(defaultName) is \(type(of: value))"
+        )
+        lock.withLock { values[defaultName] = value }
+    }
+
+    override func removeObject(forKey defaultName: String) {
+        lock.withLock { _ = values.removeValue(forKey: defaultName) }
+    }
+
+    override func dictionaryRepresentation() -> [String: Any] {
+        lock.withLock { values }
     }
 }
 
@@ -969,5 +1028,360 @@ private struct RollingDigitsProbe: View {
     var body: some View {
         let _ = (seen.value = transition)
         Color.clear
+    }
+}
+
+// MARK: - Glass surfaces
+
+@MainActor
+final class StockbarSurfaceTests: XCTestCase {
+    func testEverySurfaceIsSolidUnderReduceTransparency() {
+        let solid = StockbarSurfaceAccessibility(reduceTransparency: true)
+        for scheme in [ColorScheme.light, .dark] {
+            for surface in StockbarSurface.allCases {
+                for tint in [nil, Color.orange] {
+                    let style = StockbarSurfaceStyle.resolve(surface, tint: tint, scheme: scheme, accessibility: solid)
+                    XCTAssertEqual(style.drawnOpacity, 1, accuracy: 0.001, "\(surface) \(scheme) tint \(tint != nil)")
+                    XCTAssertNil(style.highlight, "\(surface) keeps no translucent highlight")
+                }
+            }
+        }
+    }
+
+    func testIncreaseContrastStrengthensTheStrokeAndTheFill() {
+        for scheme in [ColorScheme.light, .dark] {
+            for surface in StockbarSurface.allCases {
+                let normal = StockbarSurfaceStyle.resolve(surface, scheme: scheme)
+                let strong = StockbarSurfaceStyle.resolve(surface, scheme: scheme,
+                                                          accessibility: .init(increasedContrast: true))
+                XCTAssertGreaterThan(strong.strokeWidth, normal.strokeWidth, "\(surface) \(scheme)")
+                XCTAssertGreaterThan(alpha(strong.stroke), alpha(normal.stroke), "\(surface) \(scheme)")
+                XCTAssertGreaterThanOrEqual(strong.drawnOpacity, normal.drawnOpacity, "\(surface) \(scheme)")
+            }
+        }
+    }
+
+    func testTheCardIsTranslucentAndDiffersByScheme() {
+        let light = StockbarSurfaceStyle.resolve(.card, scheme: .light)
+        let dark = StockbarSurfaceStyle.resolve(.card, scheme: .dark)
+        XCTAssertNotNil(dark.highlight, "the dark card has its faint top highlight")
+        XCTAssertNil(light.highlight, "on the white detail column a white highlight would erase the top hairline")
+        XCTAssertNotEqual(light.shadow, .clear, "a light card lifts off the white page with a soft shadow")
+        XCTAssertLessThan(light.drawnOpacity, 1)
+        XCTAssertLessThan(dark.drawnOpacity, 0.2, "a dark card is a faint tint, not a slab")
+        XCTAssertNotEqual(light, dark)
+    }
+
+    func testTheMaskedHighlightDrawsWhatTheGradientStrokeDrew() throws {
+        // The highlight is a solid hairline under a gradient mask because a
+        // gradient stroke cost about 18 MB of drawing memory on the dark
+        // Overview. It must still draw what the gradient stroke drew.
+        let highlight = try XCTUnwrap(StockbarSurfaceStyle.resolve(.card, scheme: .dark).highlight)
+        let shape = RoundedRectangle(cornerRadius: StockbarLayout.cardRadius, style: .continuous)
+        let masked = try pixels(StockbarSurfaceHighlight(shape: shape, color: highlight))
+        let stroked = try pixels(shape.strokeBorder(
+            LinearGradient(colors: [highlight, .clear], startPoint: StockbarSurfaceHighlight<RoundedRectangle>.fadeStart,
+                           endPoint: StockbarSurfaceHighlight<RoundedRectangle>.fadeEnd),
+            lineWidth: 1
+        ))
+        XCTAssertEqual(masked.count, stroked.count)
+        let largest = zip(masked, stroked).map { abs(Int($0) - Int($1)) }.max() ?? 0
+        XCTAssertLessThanOrEqual(largest, 2, "no channel of any pixel differs by more than 2 of 255")
+        XCTAssertGreaterThan(masked.max() ?? 0, 20, "the hairline is drawn at all")
+    }
+
+    func testTheHighlightFadesOutByMidCard() throws {
+        let shape = Rectangle()
+        let image = try pixels(StockbarSurfaceHighlight(shape: shape, color: .white), width: 100, height: 100, scale: 1)
+        // Alpha of the left edge's hairline (column 0), top to bottom.
+        let alpha = { (row: Int) in image[(row * 100) * 4 + 3] }
+        XCTAssertGreaterThan(alpha(1), 200, "full strength at the top")
+        XCTAssertLessThan(alpha(18), alpha(5), "fading on the way down")
+        XCTAssertEqual(alpha(40), 0, "gone by a third of the way down")
+        XCTAssertEqual(alpha(90), 0)
+    }
+
+    /// RGBA bytes of `view` drawn on its own, at `scale`.
+    private func pixels(_ view: some View, width: CGFloat = 160, height: CGFloat = 90, scale: CGFloat = 2) throws -> [UInt8] {
+        let renderer = ImageRenderer(content: view.frame(width: width, height: height))
+        renderer.scale = scale
+        let image = try XCTUnwrap(renderer.cgImage)
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let data = try XCTUnwrap(context.data)
+        return Array(UnsafeRawBufferPointer(start: data, count: image.width * image.height * 4))
+    }
+
+    func testACardHonoursTheSettingsItIsDrawnUnder() {
+        XCTAssertEqual(drawnSurface(scheme: .dark, accessibility: .init()),
+                       StockbarSurfaceStyle.resolve(.card, scheme: .dark))
+        XCTAssertEqual(drawnSurface(scheme: .light, accessibility: .init(increasedContrast: true)),
+                       StockbarSurfaceStyle.resolve(.card, scheme: .light, accessibility: .init(increasedContrast: true)))
+        let solid = drawnSurface(scheme: .light, accessibility: .init(reduceTransparency: true))
+        XCTAssertEqual(solid?.drawnOpacity ?? 0, 1, accuracy: 0.001)
+    }
+
+    func testGainAndLossDeepenOnlyInLightModeAndTheSystemColoursStay() throws {
+        XCTAssertEqual(StockbarPalette.signed(1), .green, "menu-bar titles, popovers and chart series keep the system green")
+        XCTAssertEqual(StockbarPalette.signed(-1), .red)
+        XCTAssertEqual(StockbarPalette.signedOnSurface(0, neutral: .primary), .primary)
+        XCTAssertEqual(StockbarPalette.signedOnSurface(.nan), .secondary)
+
+        let lightGain = try components(StockbarPalette.signedOnSurface(2), in: .aqua)
+        let darkGain = try components(StockbarPalette.signedOnSurface(2), in: .darkAqua)
+        let systemGreen = try components(Color(nsColor: .systemGreen), in: .darkAqua)
+        XCTAssertEqual(darkGain.green, systemGreen.green, accuracy: 0.01)
+        XCTAssertLessThan(lightGain.green, darkGain.green, "a darker green on a light card")
+        let lightLoss = try components(StockbarPalette.signedOnSurface(-2), in: .aqua)
+        XCTAssertLessThan(lightLoss.red, 0.9)
+        XCTAssertGreaterThan(lightLoss.red, lightLoss.green * 3)
+    }
+
+    private func alpha(_ color: Color) -> CGFloat {
+        NSColor(color).usingColorSpace(.sRGB)?.alphaComponent ?? 0
+    }
+
+    private func components(_ color: Color, in appearance: NSAppearance.Name) throws -> (red: CGFloat, green: CGFloat) {
+        var result: (CGFloat, CGFloat)?
+        try XCTUnwrap(NSAppearance(named: appearance)).performAsCurrentDrawingAppearance {
+            if let rgb = NSColor(color).usingColorSpace(.sRGB) { result = (rgb.redComponent, rgb.greenComponent) }
+        }
+        return try XCTUnwrap(result)
+    }
+
+    /// The surface a card's content is drawn on, read from a real hosting view.
+    private func drawnSurface(scheme: ColorScheme, accessibility: StockbarSurfaceAccessibility?) -> StockbarSurfaceStyle? {
+        let seen = SurfaceSeen()
+        let host = NSHostingView(
+            rootView: SurfaceProbe(seen: seen)
+                .stockbarCard()
+                .environment(\.stockbarSurfaceAccessibilityOverride, accessibility)
+                .environment(\.colorScheme, scheme)
+        )
+        host.frame = NSRect(x: 0, y: 0, width: 80, height: 40)
+        host.layoutSubtreeIfNeeded()
+        return seen.value
+    }
+}
+
+@MainActor
+private final class SurfaceSeen {
+    var value: StockbarSurfaceStyle?
+}
+
+private struct SurfaceProbe: View {
+    @Environment(\.stockbarSurface) private var surface
+    let seen: SurfaceSeen
+
+    var body: some View {
+        let _ = (seen.value = surface)
+        Color.clear
+    }
+}
+
+// MARK: - Range switch
+
+@MainActor
+final class StockbarSegmentedControlTests: XCTestCase {
+    func testTheArrowKeysStepThroughTheOptionsAndStopAtEitherEnd() {
+        let options = TestRange.allCases
+        XCTAssertEqual(StockbarSegmentedControl<TestRange>.step(from: .day, by: 1, in: options), .week)
+        XCTAssertEqual(StockbarSegmentedControl<TestRange>.step(from: .month, by: -1, in: options), .week)
+        XCTAssertNil(StockbarSegmentedControl<TestRange>.step(from: .month, by: 1, in: options))
+        XCTAssertNil(StockbarSegmentedControl<TestRange>.step(from: .day, by: -1, in: options))
+    }
+
+    func testItExposesOneLabelledGroupWithEachSegmentsSelectedState() {
+        let exposure = StockbarSegmentedControl<TestRange>.accessibility(
+            label: "Time range", options: TestRange.allCases, selection: .week, title: \.rawValue
+        )
+        XCTAssertEqual(exposure.label, "Time range")
+        XCTAssertEqual(exposure.segments.map(\.label), ["1D", "1W", "1M"])
+        XCTAssertEqual(exposure.segments.map(\.isSelected), [false, true, false])
+    }
+}
+
+private enum TestRange: String, CaseIterable {
+    case day = "1D", week = "1W", month = "1M"
+}
+
+// MARK: - Settings sections
+
+/// Settings' tabs are Glass cards that run the full width of the page, with
+/// macOS's grouped rows' arrangement: title and explanation on the left,
+/// the control at its natural width on the right.
+@MainActor
+final class StockbarSettingsLayoutTests: XCTestCase {
+    private let space = "settings-layout-test"
+
+    /// Lays `view` out at `size` in a real hosting view and returns the
+    /// frames its probes were given, in the root's coordinates.
+    private func frames<V: View>(of view: V, size: CGSize) -> [String: CGRect] {
+        let seen = SettingsFramesSeen()
+        let host = NSHostingView(
+            rootView: view
+                .environment(\.settingsFramesSeen, seen)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .coordinateSpace(name: space)
+        )
+        host.frame = NSRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        return seen.frames
+    }
+
+    func testEveryTabsPageRunsTheFullWidthInsideThePagePadding() throws {
+        for width in [1_000.0, 1_400.0] {
+            let seen = frames(of: StockbarSettingsPage {
+                Color.clear.frame(height: 20).settingsProbe("content", in: space)
+            }, size: CGSize(width: width, height: 300))
+            let content = try XCTUnwrap(seen["content"])
+            XCTAssertEqual(content.minX, StockbarLayout.pagePadding, accuracy: 0.5)
+            XCTAssertEqual(content.width, width - 2 * StockbarLayout.pagePadding, accuracy: 0.5,
+                           "No cap: the content takes the page's whole width at \(width) points")
+        }
+        // A page taller than the window ends with the bottom inset every page has.
+        let tall = frames(of: StockbarSettingsPage {
+            Color.clear.frame(height: 900).settingsProbe("content", in: space)
+        }, size: CGSize(width: 1_000, height: 300))
+        let content = try XCTUnwrap(tall["content"])
+        XCTAssertEqual(content.minY, 12, accuracy: 0.5, "Close under the tab bar")
+        XCTAssertEqual(StockbarSettingsPage<EmptyView>.contentInsets.bottom, StockbarLayout.pageInsets.bottom)
+    }
+
+    func testASectionsCardFillsItsWidthAndCarriesItsTitle() throws {
+        let seen = frames(of: StockbarSettingsSection("Portfolio", footer: "A footer.") {
+            StockbarSettingsRow("Color Coding") {
+                Toggle("Color Coding", isOn: .constant(true))
+            }
+            .settingsProbe("row", in: space)
+        }
+        .settingsProbe("card", in: space), size: CGSize(width: 900, height: 300))
+        let card = try XCTUnwrap(seen["card"])
+        let row = try XCTUnwrap(seen["row"])
+        XCTAssertEqual(card.width, 900, accuracy: 0.5)
+        // The card's own padding on both sides, and the row below the title.
+        XCTAssertEqual(row.minX, 18, accuracy: 0.5)
+        XCTAssertEqual(row.width, 900 - 36, accuracy: 0.5)
+        XCTAssertGreaterThan(row.minY, card.minY + 18 + 10, "The title comes first")
+    }
+
+    func testAPickerOrToggleKeepsItsNaturalWidthAtTheRowsRightEdge() throws {
+        let seen = frames(of: VStack(spacing: 0) {
+            StockbarSettingsRow("Market Indicators", detail: "Show pre-market, after-hours and closed-market indicators.") {
+                Toggle("Market Indicators", isOn: .constant(false))
+                    .toggleStyle(StockbarSettingsSwitchStyle())
+                    .settingsProbe("toggle", in: space)
+            }
+            .settingsProbe("toggleRow", in: space)
+            StockbarSettingsRow("Measure P&L Against", detail: longExplanation) {
+                basisPicker
+                    .settingsProbe("picker", in: space)
+            }
+            .settingsProbe("pickerRow", in: space)
+        }, size: CGSize(width: 700, height: 300))
+        for name in ["toggle", "picker"] {
+            let control = try XCTUnwrap(seen[name])
+            let row = try XCTUnwrap(seen[name + "Row"])
+            XCTAssertEqual(control.maxX, row.maxX, accuracy: 0.5, "\(name) sits at the row's right edge")
+            XCTAssertLessThan(control.width, 200, "\(name) does not stretch")
+            XCTAssertGreaterThan(control.width, 10)
+        }
+        // Its label is hidden from sight (VoiceOver still reads it), and a long
+        // explanation beside it does not squeeze it, even in a narrow row.
+        let natural = NSHostingView(rootView: basisPicker.labelsHidden()).fittingSize.width
+        XCTAssertEqual(try XCTUnwrap(seen["picker"]).width, natural, accuracy: 1)
+        let narrow = frames(of: StockbarSettingsRow("Measure P&L Against", detail: longExplanation) {
+            basisPicker.settingsProbe("picker", in: space)
+        }, size: CGSize(width: 320, height: 600))
+        XCTAssertEqual(try XCTUnwrap(narrow["picker"]).width, natural, accuracy: 1)
+    }
+
+    private var basisPicker: some View {
+        Picker("Measure P&L Against", selection: .constant("Cost of Current Holdings")) {
+            ForEach(["Net Deposits", "Cost of Current Holdings"], id: \.self) { Text($0).tag($0) }
+        }
+    }
+
+    private var longExplanation: String {
+        String(repeating: "Net deposits are the money you paid in less what you took out, as Folync reports them. ", count: 4)
+    }
+
+    func testATextFieldStretchesAcrossTheRestOfItsRow() throws {
+        let seen = frames(of: StockbarSettingsRow("Custom Template", stretchesControl: true) {
+            TextField("Custom Template", text: .constant(""))
+                .settingsProbe("field", in: space)
+        }
+        .settingsProbe("row", in: space), size: CGSize(width: 800, height: 100))
+        let field = try XCTUnwrap(seen["field"])
+        let row = try XCTUnwrap(seen["row"])
+        XCTAssertEqual(field.maxX, row.maxX, accuracy: 0.5)
+        XCTAssertGreaterThan(field.width, 550, "The field takes what the title leaves")
+        XCTAssertGreaterThan(field.minX, 100, "The title keeps its own width on the left")
+    }
+
+    func testTheExplanationSitsUnderItsTitleOnTheLeft() throws {
+        let seen = frames(of: StockbarSettingsRow("Logs") {
+            Button("Open Diagnostics") {}
+                .settingsProbe("button", in: space)
+        } detail: {
+            Text("View, refresh and clear Stockbar's log. Credentials are redacted.")
+                .settingsProbe("detail", in: space)
+        }
+        .settingsProbe("row", in: space), size: CGSize(width: 700, height: 100))
+        let detail = try XCTUnwrap(seen["detail"])
+        let button = try XCTUnwrap(seen["button"])
+        let row = try XCTUnwrap(seen["row"])
+        XCTAssertEqual(detail.minX, row.minX, accuracy: 0.5)
+        XCTAssertGreaterThan(detail.minY, row.minY + 8, "Under the title, not beside it")
+        XCTAssertLessThan(detail.maxX, button.minX, "The explanation stays clear of the control")
+    }
+
+    func testTheTabsKeepTheirNamesAndOrder() {
+        let titles = SettingsTab.allCases.map(\.title)
+        XCTAssertEqual(titles.first, "General")
+        let expectedOrder = ["General", "Menu Bar", "Appearance", "Connections", "Refresh", "Advanced"]
+        XCTAssertEqual(titles.filter(expectedOrder.contains), expectedOrder)
+        XCTAssertEqual(SettingsTab.dataSources.title, "Connections")
+        XCTAssertTrue(SettingsTab.allCases.allSatisfy { !$0.subtitle.isEmpty })
+    }
+}
+
+@MainActor
+private final class SettingsFramesSeen {
+    var frames: [String: CGRect] = [:]
+}
+
+private struct SettingsFramesSeenKey: EnvironmentKey {
+    static let defaultValue: SettingsFramesSeen? = nil
+}
+
+private extension EnvironmentValues {
+    var settingsFramesSeen: SettingsFramesSeen? {
+        get { self[SettingsFramesSeenKey.self] }
+        set { self[SettingsFramesSeenKey.self] = newValue }
+    }
+}
+
+/// Records the frame it is laid out at, as layout happens.
+private struct SettingsFrameProbe: View {
+    @Environment(\.settingsFramesSeen) private var seen
+    let name: String
+    let space: String
+
+    var body: some View {
+        GeometryReader { proxy in
+            let _ = seen?.frames[name] = proxy.frame(in: .named(space))
+            Color.clear
+        }
+    }
+}
+
+private extension View {
+    func settingsProbe(_ name: String, in space: String) -> some View {
+        background(SettingsFrameProbe(name: name, space: space))
     }
 }
