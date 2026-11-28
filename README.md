@@ -431,7 +431,13 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.8.2 (current): Folync chart without the wait
+### 🆕 Version 3.9.0 (current) — Portfolio redesign, activity and income
+
+- The redesigned window adds Activity, Trades, Income and Calendar. The Overview and portfolio popover show upcoming dividends and earnings.
+- Switch between Today, 1 week and 1 month to see the portfolio change and each holding’s move. Folync loads multiple holdings together and reuses recently confirmed history when you return to a period.
+- Company logos are optional in Holdings and stock popovers. See the [3.9.0 release notes](./Changelogs/release_notes_v3.9.0.md) for portfolio source support, privacy details and the updated keyboard shortcuts.
+
+### Version 3.8.2: Folync chart without the wait
 - **Portfolio chart**: With Folync, the popover and Overview chart draws the history saved from Folync's last answer at once, marked **Checking Folync**, and updates when Folync replies.
 - **Folync outages**: A period with nothing saved says **Couldn't reach Folync** instead of asking for more stored history, and the log records why a request failed.
 - See [Changelogs/release_notes_v3.8.2.md](./Changelogs/release_notes_v3.8.2.md).
@@ -584,6 +590,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: November 18, 2026 · Version 3.8.2</sub>
+<sub>Last updated: November 28, 2026 · Version 3.9.0</sub>
 
 </div>

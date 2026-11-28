@@ -1,7 +1,7 @@
 # StockBar v3.9.0 Release Notes
 
 **Status:** Implemented  
-**Date:** Not set until the release
+**Date:** 2026-11-28
 
 Stockbar has a new look throughout: a see-through window with a floating sidebar, new cards on every page, a new portfolio popover and a new Overview. There are four new pages: **Activity**, **Trades**, **Income** and **Calendar**. Holdings, Risk, Allocation, Charts, Data Health, Settings and Alerts have been reworked. A Trading 212 account that holds only cash now has a value. Idle memory is about where it was before the redesign.
 
@@ -52,6 +52,7 @@ In the redesign's test builds, the faint highlight along the top of each card in
 - From the top: the total, its change over the chosen period, the chart, the range switch (**Today**, **1 week**, **1 month**), the movers for that period, and total return beside what it is measured against.
 - On **Today**, a dotted line on the chart marks yesterday's close.
 - The movers list follows **Today**, **1 week** and **1 month**. Week and month show the price change for each holding with sufficient history. The largest gain comes first, and unknown changes show “–”.
+- Folync loads up to five holding histories at once. Returning to a period within a minute can reuse its confirmed portfolio history. A manual refresh still checks Folync.
 - The list shows as many holdings as fit below the menu bar. It scrolls when more holdings remain.
 - For partial Folync portfolio history, the headline labels the change with the dates of the available values.
 - **Next up** lists up to three dividend or earnings dates in the next 14 days. See [Calendar and Next up](#calendar-and-next-up).
