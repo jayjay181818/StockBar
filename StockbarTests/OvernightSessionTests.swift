@@ -301,4 +301,126 @@ final class DayChangeBaselineTests: XCTestCase {
         XCTAssertEqual(try baseline("FAKEUS", usWednesday, "2026-11-26T17:00:00Z"), .lastClose(99, session: "2026-11-25"))
         XCTAssertNil(DayChangeBaseline.lastClose(at: try at(now), markets: [ExchangeSessionCalendar.newYork, nil]))
     }
+
+    // MARK: - The surfaces that show a standalone 1D figure
+
+    /// Mon 30 Nov 09:13 UK: a US share in pre-market and a London share trading.
+    private func mondayMorningPortfolio() throws -> (us: RealTimeTrade, uk: RealTimeTrade, now: Date) {
+        var us = try quote("FAKEUS", time: "2026-11-27T18:00:00Z", price: 100, previous: 98,
+                           previousDate: "2026-11-25", fetched: "2026-11-28T10:00:00Z")
+        us.marketState = "PRE"
+        us.preMarketPrice = 100.5
+        let uk = try quote("FAKE.L", time: "2026-11-30T09:12:00Z", price: 205, previous: 200,
+                           previousDate: "2026-11-27", fetched: "2026-11-30T09:13:00Z")
+        return (RealTimeTrade(trade: Trade(name: "FAKEUS", position: Position(unitSize: "10", positionAvgCost: "90",
+                                                                             currency: "USD", costCurrency: "USD")),
+                              realTimeInfo: us),
+                RealTimeTrade(trade: Trade(name: "FAKE.L", position: Position(unitSize: "100", positionAvgCost: "150",
+                                                                             currency: "GBP", costCurrency: "GBP")),
+                              realTimeInfo: uk),
+                try at("2026-11-30T09:13:00Z"))
+    }
+
+    private func service() -> (PortfolioCalculationService, CurrencyConverter) {
+        let converter = CurrencyConverter(exchangeRates: ["USD": 1.0, "GBP": 0.8], refreshOnInit: false, loadHistoryOnInit: false)
+        return (PortfolioCalculationService(currencyConverter: converter), converter)
+    }
+
+    /// The menu-bar title, the portfolio popover's Today, the Overview, the
+    /// Holdings day columns and Today's movers all come from these figures.
+    func testPortfolioAndHoldingDayFiguresUseTheLastClose() throws {
+        let (us, uk, now) = try mondayMorningPortfolio()
+        let (service, converter) = service()
+        let usDay = service.calculatePositionProfitLoss(for: us, now: now)
+        XCTAssertEqual(usDay.dayAmount, 5, accuracy: 1e-9, "pre-market 100.5 against Friday's 100, not Wednesday's 98")
+        XCTAssertEqual(usDay.dayPercent, 0.5, accuracy: 1e-9)
+        let ukDay = service.calculatePositionProfitLoss(for: uk, now: now)
+        XCTAssertEqual(ukDay.dayAmount, 500, accuracy: 1e-9)
+        XCTAssertEqual(ukDay.dayPercent, 2.5, accuracy: 1e-9)
+
+        let summary = service.calculateDisplayPortfolioSummary(trades: [us, uk], preferredCurrency: "USD", now: now)
+        let ukInDollars = converter.convert(amount: 500, from: "GBP", to: "USD")
+        let previousInDollars = 1_000 + converter.convert(amount: 20_000, from: "GBP", to: "USD")
+        XCTAssertEqual(summary.dayGain, 5 + ukInDollars, accuracy: 1e-6)
+        XCTAssertEqual(summary.dayGainPct, (5 + ukInDollars) / previousInDollars * 100, accuracy: 1e-6)
+
+        // Today is the summary's change, whatever the 24-hour graph says, and the
+        // dotted line sits at the portfolio's value at the last close.
+        let today = PortfolioMenuPerformanceResolver.resolve(
+            summary: summary, range: .day, chartChange: PortfolioMenuRangeChange(value: 99, percent: 9))
+        XCTAssertEqual(today?.value ?? .nan, summary.dayGain, accuracy: 1e-9)
+        XCTAssertEqual(PortfolioMenuFigures.lastClose(summary: summary, range: .day) ?? .nan,
+                       summary.totalValue - summary.dayGain, accuracy: 1e-6)
+        let movers = PortfolioMenuMovers.movers(from: [us, uk]) { service.calculatePositionProfitLoss(for: $0, now: now).dayPercent }
+        XCTAssertEqual(movers.map(\.symbol), ["FAKE.L", "FAKEUS"])
+        XCTAssertEqual(movers.map(\.displayedPercent), [2.5, 0.5])
+    }
+
+    func testAnUnknownBaselineIsLeftOutAndFolyncFiguresAreUnchanged() throws {
+        let (us, uk, now) = try mondayMorningPortfolio()
+        uk.realTimeInfo.regularSession = RegularSessionQuote(
+            regularMarketTime: try seconds("2026-11-30T09:12:00Z"), regularMarketPrice: 205, previousClose: 200,
+            previousCloseDate: "2026-11-26", fetchedAt: try seconds("2026-11-30T09:13:00Z"))
+        let (service, _) = service()
+        XCTAssertTrue(service.calculatePositionProfitLoss(for: uk, now: now).dayAmount.isNaN)
+        let summary = service.calculateDisplayPortfolioSummary(trades: [us, uk], preferredCurrency: "USD", now: now)
+        XCTAssertEqual(summary.dayGain, 5, accuracy: 1e-9, "the unknown holding adds nothing to the day")
+
+        // A Folync holding carries no session facts: its previous close stands.
+        us.realTimeInfo.regularSession = nil
+        XCTAssertEqual(service.calculatePositionProfitLoss(for: us, now: now).dayAmount, 25, accuracy: 1e-9)
+        XCTAssertEqual(us.dayChangeBaseline(at: now), 98)
+    }
+
+    func testTickerPopoverAndAlertsUseTheLastClose() throws {
+        let (us, uk, now) = try mondayMorningPortfolio()
+        let summary = MenuPriceChangeCalculator.rollingDaySummary(
+            currentPrice: 100.5, previousClose: us.dayChangeBaseline(at: now), units: 10,
+            historicalPrices: [], symbol: "FAKEUS")
+        XCTAssertEqual(summary.change, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(summary.positionPnL, 5, accuracy: 1e-9)
+
+        let metrics = MenuPopoverMetrics(exchangeName: "US Market", marketValue: 1_005, totalPnL: 105,
+                                         totalPnLPercent: 11.7, dayPnL: 5, dayPnLPercent: 0.5,
+                                         priceChange: 0.5, priceChangePercent: 0.5, units: 10,
+                                         avgCost: 90, currency: "USD", updatedText: "Fixture",
+                                         canEditUnits: false, dayFromLastClose: true)
+        let page = try XCTUnwrap(PDFDocument(data: try renderPDF(
+            MenuPriceChartView(symbol: "FAKEUS", currentPrice: 100.5, currency: "USD", metrics: metrics)))?.string)
+        XCTAssertTrue(page.contains("1D P&L"), page)
+        XCTAssertFalse(page.contains("24h P&L"), page)
+        XCTAssertTrue(page.contains(MenuPopoverFormatter.percent(0.5)), page)
+
+        // A % alert is measured from the same baseline, and waits when it is unknown.
+        let check = try XCTUnwrap(PriceAlertService.PriceCheck(trade: us, at: now))
+        XCTAssertEqual(check.previousPrice, 100)
+        XCTAssertEqual(check.currentPrice, 100.5)
+        let alert = PriceAlert(symbol: "FAKE.L", condition: .percentChange, threshold: 2)
+        let ukCheck = try XCTUnwrap(PriceAlertService.PriceCheck(trade: uk, at: now))
+        XCTAssertTrue(alert.conditionMet(currentPrice: ukCheck.currentPrice, previousPrice: 201, previousClose: ukCheck.previousPrice))
+        uk.realTimeInfo.regularSession = nil
+        uk.realTimeInfo.exchangeTimezoneName = "Europe/London"
+        var unknown = try quote("FAKE.L", time: "2026-11-30T09:12:00Z", price: 205, previous: 200,
+                                previousDate: nil, fetched: "2026-11-30T09:13:00Z")
+        unknown.exchangeTimezoneName = "Europe/London"
+        uk.realTimeInfo = unknown
+        let waiting = try XCTUnwrap(PriceAlertService.PriceCheck(trade: uk, at: now))
+        XCTAssertTrue(waiting.previousPrice.isNaN)
+        XCTAssertFalse(alert.conditionMet(currentPrice: waiting.currentPrice, previousPrice: 201, previousClose: waiting.previousPrice))
+    }
+
+    private func renderPDF(_ view: some View) throws -> Data {
+        let pdf = NSMutableData()
+        let consumer = try XCTUnwrap(CGDataConsumer(data: pdf as CFMutableData))
+        let renderer = ImageRenderer(content: view)
+        renderer.render { size, draw in
+            var page = CGRect(origin: .zero, size: size)
+            guard let context = CGContext(consumer: consumer, mediaBox: &page, nil) else { return }
+            context.beginPDFPage(nil)
+            draw(context)
+            context.endPDFPage()
+            context.closePDF()
+        }
+        return pdf as Data
+    }
 }

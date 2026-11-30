@@ -74,8 +74,6 @@ struct ExchangeSessionCalendar: Sendable {
         return !calendar.isDateInWeekend(noon) && !holidays.contains(key)
     }
 
-    func isTradingDay(_ date: Date) -> Bool? { isTradingDay(key(date)) }
-
     func isEarlyClose(_ key: String) -> Bool { earlyCloses.contains(key) }
 
     /// The regular session on `key`; nil when the market is shut that day or

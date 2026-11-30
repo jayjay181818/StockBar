@@ -1440,15 +1440,7 @@ class DataModel {
     func evaluatePriceAlerts(for trades: [RealTimeTrade]) {
         var checks: [PriceAlertService.PriceCheck] = []
         for trade in trades where !isBenchmarkTrade(trade) {
-            let info = trade.realTimeInfo
-            let price = info.getCurrentDisplayPrice()
-            guard price.isFinite, price > 0 else { continue }
-            checks.append(PriceAlertService.PriceCheck(
-                symbol: trade.trade.name,
-                currentPrice: price,
-                previousPrice: trade.dayChangeBaseline(),
-                currency: info.currency ?? "USD"
-            ))
+            if let check = PriceAlertService.PriceCheck(trade: trade) { checks.append(check) }
         }
         PriceAlertService.shared.checkAlerts(checks)
     }

@@ -118,6 +118,10 @@ At your **Main Refresh Interval** (Settings → Refresh; default 5 minutes). Pre
 
 Failing symbols are retried after 1, 2, 5 and then 10 minutes. After five consecutive failures the symbol is paused for an hour to avoid hammering providers and triggering rate limits. Open its menu-bar popover: an **Updates paused** notice appears with **Retry Now**. Also check the symbol is valid, you're online, and the Python packages are installed.
 
+### Why does a US share show no change in the morning?
+
+For a local or Trading 212 portfolio, "today" runs from the end of the most recent trading day: the later of the New York and London closes, usually New York's at 21:00 UK time. Before New York opens, a US share's price is still its last close, so its change is about zero (a pre-market price can move it a little). A London share has been trading since 08:00 and shows its move since its own last close. After Thanksgiving, when only London traded on the Thursday, the day starts from London's close at 16:30. See *What "today" means* in the User Guide.
+
 ### What does "—" mean?
 
 The value isn't available yet — no price, not enough history, or no current exchange rate for a conversion.

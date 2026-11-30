@@ -582,3 +582,14 @@ class PriceAlertService {
     
     
 }
+
+extension PriceAlertService.PriceCheck {
+    /// A holding's displayed price against its 1D baseline; nil without a usable price.
+    init?(trade: RealTimeTrade, at now: Date = Date()) {
+        let info = trade.realTimeInfo
+        let price = info.getCurrentDisplayPrice()
+        guard price.isFinite, price > 0 else { return nil }
+        self.init(symbol: trade.trade.name, currentPrice: price,
+                  previousPrice: trade.dayChangeBaseline(at: now), currency: info.currency ?? "USD")
+    }
+}
