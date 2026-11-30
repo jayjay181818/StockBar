@@ -876,16 +876,22 @@ def fetch_historical_data_twelvedata(symbol, start_date, end_date):
         return None
 
 
+def previous_close_index(count, session_started_today, showing_pre_market):
+    """Index of the finished session whose close a quote's day change is measured against."""
+    if count == 0:
+        return None
+    if not session_started_today and not showing_pre_market and count > 1:
+        return count - 2
+    return count - 1
+
+
 def previous_close_for_quote(completed_closes, session_started_today, showing_pre_market, fallback=None):
     """Pick the close a quote's day change is measured against.
 
     `completed_closes` are the closes of finished sessions, oldest first.
     """
-    if not completed_closes:
-        return fallback
-    if not session_started_today and not showing_pre_market and len(completed_closes) > 1:
-        return completed_closes[-2]
-    return completed_closes[-1]
+    index = previous_close_index(len(completed_closes), session_started_today, showing_pre_market)
+    return fallback if index is None else completed_closes[index]
 
 def fetch_real_time_quote_yfinance(symbol):
     """Fetch real-time quote using yfinance with pre-market data and fallbacks."""
@@ -911,13 +917,20 @@ def fetch_real_time_quote_yfinance(symbol):
         today = exchange_today(daily_hist.index, symbol)
         complete_days = daily_hist[daily_hist.index.to_series().dt.date < today]
         
-        completed_closes = [
-            close for close in (finite_positive_number(raw) for raw in complete_days['Close'].tolist())
+        bar_dates = complete_days.index.to_series().dt.date.tolist()
+        completed = [
+            (day, close)
+            for day, close in zip(bar_dates, (finite_positive_number(raw) for raw in complete_days['Close'].tolist()))
             if close is not None
         ]
+        completed_closes = [close for _, close in completed]
+        # The exchange-local date of the bar used as the previous close, so the
+        # app can tell which session it closed. None when not known.
+        previous_close_date = None
         session_started_today = len(complete_days) < len(daily_hist)
         if completed_closes:
             previous_close = completed_closes[-1]
+            previous_close_date = completed[-1][0]
         else:
             previous_close = finite_positive_number(daily_hist.iloc[-1]['Close'])
             if previous_close is None:
@@ -982,8 +995,10 @@ def fetch_real_time_quote_yfinance(symbol):
                 regular_market_time = None
                 regular_market_price = daily_close_on(daily_hist, regular_day)
             current_price = regular_market_price
-            ordinary_baseline = daily_close_on(daily_hist, prior_us_session(regular_day)) if regular_day else None
+            baseline_day = prior_us_session(regular_day) if regular_day else None
+            ordinary_baseline = daily_close_on(daily_hist, baseline_day)
             previous_close = ordinary_baseline or finite_positive_number(info.get("regularMarketPreviousClose"))
+            previous_close_date = baseline_day if ordinary_baseline else None
             if regular_market_price is None or previous_close is None:
                 return None
         if regular_market_price is None:
@@ -1021,12 +1036,13 @@ def fetch_real_time_quote_yfinance(symbol):
         # is the last completed close, so the close to compare it with is the one
         # before. A pre-market price is still compared with the last completed close.
         if not overnight_day:
-            previous_close = previous_close_for_quote(
-                completed_closes,
+            index = previous_close_index(
+                len(completed_closes),
                 session_started_today,
                 showing_pre_market=market_state == "PRE" and pre_market_price is not None,
-                fallback=previous_close
             )
+            if index is not None:
+                previous_close, previous_close_date = completed_closes[index], completed[index][0]
 
         normalized_currency, uses_pence = normalize_currency(currency, symbol)
         if uses_pence:
@@ -1059,6 +1075,7 @@ def fetch_real_time_quote_yfinance(symbol):
             'price': current_price,  
             'regularMarketPrice': regular_market_price,
             'previousClose': previous_close,
+            'previousCloseDate': previous_close_date.isoformat() if previous_close_date else None,
             'preMarketPrice': pre_market_price,
             'postMarketPrice': post_market_price,
             'regularMarketTime': regular_market_time,
@@ -1340,6 +1357,7 @@ def apply_previous_close_backfill(symbol, quote):
         else:
             print(f"Prev close backfill using cached value for {symbol}: {cached_prev}", file=sys.stderr)
             quote['previousClose'] = cached_prev
+            quote['previousCloseDate'] = None
             return quote
 
     fetched_prev = fetch_previous_close_from_history(symbol)
@@ -1367,6 +1385,7 @@ def apply_previous_close_backfill(symbol, quote):
 
     if prev_close_value is None or not math.isfinite(prev_close_value) or prev_close_value <= 0 or (price_value is not None and abs(fetched_prev - prev_close_value) > epsilon):
         quote['previousClose'] = fetched_prev
+        quote['previousCloseDate'] = None  # The history fallback does not say which session it is.
         print(f"Prev close backfill applied for {symbol}: {fetched_prev}", file=sys.stderr)
     else:
         print(f"Prev close backfill skipped for {symbol}: history close ~= current prev close", file=sys.stderr)

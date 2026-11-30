@@ -1,5 +1,106 @@
 import Foundation
 
+/// A market's regular sessions, from a bundled exchange calendar
+/// (`us_equity_sessions.json`, `uk_equity_sessions.json`). Every question
+/// returns nil outside the calendar's years rather than guessing.
+struct ExchangeSessionCalendar: Sendable {
+    private struct File: Decodable {
+        let timeZone: String
+        let open: String
+        let close: String
+        let earlyClose: String
+        let firstYear: Int
+        let lastYear: Int
+        let holidays: Set<String>
+        let earlyCloses: Set<String>
+    }
+
+    /// One regular session: its exchange-local date and its official hours.
+    struct Session: Equatable, Sendable {
+        let key: String
+        let open: Date
+        let close: Date
+    }
+
+    let calendar: Calendar
+    let years: ClosedRange<Int>
+    let holidays: Set<String>
+    let earlyCloses: Set<String>
+    /// Minutes after local midnight.
+    let openMinute: Int
+    let closeMinute: Int
+    let earlyCloseMinute: Int
+
+    static let newYork = load("us_equity_sessions")
+    static let london = load("uk_equity_sessions")
+
+    static func load(_ resource: String, bundle: Bundle = .main) -> Self? {
+        guard let url = bundle.url(forResource: resource, withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(File.self, from: data),
+              let zone = TimeZone(identifier: file.timeZone),
+              let open = minute(file.open), let close = minute(file.close),
+              let early = minute(file.earlyClose), file.firstYear <= file.lastYear else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        return Self(calendar: calendar, years: file.firstYear...file.lastYear, holidays: file.holidays,
+                    earlyCloses: file.earlyCloses, openMinute: open, closeMinute: close, earlyCloseMinute: early)
+    }
+
+    private static func minute(_ text: String) -> Int? {
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2, (0..<24).contains(parts[0]), (0..<60).contains(parts[1]) else { return nil }
+        return parts[0] * 60 + parts[1]
+    }
+
+    /// The exchange-local date of an instant, as "yyyy-MM-dd".
+    func key(_ instant: Date) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: instant)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// Local time `minute` on the date `key`, in the exchange's zone.
+    private func instant(_ key: String, minute: Int) -> Date? {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2],
+                                                  hour: minute / 60, minute: minute % 60))
+    }
+
+    /// Nil beyond the published calendar.
+    func isTradingDay(_ key: String) -> Bool? {
+        guard let noon = instant(key, minute: 12 * 60), years.contains(calendar.component(.year, from: noon))
+        else { return nil }
+        return !calendar.isDateInWeekend(noon) && !holidays.contains(key)
+    }
+
+    func isEarlyClose(_ key: String) -> Bool { earlyCloses.contains(key) }
+
+    /// The regular session on `key`; nil when the market is shut that day or
+    /// the day is outside the calendar.
+    func session(on key: String) -> Session? {
+        guard isTradingDay(key) == true,
+              let open = instant(key, minute: openMinute),
+              let close = instant(key, minute: isEarlyClose(key) ? earlyCloseMinute : closeMinute)
+        else { return nil }
+        return Session(key: key, open: open, close: close)
+    }
+
+    /// The latest session that had closed by `instant`; nil when the search
+    /// leaves the calendar's years.
+    func lastSession(closedBy instant: Date) -> Session? {
+        var cursor = instant
+        for _ in 0..<15 {
+            let day = key(cursor)
+            guard let isOpen = isTradingDay(day) else { return nil }
+            if isOpen, let session = session(on: day), session.close <= instant { return session }
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: cursor) else { return nil }
+            cursor = previous
+        }
+        return nil
+    }
+}
+
 /// The overnight window belongs to the following US trading day. A listing's
 /// primary exchange alone does not establish the feed's hours or eligibility.
 enum USOvernightSession {
@@ -9,18 +110,7 @@ enum USOvernightSession {
         case brokerEligible // Trading 212's 20:00 start, only for explicitly eligible instruments.
     }
 
-    private struct Sessions: Decodable {
-        let firstYear: Int
-        let lastYear: Int
-        let holidays: Set<String>
-        let earlyCloses: Set<String>
-    }
-
-    private static let sessions: Sessions? = {
-        guard let url = Bundle.main.url(forResource: "us_equity_sessions", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(Sessions.self, from: data)
-    }()
+    private static let sessions = ExchangeSessionCalendar.newYork
 
     static let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -39,9 +129,7 @@ enum USOvernightSession {
 
     /// Nil beyond the published exchange calendar.
     private static func tradingDay(_ date: Date) -> Bool? {
-        guard let sessions, (sessions.firstYear...sessions.lastYear).contains(calendar.component(.year, from: date))
-        else { return nil }
-        return !calendar.isDateInWeekend(date) && !sessions.holidays.contains(key(date))
+        sessions?.isTradingDay(key(date))
     }
 
     static func tradeDate(at instant: Date, schedule: Schedule) -> Date? {

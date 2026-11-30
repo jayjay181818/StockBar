@@ -331,12 +331,9 @@ class RefreshService {
                     symbol: symbol, price: price, previousClose: info.prevClosePrice, timestamp: sampleTime
                 )
             }
-            alertChecks.append(PriceAlertService.PriceCheck(
-                symbol: symbol,
-                currentPrice: price,
-                previousPrice: info.prevClosePrice,
-                currency: info.currency ?? "USD"
-            ))
+            if let check = PriceAlertService.PriceCheck(trade: holding, at: receivedAt) {
+                alertChecks.append(check)
+            }
         }
         // One batch, so the alert service saves its last checked prices once
         // per pass rather than once per alerted symbol.

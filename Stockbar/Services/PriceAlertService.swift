@@ -76,8 +76,9 @@ struct PriceAlert: Codable, Identifiable {
 
     /// `previousPrice` is the last price seen for the symbol; above/below fire
     /// when the price crosses the threshold between two readings. A % change is
-    /// measured from `previousClose`, firing when the day's move first reaches
-    /// the threshold, so a slow move of many small steps still counts.
+    /// measured from `previousClose` (the day's baseline), firing when the day's
+    /// move first reaches the threshold, so a slow move of many small steps still
+    /// counts. Without a known close it waits rather than measure from the last price.
     func conditionMet(currentPrice: Double, previousPrice: Double, previousClose: Double? = nil) -> Bool {
         guard isEnabled else { return false }
 
@@ -87,8 +88,7 @@ struct PriceAlert: Codable, Identifiable {
         case .below:
             return currentPrice < threshold && previousPrice >= threshold
         case .percentChange:
-            let reference = previousClose ?? previousPrice
-            guard reference.isFinite, reference > 0 else { return false }
+            guard let reference = previousClose, reference.isFinite, reference > 0 else { return false }
             let now = abs((currentPrice - reference) / reference * 100)
             let before = abs((previousPrice - reference) / reference * 100)
             return now >= abs(threshold) && before < abs(threshold)
@@ -343,6 +343,7 @@ class PriceAlertService {
     struct PriceCheck {
         let symbol: String
         let currentPrice: Double
+        /// The day's baseline (`RealTimeTrade.dayChangeBaseline`); NaN when unknown.
         let previousPrice: Double
         let currency: String
     }
@@ -578,4 +579,15 @@ class PriceAlertService {
     // MARK: - Portfolio Milestone Checking
     
     
+}
+
+extension PriceAlertService.PriceCheck {
+    /// A holding's displayed price against its 1D baseline; nil without a usable price.
+    init?(trade: RealTimeTrade, at now: Date = Date()) {
+        let info = trade.realTimeInfo
+        let price = info.getCurrentDisplayPrice()
+        guard price.isFinite, price > 0 else { return nil }
+        self.init(symbol: trade.trade.name, currentPrice: price,
+                  previousPrice: trade.dayChangeBaseline(at: now), currency: info.currency ?? "USD")
+    }
 }
