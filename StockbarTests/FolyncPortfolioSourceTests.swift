@@ -973,6 +973,52 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertThrowsError(try FolyncEndpointPolicy.validate(URL(string: "http://192.168.0.10:3000")!))
     }
 
+    func testBothSnapshotRoutesOptInAndStrictOlderServersReceiveTheirDefaultRequest() async throws {
+        for version in [1, 2] {
+            let stub = FolyncHTTPStub()
+            FolyncURLProtocolStub.stub = stub
+            let body = version == 1 ? snapshotJSON : versionTwoSnapshotJSON
+            let scope = version == 1 ? "pf_isa" : "all"
+            stub.handler = { request in
+                if version == 1, request.url?.path.contains("/v2/") == true {
+                    return Self.httpResponse(request, status: 404, body: "{}")
+                }
+                if request.url?.query != nil {
+                    return Self.httpResponse(request, status: version == 1 ? 400 : 422, body: "{}")
+                }
+                XCTAssertNil(request.value(forHTTPHeaderField: "If-None-Match"))
+                return Self.httpResponse(request, status: 200, body: body, etag: "\"default\"")
+            }
+            let source = try FolyncPortfolioSource(baseURL: XCTUnwrap(URL(string: "https://folync.test")),
+                token: "fixture", session: Self.stubSession(), providerPolicy: Self.testProviderPolicy)
+            guard case .changed(let snapshot, let etag) = try await source.fetchSnapshot(scopeID: scope, etag: "\"earlier\"") else {
+                return XCTFail("Expected the default representation")
+            }
+            XCTAssertEqual(snapshot.schemaVersion, version)
+            XCTAssertEqual(etag, "\"default\"")
+            XCTAssertNil(snapshot.holdings.first?.overnight)
+            XCTAssertEqual(stub.requests.compactMap { $0.url?.query },
+                           Array(repeating: "includeOvernight=true", count: version == 1 ? 2 : 1))
+            XCTAssertNil(stub.requests.last?.url?.query)
+            XCTAssertEqual(stub.requests.count, version == 1 ? 3 : 2)
+        }
+    }
+
+    func testOvernightSnapshotReusesItsValidatorAndHonorsNotModified() async throws {
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        stub.handler = { request in
+            XCTAssertEqual(request.url?.query, "includeOvernight=true")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "If-None-Match"), "\"snapshot-with-overnight\"")
+            return Self.httpResponse(request, status: 304, body: "")
+        }
+        let source = try FolyncPortfolioSource(baseURL: XCTUnwrap(URL(string: "https://folync.test")),
+            token: "fixture", session: Self.stubSession(), providerPolicy: Self.testProviderPolicy)
+        let response = try await source.fetchSnapshot(scopeID: "all", etag: "\"snapshot-with-overnight\"")
+        XCTAssertEqual(response, .unchanged)
+        XCTAssertEqual(stub.requests.count, 1)
+    }
+
     func testFolyncBaseURLWithPortKeepsPortAndSurfacesRateLimit() async throws {
         let stub = FolyncHTTPStub()
         FolyncURLProtocolStub.stub = stub
@@ -1177,6 +1223,44 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertEqual(trade.realTimeInfo.shortName, "Definium Therapeutics · ISA")
         XCTAssertEqual(trade.sourceIdentity, "all|pf_isa|asset_mnmd")
         XCTAssertEqual(trade.displayLabel, "DFTX · ISA")
+    }
+
+    @MainActor
+    func testOptionalOvernightHoldingPreservesFolyncFinancialFigures() throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        let model = makeTestDataModel(dependencies: env.dependencies)
+        defer { model.deactivateFolyncPortfolio() }
+        var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(versionTwoSnapshotJSON.utf8)) as? [String: Any])
+        var holdings = try XCTUnwrap(wire["holdings"] as? [[String: Any]])
+        holdings[0]["currency"] = "GBP"
+        holdings[0]["dayGainPct"] = -3.5
+        holdings[0]["dayGain"] = -7
+        holdings[0]["currentPrice"] = 100
+        holdings[0]["overnight"] = ["tradeDate": "2026-12-07", "schedule": "us-0400",
+                                    "quote": ["price": 102, "currency": "USD", "changePct": 2, "closeDate": "2026-12-04",
+                                              "timestamp": "2026-12-07T02:05:00.000Z"]]
+        wire["holdings"] = holdings
+        let snapshot = try FolyncPortfolioDecoder().decodeSnapshot(JSONSerialization.data(withJSONObject: wire))
+        model.applyFolyncSnapshot(snapshot)
+        let holding = try XCTUnwrap(model.realTimeTrades.first { $0.sourceIdentity != nil })
+        let info = holding.realTimeInfo
+        XCTAssertEqual(info.overnight?.quote?.changePct, 2)
+        XCTAssertEqual(info.currency, "GBP")
+        let now = try XCTUnwrap(FolyncSupplementalDateParser.instant("2026-12-07T02:10:00Z"))
+        let presentation = try XCTUnwrap(OvernightQuoteDisplay.make(symbol: holding.trade.name, currency: "GBP",
+                                                                     evidence: info.overnight, folync: true, at: now))
+        XCTAssertEqual(presentation.quoteCurrency, "USD")
+        XCTAssertTrue(presentation.heading.contains(MenuPopoverFormatter.currencyExact(102, currency: "USD")))
+        XCTAssertEqual(holding.realTimeInfo.getCurrentDisplayPrice(), 100)
+        let pnl = model.calculatePositionProfitLoss(for: holding)
+        XCTAssertEqual(pnl.dayAmount, -7)
+        XCTAssertEqual(pnl.dayPercent, -3.5)
+        holdings[0]["overnight"] = ["tradeDate": 123, "quote": "unrecognized"]
+        wire["holdings"] = holdings
+        let malformed = try FolyncPortfolioDecoder().decodeSnapshot(JSONSerialization.data(withJSONObject: wire))
+        XCTAssertNil(malformed.holdings.first?.overnight)
+        XCTAssertEqual(malformed.holdings.first?.dayGain, -7)
     }
 
     func testFolyncHoldingKeepsPriceAndCostUnitsSeparateFromPortfolioValueUnits() throws {

@@ -173,6 +173,7 @@ struct FolyncHolding: Codable, Equatable {
     let totalGainPct: Double?
     let allocationPct: Double?
     let valuation: FolyncFinancialMetric
+    var overnight: OvernightEvidence?
 
     var resolvedCanonicalTicker: String {
         normalized(canonicalTicker) ?? normalized(ticker) ?? ticker
@@ -264,6 +265,7 @@ struct FolyncPortfolioSnapshot: Codable, Equatable {
                 showInMenuBar: overlay.showInMenuBar
             )
             var info = TradingInfo()
+            info.overnight = holding.overnight
             info.currentPrice = holding.currentPrice ?? .nan
             info.previousClose = holding.previousClose
             info.prevClosePrice = holding.previousClose ?? .nan
@@ -417,15 +419,9 @@ actor FolyncPortfolioSource: PortfolioSource {
         // The scope is a single raw path component. `request` percent-encodes
         // it, so it must not be pre-encoded and must not smuggle in separators.
         try Self.validateScopeComponent(scopeID)
-        var (data, response) = try await request(
-            path: ["api", "client", "v\(apiVersion)", "scopes", scopeID, "snapshot"],
-            etag: etag
-        )
+        var (data, response) = try await requestSnapshot(version: apiVersion, scopeID: scopeID, etag: etag)
         if response.statusCode == 404, apiVersion == 2 {
-            (data, response) = try await request(
-                path: ["api", "client", "v1", "scopes", scopeID, "snapshot"],
-                etag: etag
-            )
+            (data, response) = try await requestSnapshot(version: 1, scopeID: scopeID, etag: nil)
             if response.statusCode != 404 { apiVersion = 1 }
         }
         if response.statusCode == 304 { return .unchanged }
@@ -435,6 +431,17 @@ actor FolyncPortfolioSource: PortfolioSource {
             throw FolyncPortfolioSourceError.invalidScope("Snapshot scope does not match request")
         }
         return .changed(snapshot: snapshot, etag: response.value(forHTTPHeaderField: "ETag"))
+    }
+
+    private func requestSnapshot(version: Int, scopeID: String, etag: String?) async throws -> (Data, HTTPURLResponse) {
+        let path = ["api", "client", "v\(version)", "scopes", scopeID, "snapshot"]
+        let reply = try await request(path: path, etag: etag, query: [URLQueryItem(name: "includeOvernight", value: "true")])
+        // A strict older server can reject an unknown query parameter. Retry
+        // its default representation once without a validator for the variant.
+        if reply.1.statusCode == 400 || reply.1.statusCode == 422 {
+            return try await request(path: path)
+        }
+        return reply
     }
 
     func fetchCapabilities() async throws -> FolyncCapabilities? {
@@ -466,12 +473,12 @@ actor FolyncPortfolioSource: PortfolioSource {
         }
     }
 
-    private func request(path: [String], etag: String? = nil) async throws -> (Data, HTTPURLResponse) {
+    private func request(path: [String], etag: String? = nil, query: [URLQueryItem] = []) async throws -> (Data, HTTPURLResponse) {
         try providerPolicy.authorize(.folync, endpoint: baseURL)
         // `appendingPathComponent` percent-encodes each component, so callers
         // pass raw components — pre-encoding here would double-encode.
         let url = path.reduce(baseURL) { $0.appendingPathComponent($1) }
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: query.isEmpty ? url : url.appending(queryItems: query))
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }

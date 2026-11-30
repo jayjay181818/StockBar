@@ -22,6 +22,20 @@ struct MenuPopoverMetrics {
     let canEditUnits: Bool
     /// Set while the circuit breaker is suspending automatic updates.
     var suspensionNotice: String? = nil
+    var overnight: OvernightQuoteDisplay?
+}
+
+struct OvernightQuoteRow: View {
+    let display: OvernightQuoteDisplay
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(display.heading).font(.subheadline.weight(.medium)).monospacedDigit()
+            Text(display.detail).font(.caption).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
 }
 
 @MainActor
@@ -385,6 +399,7 @@ struct MenuPriceChartView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             headerView
+            if let overnight = metrics.overnight { OvernightQuoteRow(display: overnight) }
 
             MenuPopoverTimeRangePicker(
                 selectedRange: Binding(get: { viewModel.selectedTimeRange }, set: { viewModel.setTimeRange($0) }),

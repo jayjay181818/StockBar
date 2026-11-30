@@ -284,6 +284,30 @@ final class PythonNetworkServiceTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testOvernightBridgeQuoteDoesNotReplaceRegularPriceOrDateInHistory() async throws {
+        let response = """
+        [{"symbol":"AAPL","success":true,"quote":{"price":102,"regularMarketPrice":100,"previousClose":98,
+        "marketState":"OVERNIGHT","timestamp":1796418000,"regularMarketTime":1796418000,"currency":"USD",
+        "overnight":{"tradeDate":"2026-12-07","schedule":"us-0355","quote":{"price":102,
+        "timestamp":"2026-12-07T02:05:00Z","changePct":2,"closeDate":"2026-12-04"}}}}]
+        """
+        let runner = FixturePythonProcessRunner(result: .init(stdout: Data(response.utf8), stderr: Data(), exitCode: 0))
+        let service = PythonNetworkService(config: PythonConfiguration(interpreterPath: "/usr/bin/python3"),
+                                           processRunner: runner, scriptPath: "/tmp/get_stock_data.py")
+        let result = try await service.fetchQuote(for: "AAPL")
+        let trade = RealTimeTrade(trade: Trade(name: "AAPL", position: Position(unitSize: "1", positionAvgCost: "96")),
+                                  realTimeInfo: TradingInfo())
+        XCTAssertTrue(trade.updateWithResult(result))
+        XCTAssertEqual(result.displayPrice, 102)
+        XCTAssertEqual(trade.realTimeInfo.overnight?.quote?.price, 102)
+        XCTAssertEqual(trade.realTimeInfo.marketState, "OVERNIGHT")
+        XCTAssertEqual(trade.realTimeInfo.getCurrentDisplayPrice(), 100)
+        XCTAssertEqual(trade.realTimeInfo.prevClosePrice, 98)
+        let now = try XCTUnwrap(FolyncSupplementalDateParser.instant("2026-12-07T02:07:00Z"))
+        XCTAssertEqual(result.historySampleDate(now: now)?.timeIntervalSince1970, 1796418000)
+    }
+
     func testSingleQuoteUsesTheSameJSONBatchPath() async throws {
         let response = """
         [{"symbol":"AAPL","success":true,"quote":{"symbol":"AAPL","price":201.5,"previousClose":198.0,"timestamp":1750000000,"currency":"USD"}}]

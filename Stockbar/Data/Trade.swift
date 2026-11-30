@@ -186,6 +186,8 @@ struct TradingInfo: Codable {
     var postMarketTime: Int?
     var marketState: String? // PRE, REGULAR, POST, CLOSED
 
+    var overnight: OvernightEvidence?
+
     // Error information
     var errorMessage: String?
 
@@ -200,12 +202,12 @@ struct TradingInfo: Codable {
         if let state = marketState {
             switch state {
             case "PRE":
-                if let preTime = preMarketTime, preTime > 0 {
-                    displayTimestamp = preTime
+                if validExtendedSessionPrice(preMarketPrice) != nil {
+                    displayTimestamp = preMarketTime ?? 0
                 }
             case "POST":
-                if let postTime = postMarketTime, postTime > 0 {
-                    displayTimestamp = postTime
+                if validExtendedSessionPrice(postMarketPrice) != nil {
+                    displayTimestamp = postMarketTime ?? 0
                 }
             default:
                 // Use regularMarketTime for REGULAR and CLOSED states
