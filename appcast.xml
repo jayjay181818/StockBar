@@ -7,6 +7,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.0 (390.14)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-390.14</link>
+      <pubDate>Mon, 30 Nov 2026 10:22:11 +0000</pubDate>
+      <sparkle:version>390.14</sparkle:version>
+      <sparkle:shortVersionString>3.9.0</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 390.14 of Stockbar 3.9.0. Changes since testing-390.9:
+
+- 1D baseline: a pre-close quote and an undated previous close
+- Show an unknown day as unknown and pin the broker and script paths
+- Test the 1D baseline on each surface and document it
+- Measure the 1D change from the last official close</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-390.14/Stockbar-390.14.zip" length="8818713" type="application/octet-stream" sparkle:edSignature="eXau+LwfoFqgZCFIRVZfmPs3lE4tm84MR9H1CqFYq3qfF6ZkLXnLOpkLMb0T7T8cxRjzPuFAWjvn1txhKD+XAA=="></enclosure>
+    </item>
+    <item>
       <title>3.9.0 (390.9)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-390.9</link>
       <pubDate>Mon, 30 Nov 2026 10:15:05 +0000</pubDate>
@@ -346,6 +362,6 @@ For a Folync portfolio, Stockbar now reads net deposits, the money paid in less 
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: cqN5gZ5TE7wIJxEIucaQp5kb5AHMLELe0HSvzsA+iyqqf6OYAcFyUBdl6pKdYEQ2cqzzGZVr2fU9PtrSV714Bw==
-length: 37399
+edSignature: 8CbilMeZSX0ziUOJ7jnICuL6c9DaR4mtgiiirxd/+f1xfcpxgBJklThGtxvRhFF7DCpcKVZ8x9mqj9Gj7Vl8Bw==
+length: 38502
 -->
