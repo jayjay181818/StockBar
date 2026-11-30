@@ -7,6 +7,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.0 (390.9)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-390.9</link>
+      <pubDate>Mon, 30 Nov 2026 10:15:05 +0000</pubDate>
+      <sparkle:version>390.9</sparkle:version>
+      <sparkle:shortVersionString>3.9.0</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 390.9 of Stockbar 3.9.0. Changes since v3.9.0:
+
+- US overnight session quotes</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-390.9/Stockbar-390.9.zip" length="8804630" type="application/octet-stream" sparkle:edSignature="z4uZ3PG1wLwL8YSh6Haujhs+Rjsj5U22FrbHbcqaJsCfWVOy+akyo/QLxvueEIlTL+MjGuFrub6T4WSkMkYABQ=="></enclosure>
+    </item>
+    <item>
       <title>3.9.0 (390)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.0</link>
       <pubDate>Sat, 28 Nov 2026 15:40:42 +0000</pubDate>
@@ -333,6 +346,6 @@ For a Folync portfolio, Stockbar now reads net deposits, the money paid in less 
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: ZnSVQwlrk/KmCeX7ZZexK3OWhMtuABqF82yK9PXyfkLObsZHLPF8+YT2QyUIdP3pOg0XZHLQkWLgnk0ahAX5BA==
-length: 36519
+edSignature: cqN5gZ5TE7wIJxEIucaQp5kb5AHMLELe0HSvzsA+iyqqf6OYAcFyUBdl6pKdYEQ2cqzzGZVr2fU9PtrSV714Bw==
+length: 37399
 -->
