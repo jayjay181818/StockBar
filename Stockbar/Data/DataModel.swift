@@ -2498,6 +2498,7 @@ extension RealTimeTrade {
             updatedInfo.currency = currency // Now always GBP for GBX/GBp or .L stocks that were converted
             
             // Update pre/post market data
+            updatedInfo.overnight = result.overnight
             updatedInfo.preMarketPrice = result.preMarketPrice
             updatedInfo.preMarketChange = result.preMarketChange
             updatedInfo.preMarketChangePercent = result.preMarketChangePercent
@@ -2512,7 +2513,7 @@ extension RealTimeTrade {
         // lastUpdateTime is when the price was fetched from the provider, which for a quote the
         // script served from its cache is earlier than now; regularMarketTime is the exchange's time
         updatedInfo.lastUpdateTime = Int(result.updateDate(now: Date()).timeIntervalSince1970)
-        updatedInfo.regularMarketTime = result.regularMarketTime ?? Int(Date().timeIntervalSince1970)
+        updatedInfo.regularMarketTime = result.regularMarketTime ?? 0
         // A provider that omits these (the FMP fallback does) must not replace
         // a known time zone with GMT or a known name with the ticker.
         if let zone = result.exchangeTimezoneName, !zone.isEmpty {

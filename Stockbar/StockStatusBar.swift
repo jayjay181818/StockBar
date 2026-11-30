@@ -608,6 +608,8 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
     private var titlePriceDate: Date?
     private var displayUpdatePending = false
     private var displayUpdateSkipped = false
+    private var ordinaryTitle: NSAttributedString?
+    private var lastOvernightDisplay: OvernightQuoteDisplay?
     private var currentToolTip = ""
     private var currentAccessibilityLabel = ""
     
@@ -850,9 +852,7 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
             } else {
                 title = formatted
             }
-            if item.button?.attributedTitle != title {
-                item.button?.attributedTitle = title
-            }
+            ordinaryTitle = title
 
             item.button?.alternateTitle = displaySymbol
             let kind = trade.isWatchlistOnly ? "Watchlist" : "Holding"
@@ -869,7 +869,17 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
     /// title update and once a minute, since a failing refresh sends no update.
     func refreshStaleness(now: Date = Date()) {
         guard let button = item.button else { return }
-        let stale = MenuBarStaleness.isStale(
+        let overnight = overnightDisplay(at: now)
+        let observed = overnight?.observedAt
+        if let ordinaryTitle {
+            let title = overnightTitle(for: overnight, ordinary: ordinaryTitle)
+            if button.attributedTitle != title { button.attributedTitle = title }
+        }
+        if lastOvernightDisplay != overnight {
+            lastOvernightDisplay = overnight
+            if detailPopover?.isShown == true { scheduleDisplayUpdate() }
+        }
+        let stale = observed.map { now.timeIntervalSince($0) > max(300, dataModel.refreshInterval * 2.5) } ?? MenuBarStaleness.isStale(
             lastUpdate: titlePriceDate, now: now, refreshInterval: dataModel.refreshInterval
         )
         let alpha: CGFloat = stale ? 0.55 : 1
@@ -877,7 +887,11 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
 
         var toolTip = currentToolTip
         var label = currentAccessibilityLabel
-        if stale, let titlePriceDate {
+        if let overnight {
+            toolTip += " \(overnight.heading). \(overnight.detail)."
+            label = observed == nil ? label + ", " + overnight.heading : "\(realTimeTrade.trade.name), \(overnight.heading), \(overnight.detail)"
+        }
+        if stale, let titlePriceDate = observed ?? titlePriceDate {
             let age = titlePriceDate.formatted(.relative(presentation: .named))
             toolTip += " Price last updated \(age)."
             label += ", price last updated \(age)"
@@ -886,6 +900,39 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
         if button.accessibilityLabel() != label { button.setAccessibilityLabel(label) }
     }
     
+    /// Price-based layouts can show the observed overnight move. A layout
+    /// with an explicit day P&L field keeps its ordinary financial figures.
+    private func overnightTitle(for display: OvernightQuoteDisplay?, ordinary: NSAttributedString) -> NSAttributedString {
+        guard let display, let price = display.price, let currency = display.quoteCurrency else { return ordinary }
+        let settings = dataModel.menuBarDisplaySettings
+        let title: NSMutableAttributedString
+        if settings.effectiveTemplate.contains("{dayPL}") {
+            title = NSMutableAttributedString(attributedString: ordinary)
+            title.append(NSAttributedString(string: " ☾"))
+        } else {
+            let pct = display.percent ?? .nan
+            let delta = pct > -100 ? price * (pct / (100 + pct)) : .nan
+            let formatted = formattingService.formatStockTitle(
+                symbol: realTimeTrade.trade.name, price: price, change: delta, changePct: pct, dayPL: .nan,
+                currency: currency, settings: settings, useColorCoding: dataModel.showColorCoding
+            )
+            title = NSMutableAttributedString(string: realTimeTrade.trade.isWatchlistOnly ? "👁 " : "")
+            title.append(formatted)
+            title.append(NSAttributedString(string: " Overnight", attributes: [.font: MenuBarFormattingService.titleFont]))
+        }
+        return title
+    }
+
+    private func overnightDisplay(at now: Date) -> OvernightQuoteDisplay? {
+        let symbol = realTimeTrade.trade.name
+        guard USOvernightSession.isUSEquityCandidate(symbol.uppercased()),
+              USOvernightSession.tradeDate(at: now, schedule: .brokerEligible) != nil else { return nil }
+        let info = realTimeTrade.realTimeInfo
+        return .make(symbol: symbol, currency: info.currency ?? "USD", evidence: info.overnight,
+                     folync: realTimeTrade.sourceIdentity != nil,
+                     broker: dataModel.freshTrading212BrokerValuationSnapshot()?.position(for: symbol) != nil, at: now)
+    }
+
     private func buildMenuMetrics(trade: Trade, data: TradingData) -> MenuPopoverMetrics {
         let safeUnits = data.units.isFinite ? data.units : 0
         let safeAvgCost = data.avgCost.isFinite ? data.avgCost : 0
@@ -918,7 +965,8 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
             valueCurrency: positionValue.currency.isEmpty ? nil : positionValue.currency,
             updatedText: updatedText,
             canEditUnits: canEditUnits(for: realTimeTrade),
-            suspensionNotice: suspensionNotice
+            suspensionNotice: suspensionNotice,
+            overnight: overnightDisplay(at: Date())
         )
     }
 

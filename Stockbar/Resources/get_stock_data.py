@@ -16,6 +16,7 @@ import fcntl
 import tempfile
 import threading
 from contextlib import contextmanager
+from functools import lru_cache
 
 try:
     import requests
@@ -263,6 +264,12 @@ def save_cache_unlocked(value):
             pass
         raise
 
+def comparable_overnight_move(pct):
+    # Yahoo's prior regular close is unadjusted. A split can be effective
+    # before the feed publishes the action; a large move is ambiguous.
+    return isinstance(pct, (int, float)) and math.isfinite(pct) and abs(pct) <= 25
+
+
 def with_fetch_time(quote, fetched_at):
     """A copy of the quote that says when it was fetched from the provider.
 
@@ -271,6 +278,12 @@ def with_fetch_time(quote, fetched_at):
     """
     if not isinstance(quote, dict):
         return quote
+    overnight = quote.get("overnight")
+    observed = overnight.get("quote") if isinstance(overnight, dict) else None
+    if isinstance(observed, dict) and observed.get("changePct") is not None and not comparable_overnight_move(observed["changePct"]):
+        # Cache entries may predate the comparison gate. Keep the original
+        # observation time and price when reading them.
+        quote = {**quote, "overnight": {**overnight, "quote": {**observed, "changePct": None, "closeDate": None}}}
     return {**quote, 'fetchedAt': fetched_at}
 
 def get_cached_quotes(symbols):
@@ -288,8 +301,25 @@ def get_cached_quotes(symbols):
         entry = current_cache.get(symbol)
         if not isinstance(entry, dict):
             continue
-        ts = entry.get('timestamp')
-        if ts and (time.time() - ts < CACHE_DURATION_SECONDS):
+        ts = finite_positive_number(entry.get('timestamp'))
+        now = time.time()
+        if ts and 0 <= now - ts < CACHE_DURATION_SECONDS:
+            raw = entry.get('result')
+            # Reassess a legacy or generic cached quote if the session opened
+            # during its TTL; otherwise it can bypass the provider's checks.
+            if us_equity_symbol(symbol):
+                zone = market_timezone(symbol)
+                if zone is not None:
+                    current_day = overnight_trade_date(datetime.fromtimestamp(now, zone), "us-0400")
+                    cached_day = overnight_trade_date(datetime.fromtimestamp(ts, zone), "us-0400")
+                    if current_day != cached_day:
+                        continue
+            if isinstance(raw, dict) and isinstance(raw.get("overnight"), dict):
+                session = raw["overnight"]
+                zone = market_timezone(symbol)
+                day = overnight_trade_date(datetime.fromtimestamp(now, zone), session.get("schedule"))
+                if day is None or day.isoformat() != session.get("tradeDate"):
+                    continue
             cached_result = apply_previous_close_backfill(symbol, entry.get('result'))
             if is_valid_quote(cached_result):
                 quotes[symbol] = with_fetch_time(cached_result, ts)
@@ -396,6 +426,112 @@ def market_timezone(symbol):
         except Exception:
             return None
 
+@lru_cache(maxsize=1)
+def us_session_calendar():
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "us_equity_sessions.json")) as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def us_equity_symbol(symbol):
+    return re.fullmatch(r"[A-Z]{1,6}(?:-[A-Z])?", symbol.upper()) is not None
+
+
+def us_trading_day(day):
+    calendar = us_session_calendar()
+    if not calendar.get("firstYear", 9999) <= day.year <= calendar.get("lastYear", 0):
+        return None
+    return day.weekday() < 5 and day.isoformat() not in calendar["holidays"]
+
+
+def overnight_trade_date(local, schedule):
+    minutes = local.hour * 60 + local.minute
+    if minutes >= 21 * 60:
+        day = local.date() + timedelta(days=1)
+    elif minutes < (240 if schedule == "us-0400" else 235):
+        day = local.date()
+    else:
+        return None
+    return day if day.isoformat() >= "2026-12-07" and us_trading_day(day) else None
+
+
+def prior_us_session(day):
+    previous = day - timedelta(days=1)
+    while us_trading_day(previous) is False:
+        previous -= timedelta(days=1)
+    return previous if us_trading_day(previous) else None
+
+
+def regular_observation_on(timestamp, day, zone):
+    value = finite_positive_number(timestamp)
+    if value is None or day is None:
+        return False
+    try:
+        local = datetime.fromtimestamp(value, zone)
+    except (OverflowError, OSError, ValueError):
+        return False
+    minute = local.hour * 60 + local.minute
+    close = 780 if day.isoformat() in us_session_calendar()["earlyCloses"] else 960
+    return local.date() == day and 570 <= minute <= close
+
+
+def usable_generic_quote_time(symbol, timestamp, now=None):
+    """A fallback without session-specific fields cannot promote a night print
+    (or the request time) to a regular-session valuation."""
+    if not us_equity_symbol(symbol):
+        return True
+    zone = market_timezone(symbol)
+    if zone is None:
+        return True
+    day = overnight_trade_date(now or datetime.now(zone), "us-0400")
+    return day is None or regular_observation_on(timestamp, prior_us_session(day), zone)
+
+
+def daily_close_on(history, day):
+    if day is None:
+        return None
+    rows = history[history.index.to_series().dt.date == day]
+    return None if rows.empty else finite_positive_number(rows.iloc[-1]["Close"])
+
+
+def yahoo_overnight(symbol, info, daily_hist, local):
+    # A listing venue does not identify where the overnight quote traded.
+    if not us_equity_symbol(symbol) or info.get("quoteType") not in ("EQUITY", "ETF"):
+        return None
+    if not any(key in info for key in ("overnightMarketTime", "overnightMarketPrice")) and info.get("marketState") != "OVERNIGHT":
+        return None
+    if info.get("exchangeTimezoneName") != "America/New_York":
+        return None
+    venue = info.get("overnightMarketExchange")
+    schedule = "us-0400" if venue in ("ARCX", "PCX", "EDGX") else "us-0355"
+    day = overnight_trade_date(local, schedule)
+    if day is None:
+        return None
+    session = {"tradeDate": day.isoformat(), "schedule": schedule, "quote": None}
+    if any(isinstance(info.get(key), bool) for key in ("overnightMarketPrice", "overnightMarketTime")):
+        return session
+    price = finite_positive_number(info.get("overnightMarketPrice"))
+    stamp = finite_positive_number(info.get("overnightMarketTime"))
+    if price is None or stamp is None or stamp > local.timestamp():
+        return session
+    observed = datetime.fromtimestamp(stamp, local.tzinfo)
+    if overnight_trade_date(observed, schedule) != day:
+        return session
+    # Use precisely the preceding official session, including a shortened day.
+    previous = prior_us_session(day)
+    close = daily_close_on(daily_hist, previous)
+    pct = ((price - close) / close) * 100 if close else None
+    comparable = comparable_overnight_move(pct)
+    session["quote"] = {
+        "price": price, "timestamp": observed.astimezone(timezone.utc).isoformat(),
+        "closeDate": previous.isoformat() if comparable else None,
+        "changePct": pct if comparable else None,
+    }
+    return session
+
+
 def clock_market_state(symbol, now_market):
     """Market state from the exchange's local clock, for when Yahoo reports none.
     London and New York have their auction and extended sessions; other
@@ -411,11 +547,17 @@ def clock_market_state(symbol, now_market):
             return "POST"
         return "CLOSED"
     if tz_name == 'America/New_York':
+        is_equity = us_equity_symbol(symbol)
+        if is_equity and us_trading_day(now_market.date()) is False:
+            return "CLOSED"
+        early = is_equity and now_market.date().isoformat() in us_session_calendar().get("earlyCloses", ())
+        close = 13 * 60 if early else 16 * 60
+        late_close = 17 * 60 if early else 20 * 60
         if 4 * 60 <= minutes < 9 * 60 + 30:
             return "PRE"
-        if 9 * 60 + 30 <= minutes < 16 * 60:
+        if 9 * 60 + 30 <= minutes < close:
             return "REGULAR"
-        if 16 * 60 <= minutes < 20 * 60:
+        if close <= minutes < late_close:
             return "POST"
         return "CLOSED"
     return "REGULAR" if 9 * 60 <= minutes < 17 * 60 + 30 else "CLOSED"
@@ -784,6 +926,7 @@ def fetch_real_time_quote_yfinance(symbol):
         current_price = None
         regular_market_price = None  # Keep track of actual regular market price
         regular_market_time = None  # Timestamp from exchange
+        info = {}
         pre_market_price = None
         post_market_price = None
         market_state = "REGULAR"
@@ -822,7 +965,29 @@ def fetch_real_time_quote_yfinance(symbol):
                 currency = trading_currency(ticker, {})
 
         # 3. Try to get the latest price using fast_info if we don't have it yet
+        market_tz = market_timezone(resolved_symbol)
+        now_market = datetime.now(market_tz) if market_tz is not None else datetime.now(timezone.utc)
+        overnight_day = overnight_trade_date(now_market, "us-0400") if (
+            market_tz is not None and us_equity_symbol(resolved_symbol)
+            and info.get("exchangeTimezoneName", "America/New_York") == "America/New_York"
+            and info.get("quoteType", "EQUITY") in ("EQUITY", "ETF")
+        ) else None
+        if overnight_day:
+            # Some feeds can already have a partial daily bar for Monday.
+            # Neither that bar nor a generic last_price is Friday's official close.
+            regular_day = prior_us_session(overnight_day)
+            if regular_market_time and not regular_observation_on(regular_market_time, regular_day, market_tz):
+                regular_market_price = None
+            if regular_market_price is None:
+                regular_market_time = None
+                regular_market_price = daily_close_on(daily_hist, regular_day)
+            current_price = regular_market_price
+            ordinary_baseline = daily_close_on(daily_hist, prior_us_session(regular_day)) if regular_day else None
+            previous_close = ordinary_baseline or finite_positive_number(info.get("regularMarketPreviousClose"))
+            if regular_market_price is None or previous_close is None:
+                return None
         if regular_market_price is None:
+            regular_market_time = None
             try:
                 regular_market_price = float(ticker.fast_info['last_price'])
                 current_price = regular_market_price
@@ -844,8 +1009,6 @@ def fetch_real_time_quote_yfinance(symbol):
             current_price = regular_market_price
 
         # 6. Market state from the exchange's own clock; Yahoo's reported state wins below.
-        market_tz = market_timezone(symbol)
-        now_market = datetime.now(market_tz) if market_tz is not None else datetime.now(timezone.utc)
         market_state = clock_market_state(symbol, now_market)
 
         market_state = resolve_market_state(reported_market_state, market_state, now_market)
@@ -857,12 +1020,13 @@ def fetch_real_time_quote_yfinance(symbol):
         # With no bar for today (weekend, holiday, before the open) the regular price
         # is the last completed close, so the close to compare it with is the one
         # before. A pre-market price is still compared with the last completed close.
-        previous_close = previous_close_for_quote(
-            completed_closes,
-            session_started_today,
-            showing_pre_market=market_state == "PRE" and pre_market_price is not None,
-            fallback=previous_close
-        )
+        if not overnight_day:
+            previous_close = previous_close_for_quote(
+                completed_closes,
+                session_started_today,
+                showing_pre_market=market_state == "PRE" and pre_market_price is not None,
+                fallback=previous_close
+            )
 
         normalized_currency, uses_pence = normalize_currency(currency, symbol)
         if uses_pence:
@@ -878,9 +1042,17 @@ def fetch_real_time_quote_yfinance(symbol):
         # Use regularMarketTime if available, otherwise fallback to current time
         timestamp = regular_market_time if regular_market_time is not None else int(time.time())
 
-        current_time = int(time.time())
-        pre_market_time = current_time if (market_state == "PRE" and pre_market_price is not None) else None
-        post_market_time = current_time if (market_state == "POST" and post_market_price is not None) else None
+        overnight = yahoo_overnight(resolved_symbol, info, daily_hist, now_market) if overnight_day else None
+        if overnight_day:
+            # Ignore Friday's retained PRE/POST fields. The display quote is
+            # independent of regularMarketPrice and the ordinary day baseline.
+            observed = overnight["quote"] if overnight else None
+            if observed and uses_pence:
+                observed["price"] /= 100.0
+            market_state = "OVERNIGHT" if observed else "CLOSED"
+            current_price = observed["price"] if observed else regular_market_price
+        pre_market_time = finite_positive_number(info.get("preMarketTime"))
+        post_market_time = finite_positive_number(info.get("postMarketTime"))
 
         return {
             'symbol': symbol,
@@ -889,6 +1061,8 @@ def fetch_real_time_quote_yfinance(symbol):
             'previousClose': previous_close,
             'preMarketPrice': pre_market_price,
             'postMarketPrice': post_market_price,
+            'regularMarketTime': regular_market_time,
+            'overnight': overnight,
             'preMarketTime': pre_market_time,
             'postMarketTime': post_market_time,
             'marketState': market_state,
@@ -912,6 +1086,8 @@ def fetch_real_time_quote_fmp(symbol):
             return None
             
         quote = data[0]
+        if not usable_generic_quote_time(symbol, quote.get('timestamp')):
+            return None
         
         current_price = quote.get('price', 0)
         previous_close = quote.get('previousClose', 0)
@@ -931,6 +1107,7 @@ def fetch_real_time_quote_fmp(symbol):
             'price': current_price,
             'previousClose': previous_close,
             'timestamp': timestamp,
+            'regularMarketTime': quote.get('timestamp'),
             'currency': normalized_currency
         }
     except Exception as e:
@@ -966,6 +1143,8 @@ def fetch_real_time_quote_twelvedata(symbol):
         close_raw = data.get('close')
         previous_close_raw = data.get('previous_close')
         timestamp = data.get('timestamp')
+        if not usable_generic_quote_time(symbol, timestamp):
+            return None
 
         if close_raw is None or previous_close_raw is None:
             return None
@@ -984,6 +1163,7 @@ def fetch_real_time_quote_twelvedata(symbol):
             'regularMarketPrice': close_price,
             'previousClose': previous_close,
             'timestamp': int(timestamp) if timestamp is not None else int(time.time()),
+            'regularMarketTime': timestamp,
             'currency': normalized_currency
         }
     except Exception as e:

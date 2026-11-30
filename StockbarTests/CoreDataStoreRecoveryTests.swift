@@ -146,6 +146,8 @@ final class TradeTableUpsertTests: XCTestCase {
 
         var moved = quoted
         moved.currentPrice = 13
+        moved.overnight = OvernightEvidence(tradeDate: "2026-12-07", schedule: "us-0355",
+            quote: .init(price: 13.5, timestamp: "2026-12-07T02:05:00Z", changePct: nil, closeDate: nil))
         try await service.saveAllTradingInfo(["AAA": moved, "NAN": unpriced])
         let after = try await rows()
 
@@ -154,6 +156,7 @@ final class TradeTableUpsertTests: XCTestCase {
         XCTAssertEqual(after["NAN"], before["NAN"], "missing prices compare equal, so the row is left alone")
         let loaded = try await service.loadAllTradingInfo()
         XCTAssertEqual(loaded["AAA"]?.currentPrice, 13)
+        XCTAssertEqual(loaded["AAA"]?.overnight, moved.overnight)
     }
 }
 
@@ -479,7 +482,7 @@ final class StoreModelMigrationTests: XCTestCase {
         let versions = try FileManager.default.contentsOfDirectory(at: models, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "mom" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        XCTAssertGreaterThanOrEqual(versions.count, 8, "Expected every model version to be compiled into the app")
+        XCTAssertGreaterThanOrEqual(versions.count, 9, "Expected every model version to be compiled into the app")
 
         for versionURL in versions {
             let name = versionURL.deletingPathExtension().lastPathComponent
