@@ -799,7 +799,7 @@ class CommandLineTests(unittest.TestCase):
 
     def quote(self, symbol, price=10.0):
         return {"symbol": symbol, "price": price, "previousClose": price - 1,
-                "timestamp": 1_800_000_000, "currency": "USD"}
+                "previousCloseDate": "2027-01-14", "timestamp": 1_800_000_000, "currency": "USD"}
 
     def test_no_symbol_is_an_invalid_request(self):
         code, printed = self.run_main()
@@ -908,6 +908,8 @@ class CommandLineTests(unittest.TestCase):
         # The app reads this key; a cached quote keeps the time it was first fetched.
         self.assertEqual(cached["fetchedAt"], fetched_earlier)
         self.assertTrue(before <= fresh["fetchedAt"] <= after)
+        # The app reads the previous close's session date from both.
+        self.assertEqual((cached["previousCloseDate"], fresh["previousCloseDate"]), ("2027-01-14", "2027-01-14"))
         # The cache stores the same time, so reading MSFT back later reports it unchanged.
         stored = self.stored()["MSFT"]
         self.assertEqual(stored["timestamp"], fresh["fetchedAt"])

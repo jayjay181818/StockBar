@@ -343,16 +343,20 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
         let summary = dataModel.calculateDisplayPortfolioSummary(preferredCurrency: settings.currencyCode)
         let totalValue = summary.totalValue
         // The day change is the summary's: from each holding's last official close, or Folync's own.
-        guard let dayChange = PortfolioMenuPerformanceResolver.resolve(
+        let dayChange = PortfolioMenuPerformanceResolver.resolve(
             summary: summary,
             range: .day,
             chartChange: nil
-        ) else {
+        )
+        // A standalone portfolio whose day change is unknown still shows its total, with "–".
+        guard dayChange != nil
+                || summary.valuationSource != .folyncProvided && totalValue.isFinite && summary.ownedPositionCount > 0
+        else {
             showPlaceholderTitle(on: button)
             return
         }
-        let dayGain = dayChange.value
-        let dayGainPct = dayChange.percent
+        let dayGain = dayChange?.value ?? .nan
+        let dayGainPct = dayChange?.percent ?? .nan
         let combined = PortfolioMenuBarTitleFormatter.title(
             totalValue: totalValue,
             dayGain: dayGain,
@@ -365,7 +369,7 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
         let shownDayGain = MenuBarFormattingService.roundedForDisplay(
             dayGain, decimalPlaces: max(0, min(settings.decimalPlaces, 4))
         )
-        if !dataModel.showColorCoding || shownDayGain == 0 {
+        if !dataModel.showColorCoding || !shownDayGain.isFinite || shownDayGain == 0 {
             dayColor = .labelColor
         } else {
             dayColor = shownDayGain > 0 ? .systemGreen : .systemRed

@@ -76,8 +76,9 @@ struct PriceAlert: Codable, Identifiable {
 
     /// `previousPrice` is the last price seen for the symbol; above/below fire
     /// when the price crosses the threshold between two readings. A % change is
-    /// measured from `previousClose`, firing when the day's move first reaches
-    /// the threshold, so a slow move of many small steps still counts.
+    /// measured from `previousClose` (the day's baseline), firing when the day's
+    /// move first reaches the threshold, so a slow move of many small steps still
+    /// counts. Without a known close it waits rather than measure from the last price.
     func conditionMet(currentPrice: Double, previousPrice: Double, previousClose: Double? = nil) -> Bool {
         guard isEnabled else { return false }
 
@@ -87,8 +88,7 @@ struct PriceAlert: Codable, Identifiable {
         case .below:
             return currentPrice < threshold && previousPrice >= threshold
         case .percentChange:
-            let reference = previousClose ?? previousPrice
-            guard reference.isFinite, reference > 0 else { return false }
+            guard let reference = previousClose, reference.isFinite, reference > 0 else { return false }
             let now = abs((currentPrice - reference) / reference * 100)
             let before = abs((previousPrice - reference) / reference * 100)
             return now >= abs(threshold) && before < abs(threshold)
@@ -375,9 +375,7 @@ class PriceAlertService {
 
         // Get last known price or use previous close
         let lastPrice = lastKnownPrices[symbol] ?? previousPrice
-        // The day's baseline (`DayChangeBaseline`). When it is unknown (NaN) a
-        // % alert waits; it must not measure from the last checked price instead.
-        let previousClose: Double? = previousPrice
+        let previousClose = previousPrice.isFinite && previousPrice > 0 ? previousPrice : nil
 
         for alert in symbolAlerts
         where alert.conditionMet(currentPrice: currentPrice, previousPrice: lastPrice, previousClose: previousClose) {

@@ -2449,6 +2449,8 @@ final class PriceAlertConditionTests: XCTestCase {
         XCTAssertEqual(fired, [105.2], "Fires when the day's move first reaches 5%, then not again")
         XCTAssertTrue(alert.conditionMet(currentPrice: 94, previousPrice: 99, previousClose: 100), "Falls count too")
         XCTAssertFalse(alert.conditionMet(currentPrice: 110, previousPrice: 104, previousClose: .nan), "No close, no % alert")
+        XCTAssertFalse(alert.conditionMet(currentPrice: 110, previousPrice: 104, previousClose: nil),
+                       "An unknown day baseline is not replaced by the last checked price")
     }
 
     func testAboveAndBelowStillFireOnCrossing() {

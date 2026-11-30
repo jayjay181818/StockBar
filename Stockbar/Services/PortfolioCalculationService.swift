@@ -455,6 +455,7 @@ class PortfolioCalculationService {
         var totalCostUSD = 0.0
         var dayGainUSD = 0.0
         var ownedPositionCount = 0
+        var knownDayCount = 0
 
         for realTimeTradeItem in trades {
             guard !realTimeTradeItem.trade.isWatchlistOnly else { continue }
@@ -485,6 +486,7 @@ class PortfolioCalculationService {
                 if prevValueUSD.isFinite {
                     totalPrevCloseUSD += prevValueUSD
                     dayGainUSD += currentValueUSD - prevValueUSD
+                    knownDayCount += 1
                 }
             }
 
@@ -502,10 +504,13 @@ class PortfolioCalculationService {
 
         let totalValue = convertFromUSD(amount: totalValueUSD, preferredCurrency: preferredCurrency)
         let totalGain = convertFromUSD(amount: totalGainUSD, preferredCurrency: preferredCurrency)
-        let dayGain = convertFromUSD(amount: dayGainUSD, preferredCurrency: preferredCurrency)
+        // Holdings whose baseline is unknown are left out of the day; when that is
+        // every held position, the day's change is unknown, not zero.
+        let dayUnknown = ownedPositionCount > 0 && knownDayCount == 0
+        let dayGain = dayUnknown ? .nan : convertFromUSD(amount: dayGainUSD, preferredCurrency: preferredCurrency)
         let totalCost = convertFromUSD(amount: totalCostUSD, preferredCurrency: preferredCurrency)
         let totalGainPct = totalCostUSD > 0 ? (totalGainUSD / totalCostUSD) * 100 : 0
-        let dayGainPct = totalPrevCloseUSD > 0 ? (dayGainUSD / totalPrevCloseUSD) * 100 : 0
+        let dayGainPct = dayUnknown ? .nan : totalPrevCloseUSD > 0 ? (dayGainUSD / totalPrevCloseUSD) * 100 : 0
 
         return DisplayPortfolioSummary(
             totalValue: totalValue,

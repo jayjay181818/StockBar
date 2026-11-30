@@ -366,6 +366,21 @@ final class DayChangeBaselineTests: XCTestCase {
         let summary = service.calculateDisplayPortfolioSummary(trades: [us, uk], preferredCurrency: "USD", now: now)
         XCTAssertEqual(summary.dayGain, 5, accuracy: 1e-9, "the unknown holding adds nothing to the day")
 
+        // When no held position's baseline is known, the day is unknown, not zero,
+        // and the menu-bar title still shows the total with "–".
+        let alone = service.calculateDisplayPortfolioSummary(trades: [uk], preferredCurrency: "USD", now: now)
+        XCTAssertTrue(alone.dayGain.isNaN)
+        XCTAssertTrue(alone.dayGainPct.isNaN)
+        XCTAssertGreaterThan(alone.totalValue, 0)
+        XCTAssertNil(PortfolioMenuPerformanceResolver.resolve(summary: alone, range: .day, chartChange: nil))
+        var settings = PortfolioMenuBarDisplaySettings()
+        settings.currencyCode = "USD"
+        settings.decimalPlaces = 0
+        settings.dayGainFormat = .both
+        XCTAssertEqual(PortfolioMenuBarTitleFormatter.title(totalValue: 25_625, dayGain: .nan, dayGainPercent: .nan,
+                                                            settings: settings, locale: Locale(identifier: "en_US")),
+                       "$25,625 – (–)")
+
         // A Folync holding carries no session facts: its previous close stands.
         us.realTimeInfo.regularSession = nil
         XCTAssertEqual(service.calculatePositionProfitLoss(for: us, now: now).dayAmount, 25, accuracy: 1e-9)
