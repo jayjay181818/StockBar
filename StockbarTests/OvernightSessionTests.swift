@@ -269,17 +269,24 @@ final class DayChangeBaselineTests: XCTestCase {
 
     func testUnknownBaselinesAndMarketsWithoutACalendar() throws {
         let now = "2026-11-30T09:13:00Z"
-        // A previous close for the wrong session, or for no known session, is not a baseline.
-        for date in ["2026-11-26", nil] {
-            let ukMonday = try quote("FAKE.L", time: "2026-11-30T09:12:00Z", price: 205, previous: 200,
-                                     previousDate: date, fetched: now)
-            XCTAssertEqual(try baseline("FAKE.L", ukMonday, now), .unknown)
-            XCTAssertTrue(try baseline("FAKE.L", ukMonday, now).price.isNaN)
-        }
-        // A price fetched before Friday's close is not Friday's close.
-        let early = try quote("FAKEUS", time: "2026-11-27T17:00:00Z", price: 100, previous: 98,
-                              previousDate: "2026-11-25", fetched: "2026-11-27T17:00:00Z")
-        XCTAssertEqual(try baseline("FAKEUS", early, now), .unknown)
+        // A previous close dated to the wrong session is not a baseline.
+        let ukMonday = try quote("FAKE.L", time: "2026-11-30T09:12:00Z", price: 205, previous: 200,
+                                 previousDate: "2026-11-26", fetched: now)
+        XCTAssertEqual(try baseline("FAKE.L", ukMonday, now), .unknown)
+        XCTAssertTrue(try baseline("FAKE.L", ukMonday, now).price.isNaN)
+        // Undated (Twelve Data, FMP, a backfilled close), it counts when the quote
+        // is from a session after the last closed one, and not otherwise.
+        let undated = try quote("FAKE.L", time: "2026-11-30T09:12:00Z", price: 205, previous: 200,
+                                previousDate: nil, fetched: now)
+        XCTAssertEqual(try baseline("FAKE.L", undated, now), .lastClose(200, session: "2026-11-27"))
+        let undatedOld = try quote("FAKE.L", time: "2026-11-26T15:00:00Z", price: 205, previous: 200,
+                                   previousDate: nil, fetched: "2026-11-26T15:00:00Z")
+        XCTAssertEqual(try baseline("FAKE.L", undatedOld, now), .unknown)
+        // A price fetched just before Friday's early close is the latest price known
+        // for Friday: the holding is valued at it, so its 1D reads 0, not unknown.
+        let early = try quote("FAKEUS", time: "2026-11-27T17:55:00Z", price: 100, previous: 98,
+                              previousDate: "2026-11-25", fetched: "2026-11-27T17:55:00Z")
+        XCTAssertEqual(try baseline("FAKEUS", early, now), .lastClose(100, session: "2026-11-27"))
         // Neither calendar: the provider's previous close, as before.
         for (symbol, zone) in [("FAKE.TO", "America/Toronto"), ("FAKE.DE", "America/New_York"), ("GBPUSD=X", "Europe/London")] {
             var info = early
@@ -416,7 +423,7 @@ final class DayChangeBaselineTests: XCTestCase {
         uk.realTimeInfo.regularSession = nil
         uk.realTimeInfo.exchangeTimezoneName = "Europe/London"
         var unknown = try quote("FAKE.L", time: "2026-11-30T09:12:00Z", price: 205, previous: 200,
-                                previousDate: nil, fetched: "2026-11-30T09:13:00Z")
+                                previousDate: "2026-11-26", fetched: "2026-11-30T09:13:00Z")
         unknown.exchangeTimezoneName = "Europe/London"
         uk.realTimeInfo = unknown
         let waiting = try XCTUnwrap(PriceAlertService.PriceCheck(trade: uk, at: now))

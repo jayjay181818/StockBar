@@ -83,16 +83,26 @@ enum DayChangeBaseline {
               let cutoff = lastClose(at: now, markets: [newYork, london]),
               let session = market.lastSession(closedBy: cutoff) else { return provider }
 
-        // The regular price is that session's close only if it was observed on
-        // that date and fetched after the session ended.
-        if quote.regularMarketTime > 0,
-           market.key(Date(timeIntervalSince1970: TimeInterval(quote.regularMarketTime))) == session.key,
-           TimeInterval(quote.fetchedAt) >= session.close.timeIntervalSince1970,
+        let observed = quote.regularMarketTime > 0
+            ? Date(timeIntervalSince1970: TimeInterval(quote.regularMarketTime)) : nil
+        // A regular price observed on that session's date is its close. One
+        // fetched just before the bell is the latest price known for it: the
+        // holding is valued at that same price, so its 1D reads 0 until a later
+        // quote arrives, rather than unknown for the closed market's refresh
+        // interval every evening.
+        if let observed, market.key(observed) == session.key,
            quote.regularMarketPrice.isFinite, quote.regularMarketPrice > 0 {
             return .lastClose(quote.regularMarketPrice, session: session.key)
         }
-        // The previous close counts only when the quote script dated it to that session.
-        if quote.previousCloseDate == session.key, quote.previousClose.isFinite, quote.previousClose > 0 {
+        guard quote.previousClose.isFinite, quote.previousClose > 0 else { return .unknown }
+        // The previous close counts when the quote script dated it to that
+        // session, or, undated (Twelve Data, FMP, a backfilled close), when the
+        // quote itself is from a later session: the session before any session
+        // that began after T is that last closed one.
+        if quote.previousCloseDate == session.key {
+            return .lastClose(quote.previousClose, session: session.key)
+        }
+        if quote.previousCloseDate == nil, let observed, observed > session.close {
             return .lastClose(quote.previousClose, session: session.key)
         }
         return .unknown
