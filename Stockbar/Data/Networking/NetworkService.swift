@@ -313,6 +313,10 @@ actor PythonNetworkService: NetworkService {
             result.overnight = try? JSONDecoder().decode(OvernightEvidence.self, from: bytes)
         }
         result.fetchedAt = data["fetchedAt"] as? Double
+        if let date = data["previousCloseDate"] as? String,
+           date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {
+            result.previousCloseDate = date
+        }
         return result
     }
 

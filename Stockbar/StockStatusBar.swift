@@ -342,13 +342,11 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
 
         let summary = dataModel.calculateDisplayPortfolioSummary(preferredCurrency: settings.currencyCode)
         let totalValue = summary.totalValue
-        let chartChange = summary.valuationSource == .folyncProvided
-            ? nil
-            : rollingPortfolioDayChange(summary: summary)
+        // The day change is the summary's: from each holding's last official close, or Folync's own.
         guard let dayChange = PortfolioMenuPerformanceResolver.resolve(
             summary: summary,
             range: .day,
-            chartChange: chartChange
+            chartChange: nil
         ) else {
             showPlaceholderTitle(on: button)
             return
@@ -395,30 +393,6 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
         button.attributedAlternateTitle = NSAttributedString(string: "Stockbar")
         button.toolTip = "Stockbar. Click for details."
         button.setAccessibilityLabel("Stockbar")
-    }
-
-    private func rollingPortfolioDayChange(
-        summary: DisplayPortfolioSummary,
-        now: Date = Date()
-    ) -> PortfolioMenuRangeChange? {
-        let range = MenuChartTimeRange.day
-        let storedPoints = dataModel.historicalDataManager.getPortfolioMenuValues(
-            for: range.chartTimeRange,
-            currentTrades: dataModel.realTimeTrades,
-            preferredCurrency: summary.currency,
-            now: now
-        )
-        let chartPoints = PortfolioMenuChartDataBuilder.prepareChartPoints(
-            storedPoints: storedPoints,
-            currentValue: summary.totalValue,
-            range: range,
-            now: now
-        )
-        // The popover applies the same test. With only an hour or two of
-        // history the change would cover that hour, not the day, so the title
-        // falls back to the previous-close figure as the popover does.
-        guard PortfolioMenuChartDataBuilder.coversRange(chartPoints, range: range, now: now) else { return nil }
-        return PortfolioMenuChartDataBuilder.rangeChange(for: chartPoints)
     }
 
     
@@ -778,7 +752,7 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
 
         let data = TradingData(
             currentPrice: trading.currentPrice,
-            previousPrice: trading.prevClosePrice,
+            previousPrice: DayChangeBaseline.resolve(symbol: trade.name, info: trading, at: Date()).price,
             currency: currency,
             avgCost: avgCost,
             units: trade.position.unitSize,
@@ -966,11 +940,20 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
             updatedText: updatedText,
             canEditUnits: canEditUnits(for: realTimeTrade),
             suspensionNotice: suspensionNotice,
-            overnight: overnightDisplay(at: Date())
+            overnight: overnightDisplay(at: Date()),
+            dayFromLastClose: !dataModel.isFolyncPortfolioActive
         )
     }
 
+    /// A standalone holding's day change is measured from its last official
+    /// close (`data.previousPrice`). A Folync holding keeps the rolling 24 hours.
     private func rollingDayChangeSummary(trade: Trade, data: TradingData) -> MenuPriceChangeSummary {
+        guard dataModel.isFolyncPortfolioActive else {
+            return MenuPriceChangeCalculator.rollingDaySummary(
+                currentPrice: data.displayPrice, previousClose: data.previousPrice, units: data.units,
+                historicalPrices: [], symbol: trade.name
+            )
+        }
         let endDate = Date()
         let startDate = MenuChartTimeRange.day.startDate(from: endDate)
         let historicalPrices = dataModel.historicalDataManager
@@ -1211,7 +1194,7 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
         let info = realTimeTrade.realTimeInfo
         return TradingData(
             currentPrice: info.currentPrice,
-            previousPrice: info.prevClosePrice,
+            previousPrice: realTimeTrade.dayChangeBaseline(),
             currency: info.currency ?? "USD",
             avgCost: realTimeTrade.trade.position.averageCost(
                 for: realTimeTrade.trade.name, inQuoteCurrency: info.currency

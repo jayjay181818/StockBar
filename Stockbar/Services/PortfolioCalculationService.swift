@@ -431,16 +431,19 @@ class PortfolioCalculationService {
     }
 
     /// Calculates the menu bar portfolio summary using the same display-price semantics as symbol rows.
+    /// The day figures are measured from each holding's last official close (`DayChangeBaseline`).
     func calculateDisplayPortfolioSummary(
         trades: [RealTimeTrade],
         preferredCurrency: String,
-        brokerValuationSnapshot: Trading212BrokerValuationSnapshot? = nil
+        brokerValuationSnapshot: Trading212BrokerValuationSnapshot? = nil,
+        now: Date = Date()
     ) -> DisplayPortfolioSummary {
         if let brokerValuationSnapshot {
             return calculateBrokerProvidedPortfolioSummary(
                 trades: trades,
                 preferredCurrency: preferredCurrency,
-                brokerValuationSnapshot: brokerValuationSnapshot
+                brokerValuationSnapshot: brokerValuationSnapshot,
+                now: now
             )
         }
 
@@ -458,7 +461,8 @@ class PortfolioCalculationService {
 
             let info = realTimeTradeItem.realTimeInfo
             let displayPrice = info.getCurrentDisplayPrice()
-            let prevClosePrice = info.prevClosePrice
+            // A holding whose baseline is unknown is left out of the day totals.
+            let prevClosePrice = realTimeTradeItem.dayChangeBaseline(at: now)
             let units = realTimeTradeItem.trade.position.unitSize
 
             guard displayPrice.isFinite, displayPrice > 0 else { continue }
@@ -519,11 +523,12 @@ class PortfolioCalculationService {
     /// Calculates per-position day and total P/L in the position display currency.
     func calculatePositionProfitLoss(
         for realTimeTrade: RealTimeTrade,
-        brokerValuation: Trading212BrokerPositionValuation? = nil
+        brokerValuation: Trading212BrokerPositionValuation? = nil,
+        now: Date = Date()
     ) -> PositionProfitLossSummary {
         let info = realTimeTrade.realTimeInfo
         let displayPrice = info.getCurrentDisplayPrice()
-        let previousClose = info.prevClosePrice
+        let previousClose = realTimeTrade.dayChangeBaseline(at: now)
         let units = realTimeTrade.trade.position.unitSize
         let symbol = realTimeTrade.trade.name
         let averageCost = realTimeTrade.trade.position.averageCost(
@@ -601,12 +606,14 @@ class PortfolioCalculationService {
     private func calculateBrokerProvidedPortfolioSummary(
         trades: [RealTimeTrade],
         preferredCurrency: String,
-        brokerValuationSnapshot: Trading212BrokerValuationSnapshot
+        brokerValuationSnapshot: Trading212BrokerValuationSnapshot,
+        now: Date
     ) -> DisplayPortfolioSummary {
         let localSummary = calculateDisplayPortfolioSummary(
             trades: trades,
             preferredCurrency: preferredCurrency,
-            brokerValuationSnapshot: nil
+            brokerValuationSnapshot: nil,
+            now: now
         )
         let totalValue = convertBrokerAmount(
             brokerValuationSnapshot.accountValue,

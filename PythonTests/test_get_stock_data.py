@@ -354,6 +354,9 @@ class _DailyIndex:
     def __eq__(self, other):
         return [day == other for day in self._dates]
 
+    def tolist(self):
+        return list(self._dates)
+
 
 class _DailyFrame:
     """The few parts of a yfinance daily history the quote paths read."""
@@ -1091,6 +1094,39 @@ class OvernightBridgeTests(unittest.TestCase):
         q = self.fetch()
         self.assertEqual((q["regularMarketPrice"], q["previousClose"], q["price"]), (100, 98, 102))
         self.assertIsNone(q["regularMarketTime"])
+
+    def test_previous_close_carries_the_exchange_date_of_its_daily_bar(self):
+        from datetime import date, datetime
+        from zoneinfo import ZoneInfo
+
+        # Sunday night in New York: Friday's regular price against Thursday's close.
+        self.assertEqual(self.fetch()["previousCloseDate"], "2026-12-03")
+        london = ZoneInfo("Europe/London")
+        self.info = dict(regularMarketPrice=105, currency="GBP", quoteType="EQUITY",
+                         exchangeTimezoneName="Europe/London", marketState="REGULAR")
+        self.rows = [(date(2026, 12, 3), 98), (date(2026, 12, 4), 100), (date(2026, 12, 7), 105)]
+        self.now = datetime(2026, 12, 7, 10, 0, tzinfo=london)
+        self.info["regularMarketTime"] = int(self.now.timestamp()) - 60
+        q = self.fetch("FAKE.L")
+        self.assertEqual((q["previousClose"], q["previousCloseDate"]), (100, "2026-12-04"))
+        # Before Monday's open the regular price is Friday's close, measured from Thursday's.
+        self.rows.pop()
+        self.now = datetime(2026, 12, 7, 7, 0, tzinfo=london)
+        self.info.update(marketState="CLOSED", regularMarketPrice=100,
+                         regularMarketTime=int(datetime(2026, 12, 4, 16, 35, tzinfo=london).timestamp()))
+        q = self.fetch("FAKE.L")
+        self.assertEqual((q["previousClose"], q["previousCloseDate"]), (98, "2026-12-03"))
+        # A close from the history fallback has no session date.
+        quote = {"symbol": "FAKE.L", "price": 105, "previousClose": None, "previousCloseDate": "2026-12-04",
+                 "currency": "GBP"}
+        with mock.patch.object(self.module, "get_cached_prev_close", return_value=None), \
+                mock.patch.object(self.module, "fetch_previous_close_from_history", return_value=101.0), \
+                mock.patch.object(self.module, "set_cached_prev_close"):
+            filled = self.module.apply_previous_close_backfill("FAKE.L", quote)
+        self.assertEqual((filled["previousClose"], filled["previousCloseDate"]), (101.0, None))
+        quote = {"symbol": "FAKE.L", "price": 105, "previousClose": None, "previousCloseDate": "2026-12-04"}
+        with mock.patch.object(self.module, "get_cached_prev_close", return_value=99.0):
+            self.assertIsNone(self.module.apply_previous_close_backfill("FAKE.L", quote)["previousCloseDate"])
 
     def test_no_overnight_reference_from_an_older_close(self):
         self.rows.pop()

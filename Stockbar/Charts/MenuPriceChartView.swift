@@ -23,6 +23,9 @@ struct MenuPopoverMetrics {
     /// Set while the circuit breaker is suspending automatic updates.
     var suspensionNotice: String? = nil
     var overnight: OvernightQuoteDisplay?
+    /// A standalone holding's day figures are measured from its last official
+    /// close (`DayChangeBaseline`), so the 1D view shows them, not the 24-hour chart's change.
+    var dayFromLastClose = false
 }
 
 struct OvernightQuoteRow: View {
@@ -352,7 +355,12 @@ struct MenuPriceChartView: View {
 
     /// Names the span the range P&L really covers: the selected range only
     /// when history reaches back that far, otherwise the first point's date.
+    private var showsDayFromLastClose: Bool {
+        metrics.dayFromLastClose && viewModel.selectedTimeRange == .day
+    }
+
     private var rangePnLLabel: String {
+        if showsDayFromLastClose { return "1D P&L" }
         guard rangePriceChange != nil, let first = viewModel.chartData.first else { return "24h P&L" }
         if PortfolioMenuChartDataBuilder.coversRange(viewModel.chartData, range: viewModel.selectedTimeRange) {
             return viewModel.selectedTimeRange == .day ? "24h P&L" : "\(viewModel.selectedTimeRange.description) P&L"
@@ -361,7 +369,7 @@ struct MenuPriceChartView: View {
     }
 
     private var rangePnL: (value: Double?, percent: Double?) {
-        guard let rangePriceChange, metrics.units.isFinite else {
+        guard !showsDayFromLastClose, let rangePriceChange, metrics.units.isFinite else {
             return (metrics.dayPnL, metrics.dayPnLPercent)
         }
         return (rangePriceChange.value * metrics.units, rangePriceChange.percent)
@@ -492,7 +500,7 @@ struct MenuPriceChartView: View {
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 } else {
-                    StockbarChangeBadge(percent: rangePriceChange?.percent ?? priceChangePercent)
+                    StockbarChangeBadge(percent: showsDayFromLastClose ? priceChangePercent : rangePriceChange?.percent ?? priceChangePercent)
                 }
             }
         }

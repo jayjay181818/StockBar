@@ -334,7 +334,7 @@ class RefreshService {
             alertChecks.append(PriceAlertService.PriceCheck(
                 symbol: symbol,
                 currentPrice: price,
-                previousPrice: info.prevClosePrice,
+                previousPrice: holding.dayChangeBaseline(at: receivedAt),
                 currency: info.currency ?? "USD"
             ))
         }

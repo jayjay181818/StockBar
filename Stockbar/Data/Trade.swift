@@ -187,6 +187,9 @@ struct TradingInfo: Codable {
     var marketState: String? // PRE, REGULAR, POST, CLOSED
 
     var overnight: OvernightEvidence?
+    /// Set by Stockbar's own quotes only; the 1D baseline comes from it
+    /// (`DayChangeBaseline`). Not stored in Core Data.
+    var regularSession: RegularSessionQuote?
 
     // Error information
     var errorMessage: String?

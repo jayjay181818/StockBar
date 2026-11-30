@@ -27,6 +27,9 @@ struct StockFetchResult: Sendable {
     /// Why this quote has no usable price. Nil for a successful quote.
     var failure: QuoteFailure?
     var overnight: OvernightEvidence?
+    /// The exchange-local date ("yyyy-MM-dd") of the session whose close is
+    /// `regularMarketPreviousClose`, when the quote script knew it.
+    var previousCloseDate: String?
 
     /// When the script fetched this quote from the provider, in seconds since
     /// 1970. A quote served from the script's cache keeps the time it was first

@@ -142,3 +142,163 @@ final class OvernightSessionTests: XCTestCase {
         return pdf as Data
     }
 }
+
+/// The 1D baseline: T, the end of the latest trading day across New York and
+/// London, and each holding's last official close at or before it.
+@MainActor
+final class DayChangeBaselineTests: XCTestCase {
+    private func at(_ utc: String) throws -> Date {
+        try XCTUnwrap(FolyncSupplementalDateParser.instant(utc))
+    }
+
+    private func seconds(_ utc: String) throws -> Int { Int(try at(utc).timeIntervalSince1970) }
+
+    /// A standalone quote as the refresh stores it. Times are UTC.
+    private func quote(_ symbol: String, time: String?, price: Double, previous: Double,
+                       previousDate: String?, fetched: String) throws -> TradingInfo {
+        var info = TradingInfo()
+        info.currentPrice = price
+        info.prevClosePrice = previous
+        info.previousClose = previous
+        info.exchangeTimezoneName = symbol.hasSuffix(".L") ? "Europe/London" : "America/New_York"
+        info.currency = symbol.hasSuffix(".L") ? "GBP" : "USD"
+        info.regularMarketTime = try time.map(seconds) ?? 0
+        info.regularSession = RegularSessionQuote(
+            regularMarketTime: try time.map(seconds) ?? 0, regularMarketPrice: price, previousClose: previous,
+            previousCloseDate: previousDate, fetchedAt: try seconds(fetched))
+        return info
+    }
+
+    private func baseline(_ symbol: String, _ info: TradingInfo, _ now: String) throws -> DayChangeBaseline.Resolution {
+        DayChangeBaseline.resolve(symbol: symbol, info: info, at: try at(now))
+    }
+
+    private func lastClose(_ now: String) throws -> Date? {
+        DayChangeBaseline.lastClose(at: try at(now))
+    }
+
+    func testTheOwnersTableOfMondayAndThanksgivingMornings() throws {
+        // Mon 30 Nov 09:13: T is Friday's New York early close, 18:00 UK.
+        XCTAssertEqual(try lastClose("2026-11-30T09:13:00Z"), try at("2026-11-27T18:00:00Z"))
+        let usFriday = try quote("FAKEUS", time: "2026-11-27T18:00:00Z", price: 100, previous: 98,
+                                 previousDate: "2026-11-25", fetched: "2026-11-28T10:00:00Z")
+        XCTAssertEqual(try baseline("FAKEUS", usFriday, "2026-11-30T09:13:00Z"), .lastClose(100, session: "2026-11-27"))
+        let ukMonday = try quote("FAKE.L", time: "2026-11-30T09:12:00Z", price: 205, previous: 200,
+                                 previousDate: "2026-11-27", fetched: "2026-11-30T09:13:00Z")
+        XCTAssertEqual(try baseline("FAKE.L", ukMonday, "2026-11-30T09:13:00Z"), .lastClose(200, session: "2026-11-27"))
+
+        // Mon 17:00: London has shut, New York is open; T is still Friday.
+        XCTAssertEqual(try lastClose("2026-11-30T17:00:00Z"), try at("2026-11-27T18:00:00Z"))
+        let usMonday = try quote("FAKEUS", time: "2026-11-30T16:59:00Z", price: 101, previous: 100,
+                                 previousDate: "2026-11-27", fetched: "2026-11-30T17:00:00Z")
+        XCTAssertEqual(try baseline("FAKEUS", usMonday, "2026-11-30T17:00:00Z"), .lastClose(100, session: "2026-11-27"))
+        let ukClosed = try quote("FAKE.L", time: "2026-11-30T16:35:00Z", price: 210, previous: 200,
+                                 previousDate: "2026-11-27", fetched: "2026-11-30T16:59:00Z")
+        XCTAssertEqual(try baseline("FAKE.L", ukClosed, "2026-11-30T17:00:00Z"), .lastClose(200, session: "2026-11-27"),
+                       "Monday's full move, not reset at 16:30")
+
+        // Tue 1 Dec 09:00: T is Monday's New York close, 21:00 UK.
+        XCTAssertEqual(try lastClose("2026-12-01T09:00:00Z"), try at("2026-11-30T21:00:00Z"))
+        let usClosed = try quote("FAKEUS", time: "2026-11-30T21:00:00Z", price: 103, previous: 100,
+                                 previousDate: "2026-11-27", fetched: "2026-12-01T08:59:00Z")
+        XCTAssertEqual(try baseline("FAKEUS", usClosed, "2026-12-01T09:00:00Z"), .lastClose(103, session: "2026-11-30"))
+        let ukTuesday = try quote("FAKE.L", time: "2026-12-01T08:59:00Z", price: 212, previous: 210,
+                                  previousDate: "2026-11-30", fetched: "2026-12-01T09:00:00Z")
+        XCTAssertEqual(try baseline("FAKE.L", ukTuesday, "2026-12-01T09:00:00Z"), .lastClose(210, session: "2026-11-30"))
+
+        // Fri 27 Nov 09:00, after Thanksgiving: T is London's Thursday close.
+        XCTAssertEqual(try lastClose("2026-11-27T09:00:00Z"), try at("2026-11-26T16:30:00Z"))
+        let usWednesday = try quote("FAKEUS", time: "2026-11-25T21:00:00Z", price: 99, previous: 97,
+                                    previousDate: "2026-11-24", fetched: "2026-11-26T12:00:00Z")
+        XCTAssertEqual(try baseline("FAKEUS", usWednesday, "2026-11-27T09:00:00Z"), .lastClose(99, session: "2026-11-25"))
+        let ukFriday = try quote("FAKE.L", time: "2026-11-27T08:59:00Z", price: 199, previous: 198,
+                                 previousDate: "2026-11-26", fetched: "2026-11-27T09:00:00Z")
+        XCTAssertEqual(try baseline("FAKE.L", ukFriday, "2026-11-27T09:00:00Z"), .lastClose(198, session: "2026-11-26"))
+
+        // Fri 27 Nov 17:00: T is still Thursday 16:30.
+        XCTAssertEqual(try lastClose("2026-11-27T17:00:00Z"), try at("2026-11-26T16:30:00Z"))
+        let usFridayOpen = try quote("FAKEUS", time: "2026-11-27T16:59:00Z", price: 100, previous: 99,
+                                     previousDate: "2026-11-25", fetched: "2026-11-27T17:00:00Z")
+        XCTAssertEqual(try baseline("FAKEUS", usFridayOpen, "2026-11-27T17:00:00Z"), .lastClose(99, session: "2026-11-25"))
+        let ukFridayClosed = try quote("FAKE.L", time: "2026-11-27T16:35:00Z", price: 200, previous: 198,
+                                       previousDate: "2026-11-26", fetched: "2026-11-27T16:59:00Z")
+        XCTAssertEqual(try baseline("FAKE.L", ukFridayClosed, "2026-11-27T17:00:00Z"), .lastClose(198, session: "2026-11-26"))
+    }
+
+    func testUKBankHolidayHalfDaysClockChangesAndWeekends() throws {
+        // Summer bank holiday, Mon 31 Aug 2026: New York trades, London does not.
+        XCTAssertEqual(try lastClose("2026-08-31T17:00:00Z"), try at("2026-08-28T20:00:00Z"))
+        XCTAssertEqual(try lastClose("2026-09-01T07:00:00Z"), try at("2026-08-31T20:00:00Z"))
+        let ukTuesday = try quote("FAKE.L", time: "2026-09-01T08:00:00Z", price: 101, previous: 100,
+                                  previousDate: "2026-08-28", fetched: "2026-09-01T08:01:00Z")
+        XCTAssertEqual(try baseline("FAKE.L", ukTuesday, "2026-09-01T08:01:00Z"), .lastClose(100, session: "2026-08-28"))
+
+        // Christmas Eve 2026: London's half day ends 12:30, New York's early close 13:00 ET.
+        let london = try XCTUnwrap(ExchangeSessionCalendar.london)
+        let newYork = try XCTUnwrap(ExchangeSessionCalendar.newYork)
+        XCTAssertEqual(london.session(on: "2026-12-24")?.close, try at("2026-12-24T12:30:00Z"))
+        XCTAssertEqual(london.session(on: "2026-12-31")?.close, try at("2026-12-31T12:30:00Z"))
+        XCTAssertEqual(london.session(on: "2028-12-22")?.close, try at("2028-12-22T12:30:00Z"))
+        XCTAssertEqual(newYork.session(on: "2026-12-24")?.close, try at("2026-12-24T18:00:00Z"))
+        XCTAssertNil(london.session(on: "2026-12-28"), "Boxing Day substitute")
+        XCTAssertEqual(try lastClose("2026-12-24T17:00:00Z"), try at("2026-12-23T21:00:00Z"))
+        XCTAssertEqual(try lastClose("2026-12-24T18:30:00Z"), try at("2026-12-24T18:00:00Z"))
+        XCTAssertEqual(try lastClose("2026-12-31T21:30:00Z"), try at("2026-12-31T21:00:00Z"))
+        let ukHalfDay = try quote("FAKE.L", time: "2026-12-24T12:35:00Z", price: 205, previous: 200,
+                                  previousDate: "2026-12-23", fetched: "2026-12-24T13:00:00Z")
+        XCTAssertEqual(try baseline("FAKE.L", ukHalfDay, "2026-12-24T15:00:00Z"), .lastClose(200, session: "2026-12-23"))
+        XCTAssertEqual(try baseline("FAKE.L", ukHalfDay, "2026-12-24T18:30:00Z"), .lastClose(205, session: "2026-12-24"))
+
+        // Only New York has changed its clocks (March) or only London (late October).
+        XCTAssertEqual(try lastClose("2027-03-16T20:30:00Z"), try at("2027-03-16T20:00:00Z"))
+        XCTAssertEqual(try lastClose("2027-03-16T19:30:00Z"), try at("2027-03-15T20:00:00Z"))
+        XCTAssertEqual(try lastClose("2026-10-28T20:30:00Z"), try at("2026-10-28T20:00:00Z"))
+        XCTAssertEqual(try lastClose("2026-11-04T20:30:00Z"), try at("2026-11-03T21:00:00Z"))
+        let ukOctober = try quote("FAKE.L", time: "2026-10-28T16:35:00Z", price: 50, previous: 49,
+                                  previousDate: "2026-10-27", fetched: "2026-10-28T16:40:00Z")
+        XCTAssertEqual(try baseline("FAKE.L", ukOctober, "2026-10-28T19:59:00Z"), .lastClose(49, session: "2026-10-27"))
+        XCTAssertEqual(try baseline("FAKE.L", ukOctober, "2026-10-28T20:00:00Z"), .lastClose(50, session: "2026-10-28"))
+
+        // A weekend: Friday's closes.
+        XCTAssertEqual(try lastClose("2026-12-05T12:00:00Z"), try at("2026-12-04T21:00:00Z"))
+        XCTAssertEqual(try lastClose("2026-12-06T23:00:00Z"), try at("2026-12-04T21:00:00Z"))
+        let usFriday = try quote("FAKEUS", time: "2026-12-04T21:00:00Z", price: 80, previous: 79,
+                                 previousDate: "2026-12-03", fetched: "2026-12-04T21:05:00Z")
+        XCTAssertEqual(try baseline("FAKEUS", usFriday, "2026-12-06T12:00:00Z"), .lastClose(80, session: "2026-12-04"))
+    }
+
+    func testUnknownBaselinesAndMarketsWithoutACalendar() throws {
+        let now = "2026-11-30T09:13:00Z"
+        // A previous close for the wrong session, or for no known session, is not a baseline.
+        for date in ["2026-11-26", nil] {
+            let ukMonday = try quote("FAKE.L", time: "2026-11-30T09:12:00Z", price: 205, previous: 200,
+                                     previousDate: date, fetched: now)
+            XCTAssertEqual(try baseline("FAKE.L", ukMonday, now), .unknown)
+            XCTAssertTrue(try baseline("FAKE.L", ukMonday, now).price.isNaN)
+        }
+        // A price fetched before Friday's close is not Friday's close.
+        let early = try quote("FAKEUS", time: "2026-11-27T17:00:00Z", price: 100, previous: 98,
+                              previousDate: "2026-11-25", fetched: "2026-11-27T17:00:00Z")
+        XCTAssertEqual(try baseline("FAKEUS", early, now), .unknown)
+        // Neither calendar: the provider's previous close, as before.
+        for (symbol, zone) in [("FAKE.TO", "America/Toronto"), ("FAKE.DE", "America/New_York"), ("GBPUSD=X", "Europe/London")] {
+            var info = early
+            info.exchangeTimezoneName = zone
+            XCTAssertEqual(DayChangeBaseline.resolve(symbol: symbol, info: info, at: try at(now)), .providerPreviousClose(98))
+        }
+        // Beyond the calendars' years, and with no session facts (a Folync holding), likewise.
+        XCTAssertNil(try lastClose("2029-01-03T12:00:00Z"))
+        XCTAssertEqual(try baseline("FAKEUS", early, "2029-01-03T12:00:00Z"), .providerPreviousClose(98))
+        var folync = TradingInfo()
+        folync.currentPrice = 105
+        folync.prevClosePrice = 101
+        XCTAssertEqual(try baseline("FAKEUS", folync, now), .providerPreviousClose(101))
+        // T comes from both calendars whatever the portfolio holds: on Thanksgiving
+        // a US-only portfolio measures from Wednesday, and T is London's close.
+        XCTAssertEqual(try lastClose("2026-11-26T17:00:00Z"), try at("2026-11-26T16:30:00Z"))
+        let usWednesday = try quote("FAKEUS", time: "2026-11-25T21:00:00Z", price: 99, previous: 97,
+                                    previousDate: "2026-11-24", fetched: "2026-11-25T21:10:00Z")
+        XCTAssertEqual(try baseline("FAKEUS", usWednesday, "2026-11-26T17:00:00Z"), .lastClose(99, session: "2026-11-25"))
+        XCTAssertNil(DayChangeBaseline.lastClose(at: try at(now), markets: [ExchangeSessionCalendar.newYork, nil]))
+    }
+}

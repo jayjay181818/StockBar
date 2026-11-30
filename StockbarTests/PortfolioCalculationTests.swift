@@ -944,7 +944,7 @@ class PortfolioCalculationTests: XCTestCase {
         )
     }
 
-    func testPortfolioMenuPerformanceResolverKeepsLocalChartChange() {
+    func testPortfolioMenuPerformanceResolverMeasuresLocalTodayFromTheSummaryNotTheChart() {
         let summary = DisplayPortfolioSummary(
             totalValue: 10_500,
             totalGain: 500,
@@ -957,14 +957,18 @@ class PortfolioCalculationTests: XCTestCase {
         )
         let chartChange = PortfolioMenuRangeChange(value: 40, percent: 0.38)
 
+        // Today is measured from each holding's last official close, so the
+        // rolling 24-hour graph does not replace it; other ranges keep the graph's change.
         XCTAssertEqual(
             PortfolioMenuPerformanceResolver.resolve(
                 summary: summary,
                 range: .day,
                 chartChange: chartChange
             ),
-            chartChange
+            PortfolioMenuRangeChange(value: 25, percent: 0.24)
         )
+        XCTAssertEqual(PortfolioMenuPerformanceResolver.resolve(summary: summary, range: .week, chartChange: chartChange),
+                       chartChange)
     }
 
     func testPortfolioMenuChartDataBuilder_DownsamplesPreservingFirstAndLastPoints() {
@@ -3261,8 +3265,8 @@ final class PortfolioMenuPopoverTests: XCTestCase {
         XCTAssertEqual(figures.changeAmount, "▼ £486.20")
         XCTAssertEqual(figures.changePercent, MenuPopoverFormatter.percent(-0.58))
         XCTAssertEqual(figures.changeWord, "today")
-        XCTAssertEqual(PortfolioMenuFigures.yesterdaysClose(summary: summary, range: .day) ?? .nan, 84_310.47, accuracy: 0.001)
-        XCTAssertNil(PortfolioMenuFigures.yesterdaysClose(summary: summary, range: .week), "the dotted line is only on Today")
+        XCTAssertEqual(PortfolioMenuFigures.lastClose(summary: summary, range: .day) ?? .nan, 84_310.47, accuracy: 0.001)
+        XCTAssertNil(PortfolioMenuFigures.lastClose(summary: summary, range: .week), "the dotted line is only on Today")
     }
 
     func testEachRowReadsAsOneSentence() {
@@ -3303,7 +3307,7 @@ final class PortfolioMenuPopoverTests: XCTestCase {
         XCTAssertNil(euroFigures.changeSign, "an unknown change is neither a gain nor a loss")
         XCTAssertEqual(euroFigures.changeAmount, "–")
         XCTAssertEqual(euroFigures.changeWord, "past week")
-        XCTAssertNil(PortfolioMenuFigures.yesterdaysClose(summary: inEuros, range: .day),
+        XCTAssertNil(PortfolioMenuFigures.lastClose(summary: inEuros, range: .day),
                      "no dotted line where the day's change is not known")
     }
 

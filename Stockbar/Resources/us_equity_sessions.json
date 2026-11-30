@@ -1,5 +1,9 @@
 {
   "source": "https://www.nyse.com/markets/hours-calendars",
+  "timeZone": "America/New_York",
+  "open": "09:30",
+  "close": "16:00",
+  "earlyClose": "13:00",
   "firstYear": 2026,
   "lastYear": 2028,
   "holidays": [

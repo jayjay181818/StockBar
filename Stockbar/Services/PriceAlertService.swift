@@ -343,6 +343,7 @@ class PriceAlertService {
     struct PriceCheck {
         let symbol: String
         let currentPrice: Double
+        /// The day's baseline (`RealTimeTrade.dayChangeBaseline`); NaN when unknown.
         let previousPrice: Double
         let currency: String
     }
@@ -374,7 +375,9 @@ class PriceAlertService {
 
         // Get last known price or use previous close
         let lastPrice = lastKnownPrices[symbol] ?? previousPrice
-        let previousClose = previousPrice.isFinite && previousPrice > 0 ? previousPrice : nil
+        // The day's baseline (`DayChangeBaseline`). When it is unknown (NaN) a
+        // % alert waits; it must not measure from the last checked price instead.
+        let previousClose: Double? = previousPrice
 
         for alert in symbolAlerts
         where alert.conditionMet(currentPrice: currentPrice, previousPrice: lastPrice, previousClose: previousClose) {
