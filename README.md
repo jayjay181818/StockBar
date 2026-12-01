@@ -31,7 +31,7 @@ Holdings, gains, dividends, earnings dates, charts, alerts and analytics in a na
 | 📈 **Menu bar first** | Portfolio total and per-stock items in the menu bar, each with a chart popover. The portfolio popover shows movers for the selected period and upcoming events. |
 | 🗂️ **One window for everything** | Overview, Holdings, Activity, Alerts, Charts, Income, Calendar, Trades, Risk, Allocation, Data Health, Backups, Diagnostics and Settings in one see-through window with a floating sidebar. |
 | 💷 **Income and dates** | Dividends expected and received, and a calendar of dividend and earnings dates. |
-| 🏦 **Bring your own source** | Manual holdings and watchlists, read-only Trading 212 broker sync, or a self-hosted Folync portfolio, which Stockbar only reads. |
+| 🏦 **Bring your own source** | Manual holdings and watchlists, or read-only Trading 212 broker sync. Stockbar can also read a self-hosted Folync portfolio, a private project not yet released to the public. |
 | 🌍 **Multi-currency** | USD, GBP, EUR, JPY, CAD and AUD totals, with UK pence (GBX) handled once and correctly. |
 | 🔔 **Alerts** | Price above or below a level, or a percentage move, delivered as macOS notifications. |
 | 🧮 **Analytics** | Value at risk, Sharpe and Sortino, drawdowns, correlation, sector allocation and attribution. |
@@ -41,11 +41,19 @@ Holdings, gains, dividends, earnings dates, charts, alerts and analytics in a na
 
 ## 📸 Screenshots
 
+<p align="center">
+  <img src="Docs/images/menubar-items.png" alt="Two Stockbar items in the menu bar: a stock with its price and today's change, and the portfolio total with today's change" width="344">
+  <br><sub>A stock item and the portfolio item in the menu bar</sub>
+</p>
+
 <table>
   <tr>
     <td width="32%" align="center" valign="top">
       <img src="Docs/images/portfolio-popover.png" alt="The portfolio popover from the menu bar: total value and today's change, the day's chart with a dotted Last close line, Today, 1 week and 1 month buttons, today's movers as bars, total return and cost basis" width="260">
-      <br><sub>The portfolio popover in the menu bar</sub>
+      <br><sub>The portfolio popover</sub>
+      <br><br>
+      <img src="Docs/images/stock-popover.png" alt="A stock's popover: its price and today's change, a 24-hour chart against the S&P 500, market value, total P&L, 1D P&L, and units with average cost" width="260">
+      <br><sub>A stock's popover</sub>
     </td>
     <td align="center" valign="top">
       <img src="Docs/images/holdings.png" alt="Holdings: net value, total gains and tracked symbols, then a table of each holding's price, value, weight, today's change, total gain and menu bar switch" width="560">
@@ -133,7 +141,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 
 ### 🏦 Trading 212 and Folync
 - **Trading 212:** read-only API Key + Secret in the Keychain. Test Connection and Preview Import run before anything is linked. Auto-sync runs every 5 minutes by default. Trading is never supported or needed.
-- **Folync:** a self-hosted, authoritative portfolio source, read-only in Stockbar: transactions are added and changed in Folync itself. Optional history, candles, benchmarks and FX, and the Income, Trades and Activity pages, each with its own switch. Local holdings are kept aside and restored when you switch back.
+- **Folync:** a self-hosted, authoritative portfolio source, read-only in Stockbar: transactions are added and changed in Folync itself. Optional history, candles, benchmarks and FX, and the Income, Trades and Activity pages, each with its own switch. Local holdings are kept aside and restored when you switch back. Folync is a private project that hasn't been released to the public yet. Stockbar doesn't need it: manual holdings or a Trading 212 account, with market data from Yahoo Finance (and optionally FMP or Twelve Data), work on their own. Only the Activity and Trades pages need Folync.
 
 ### 📈 Market data and charts
 - yfinance is the primary market-data provider. Financial Modeling Prep and Twelve Data are fallbacks.
@@ -171,6 +179,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 - Trading/order execution is not supported and is never required.
 
 #### Folync Portfolio Source
+- Folync is a private project that hasn't been released to the public yet. Everything below applies only if you run a Folync server; without one, use manual holdings or Trading 212.
 - Stockbar can use a self-hosted Folync instance as the authoritative read-only source for portfolio holdings, valuation, cash, P/L, freshness, and history.
 - Setup is explicit: enter an HTTPS Folync URL and dedicated client token, test the connection, select a portfolio or `All portfolios`, preview it, then activate.
 - Folync tokens are stored in macOS Keychain. Plain HTTP is accepted only for `localhost` and `127.0.0.1` development endpoints.
@@ -231,7 +240,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 | **yfinance** (Yahoo Finance) | Quotes, history and OHLC; the primary provider. Dividend and earnings dates, and dividends for a local or Trading 212 portfolio's Income estimate | None |
 | **Financial Modeling Prep**, **Twelve Data** | Fallback quotes and history | API key in the Keychain |
 | **Trading 212** | Read-only linked broker positions, value and P/L | API Key + Secret in the Keychain |
-| **Folync** (self-hosted) | Authoritative portfolio, read-only; optional history, candles, benchmarks and FX; dividends, transactions and trade analysis | Client token in the Keychain |
+| **Folync** (self-hosted; private, not yet public) | Authoritative portfolio, read-only; optional history, candles, benchmarks and FX; dividends, transactions and trade analysis | Client token in the Keychain |
 
 Market-data providers run in Stockbar's own Python. Trading 212 and Folync work without it.
 
