@@ -19,9 +19,9 @@ Holdings, gains, dividends, earnings dates, charts, alerts and analytics in a na
 </div>
 
 <p align="center">
-  <img src="Docs/images/overview.jpg" alt="Stockbar's Overview in dark mode: the sidebar, the total value with today's and one-week change, a portfolio value chart, a card showing what the total is made of, and the selected position" width="900">
+  <img src="Docs/images/overview.png" alt="Stockbar's Overview in dark mode: the sidebar, the total value with today's change, the day's portfolio chart, a summary, and the selected position" width="900">
   <br>
-  <sub>Overview, showing a made-up demo portfolio.</sub>
+  <sub>Overview in Stockbar 3.9.1.</sub>
 </p>
 
 ## ✨ Highlights
@@ -38,6 +38,31 @@ Holdings, gains, dividends, earnings dates, charts, alerts and analytics in a na
 | 🐍 **Sets itself up** | Stockbar installs its own Python for market data. Nothing needs installing first. |
 | 🔄 **Updates itself** | Stable, Testing and Experimental channels, straight from GitHub releases. Every update is signature-checked. |
 | 🔒 **Private by design** | Data stays on your Mac, credentials stay in the Keychain, and logs are redacted. |
+
+## 📸 Screenshots
+
+<table>
+  <tr>
+    <td width="32%" align="center" valign="top">
+      <img src="Docs/images/portfolio-popover.png" alt="The portfolio popover from the menu bar: total value and today's change, the day's chart with a dotted Last close line, Today, 1 week and 1 month buttons, today's movers as bars, total return and cost basis" width="260">
+      <br><sub>The portfolio popover in the menu bar</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="Docs/images/holdings.png" alt="Holdings: net value, total gains and tracked symbols, then a table of each holding's price, value, weight, today's change, total gain and menu bar switch" width="560">
+      <br><sub>Holdings</sub>
+      <br><br>
+      <img src="Docs/images/charts.png" alt="Charts: the portfolio value over one day, with performance metrics below" width="560">
+      <br><sub>Charts</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="Docs/images/allocation.png" alt="Allocation: sector allocation as a ring chart with each sector's value, share and day change, a diversification score, and how the holdings move together" width="440">
+      <img src="Docs/images/risk.png" alt="Risk: volatility, Sharpe and Sortino ratios, the worst fall, a chart of how far below its peak the portfolio has been, value at risk and falls of more than 5%" width="440">
+      <br><sub>Allocation and Risk</sub>
+    </td>
+  </tr>
+</table>
 
 ## 🚀 Quick start
 
