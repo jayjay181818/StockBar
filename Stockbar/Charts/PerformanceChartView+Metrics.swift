@@ -271,9 +271,10 @@ extension PerformanceChartView {
                             .foregroundColor(.primary)
                         
                         // Day change
-                        let dayChange = currentPrice - stockTrade.realTimeInfo.prevClosePrice
-                        let dayChangePercent = stockTrade.realTimeInfo.prevClosePrice > 0 ? 
-                            (dayChange / stockTrade.realTimeInfo.prevClosePrice) * 100 : 0
+                        let baseline = stockTrade.dayChangeBaseline()
+                        let dayChange = currentPrice - baseline
+                        let dayChangePercent = baseline > 0 ?
+                            (dayChange / baseline) * 100 : 0
                         
                         if !dayChange.isNaN && !dayChangePercent.isNaN {
                             Text("\(String(format: "%+.2f", dayChange)) (\(String(format: "%+.2f%%", dayChangePercent)))")

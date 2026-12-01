@@ -351,6 +351,12 @@ class _DailyIndex:
     def __lt__(self, other):
         return [day < other for day in self._dates]
 
+    def __eq__(self, other):
+        return [day == other for day in self._dates]
+
+    def tolist(self):
+        return list(self._dates)
+
 
 class _DailyFrame:
     """The few parts of a yfinance daily history the quote paths read."""
@@ -793,7 +799,7 @@ class CommandLineTests(unittest.TestCase):
 
     def quote(self, symbol, price=10.0):
         return {"symbol": symbol, "price": price, "previousClose": price - 1,
-                "timestamp": 1_800_000_000, "currency": "USD"}
+                "previousCloseDate": "2027-01-14", "timestamp": 1_800_000_000, "currency": "USD"}
 
     def test_no_symbol_is_an_invalid_request(self):
         code, printed = self.run_main()
@@ -902,6 +908,8 @@ class CommandLineTests(unittest.TestCase):
         # The app reads this key; a cached quote keeps the time it was first fetched.
         self.assertEqual(cached["fetchedAt"], fetched_earlier)
         self.assertTrue(before <= fresh["fetchedAt"] <= after)
+        # The app reads the previous close's session date from both.
+        self.assertEqual((cached["previousCloseDate"], fresh["previousCloseDate"]), ("2027-01-14", "2027-01-14"))
         # The cache stores the same time, so reading MSFT back later reports it unchanged.
         stored = self.stored()["MSFT"]
         self.assertEqual(stored["timestamp"], fresh["fetchedAt"])
@@ -974,6 +982,175 @@ class CommandLineTests(unittest.TestCase):
     def test_non_finite_numbers_never_reach_the_output(self):
         value = {"a": float("nan"), "b": [float("inf"), 1.5], "c": (2.0,)}
         self.assertEqual(self.module.make_json_safe(value), {"a": None, "b": [None, 1.5], "c": [2.0]})
+
+
+
+class OvernightBridgeTests(unittest.TestCase):
+    def setUp(self):
+        from datetime import date, datetime
+        from zoneinfo import ZoneInfo
+
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.module = load_module(os.path.join(root.name, "cache.json"))
+        self.now = datetime(2026, 12, 6, 21, 7, tzinfo=ZoneInfo("America/New_York"))
+        self.observed = int(self.now.timestamp()) - 120
+        self.regular = int(datetime(2026, 12, 4, 16, tzinfo=self.now.tzinfo).timestamp())
+        self.info = dict(regularMarketPrice=100, regularMarketTime=self.regular, currency="USD",
+                         overnightMarketPrice=102, overnightMarketTime=self.observed,
+                         quoteType="EQUITY", exchangeTimezoneName="America/New_York", marketState="OVERNIGHT")
+        self.rows = [(date(2026, 12, 3), 98), (date(2026, 12, 4), 100)]
+
+    def fetch(self, symbol="AAPL"):
+        from datetime import datetime
+        fixed = self.now
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed.astimezone(tz)
+
+        ticker = mock.Mock(info=self.info)
+        ticker.history.return_value = _DailyFrame(self.rows)
+        yahoo = mock.Mock()
+        yahoo.Ticker.return_value = ticker
+        with mock.patch.object(self.module, "YFINANCE_AVAILABLE", True), \
+                mock.patch.object(self.module, "yf", yahoo, create=True), \
+                mock.patch.object(self.module, "datetime", Clock):
+            result = self.module.fetch_real_time_quote_yfinance(symbol)
+        ticker.history.assert_called_once_with(period="5d", interval="1d", auto_adjust=False)
+        return result
+
+    def test_sunday_observation_is_separate_from_friday_day_return_including_cache(self):
+        q = self.fetch()
+        self.assertEqual((q["regularMarketPrice"], q["previousClose"], q["timestamp"]), (100, 98, self.regular))
+        self.assertEqual(q["price"], 102)
+        session = q["overnight"]
+        self.assertEqual((q["marketState"], session["tradeDate"]), ("OVERNIGHT", "2026-12-07"))
+        self.assertEqual(session["quote"]["timestamp"], "2026-12-07T02:05:00+00:00")
+        self.assertEqual((session["quote"]["price"], session["quote"]["closeDate"]), (102, "2026-12-04"))
+        self.assertAlmostEqual(session["quote"]["changePct"], 2)
+        with mock.patch.object(self.module.time, "time", return_value=self.now.timestamp()):
+            self.module.update_cache({"AAPL": q})
+            cached = self.module.get_cached_quotes(["AAPL"])[0]["AAPL"]
+        self.assertEqual(cached["overnight"], session)
+        self.assertNotEqual(cached["fetchedAt"], self.observed)
+        from datetime import timedelta
+        # A cache entry may still be inside its TTL when Nasdaq closes.
+        cutoff = self.now.replace(day=7, hour=3, minute=55)
+        with mock.patch.object(self.module.time, "time", return_value=cutoff.timestamp()):
+            self.module.update_cache({"AAPL": q}, fetched_at=(cutoff - timedelta(seconds=10)).timestamp())
+            self.assertEqual(self.module.get_cached_quotes(["AAPL"])[0], {})
+
+    def test_no_quote_from_a_flag_fetch_time_future_stamp_or_other_session(self):
+        for price, stamp in [(None, self.observed), (0, self.observed), (True, self.observed), (102, None),
+                             (102, self.regular), (102, self.now.timestamp() + 10)]:
+            with self.subTest(price=price, stamp=stamp):
+                self.info.update(overnightMarketPrice=price, overnightMarketTime=stamp)
+                result = self.fetch()
+                self.assertIsNone(result["overnight"]["quote"])
+                self.assertEqual(result["price"], 100)
+                self.assertNotEqual(result["marketState"], "OVERNIGHT")
+        self.assertIsNone(self.fetch("VOD.L")["overnight"])
+
+    def test_regular_timestamp_and_pre_post_timestamps_are_never_replaced_with_fetch_time(self):
+        self.info.pop("regularMarketTime")
+        self.info.update(preMarketTime=self.regular - 3600, postMarketTime=self.regular + 3600)
+        q = self.fetch()
+        self.assertIsNone(q["regularMarketTime"])
+        self.assertEqual(q["preMarketTime"], self.regular - 3600)
+        self.assertEqual(q["postMarketTime"], self.regular + 3600)
+        self.assertEqual(q["overnight"]["quote"]["timestamp"], "2026-12-07T02:05:00+00:00")
+
+    def test_fallback_providers_cannot_use_an_untimed_or_overnight_price_as_regular(self):
+        for stamp, expected in [(None, False), (self.observed, False), (self.regular, True)]:
+            self.assertEqual(self.module.usable_generic_quote_time("AAPL", stamp, self.now), expected)
+        self.assertTrue(self.module.usable_generic_quote_time("VOD.L", None, self.now))
+
+    def test_unverified_split_basis_keeps_the_observation_without_a_comparison(self):
+        for price, pct in [(50.5, None), (125.01, None), (75, -25), (125, 25)]:
+            with self.subTest(price=price):
+                self.info["overnightMarketPrice"] = price
+                result = self.fetch()
+                quote = result["overnight"]["quote"]
+                self.assertEqual((quote["price"], result["price"]), (price, price))
+                self.assertEqual(quote["timestamp"], "2026-12-07T02:05:00+00:00")
+                self.assertEqual(quote["changePct"], pct)
+                self.assertEqual(quote["closeDate"], "2026-12-04" if pct is not None else None)
+                self.assertEqual((result["regularMarketPrice"], result["previousClose"]), (100, 98))
+
+        self.info["overnightMarketPrice"] = 50.5
+        old = self.fetch()
+        old["overnight"]["quote"].update(changePct=-49.5, closeDate="2026-12-04")
+        with mock.patch.object(self.module.time, "time", return_value=self.now.timestamp()):
+            self.module.update_cache({"AAPL": old})
+            cached = self.module.get_cached_quotes(["AAPL"])[0]["AAPL"]["overnight"]["quote"]
+        self.assertEqual(cached["price"], 50.5)
+        self.assertEqual(cached["timestamp"], "2026-12-07T02:05:00+00:00")
+        self.assertIsNone(cached["changePct"])
+
+    def test_partial_monday_bar_does_not_become_friday_price_or_one_day_baseline(self):
+        self.now = self.now.replace(day=7, hour=2)
+        self.rows.append((self.now.date(), 105))
+        self.info.pop("regularMarketPrice")
+        q = self.fetch()
+        self.assertEqual((q["regularMarketPrice"], q["previousClose"], q["price"]), (100, 98, 102))
+        self.assertIsNone(q["regularMarketTime"])
+
+    def test_previous_close_carries_the_exchange_date_of_its_daily_bar(self):
+        from datetime import date, datetime
+        from zoneinfo import ZoneInfo
+
+        # Sunday night in New York: Friday's regular price against Thursday's close.
+        self.assertEqual(self.fetch()["previousCloseDate"], "2026-12-03")
+        london = ZoneInfo("Europe/London")
+        self.info = dict(regularMarketPrice=105, currency="GBP", quoteType="EQUITY",
+                         exchangeTimezoneName="Europe/London", marketState="REGULAR")
+        self.rows = [(date(2026, 12, 3), 98), (date(2026, 12, 4), 100), (date(2026, 12, 7), 105)]
+        self.now = datetime(2026, 12, 7, 10, 0, tzinfo=london)
+        self.info["regularMarketTime"] = int(self.now.timestamp()) - 60
+        q = self.fetch("FAKE.L")
+        self.assertEqual((q["previousClose"], q["previousCloseDate"]), (100, "2026-12-04"))
+        # Before Monday's open the regular price is Friday's close, measured from Thursday's.
+        self.rows.pop()
+        self.now = datetime(2026, 12, 7, 7, 0, tzinfo=london)
+        self.info.update(marketState="CLOSED", regularMarketPrice=100,
+                         regularMarketTime=int(datetime(2026, 12, 4, 16, 35, tzinfo=london).timestamp()))
+        q = self.fetch("FAKE.L")
+        self.assertEqual((q["previousClose"], q["previousCloseDate"]), (98, "2026-12-03"))
+        # A close from the history fallback has no session date.
+        quote = {"symbol": "FAKE.L", "price": 105, "previousClose": None, "previousCloseDate": "2026-12-04",
+                 "currency": "GBP"}
+        with mock.patch.object(self.module, "get_cached_prev_close", return_value=None), \
+                mock.patch.object(self.module, "fetch_previous_close_from_history", return_value=101.0), \
+                mock.patch.object(self.module, "set_cached_prev_close"):
+            filled = self.module.apply_previous_close_backfill("FAKE.L", quote)
+        self.assertEqual((filled["previousClose"], filled["previousCloseDate"]), (101.0, None))
+        quote = {"symbol": "FAKE.L", "price": 105, "previousClose": None, "previousCloseDate": "2026-12-04"}
+        with mock.patch.object(self.module, "get_cached_prev_close", return_value=99.0):
+            self.assertIsNone(self.module.apply_previous_close_backfill("FAKE.L", quote)["previousCloseDate"])
+
+    def test_no_overnight_reference_from_an_older_close(self):
+        self.rows.pop()
+        q = self.fetch()["overnight"]["quote"]
+        self.assertEqual(q["price"], 102)
+        self.assertIsNone(q["closeDate"])
+        self.assertIsNone(q["changePct"])
+
+    def test_cutoffs_holidays_maintenance_and_shortened_regular_session(self):
+        from datetime import datetime
+        def local(value):
+            return datetime.fromisoformat(value).replace(tzinfo=self.now.tzinfo)
+        for clock, schedule, expected in [
+                ("2026-12-06T20:59", "us-0400", None), ("2026-12-05T21:05", "us-0400", None),
+                ("2026-12-07T03:54", "us-0355", "2026-12-07"), ("2026-12-07T03:55", "us-0355", None),
+                ("2026-12-07T03:59", "us-0400", "2026-12-07"), ("2026-12-07T04:00", "us-0400", None),
+                ("2026-12-24T21:05", "us-0355", None), ("2026-12-31T21:05", "us-0400", None),
+                ("2027-01-18T21:05", "us-0400", "2027-01-19")]:
+            day = self.module.overnight_trade_date(local(clock), schedule)
+            self.assertEqual(day.isoformat() if day else None, expected, clock)
+        self.assertEqual(self.module.clock_market_state("AAPL", local("2026-12-24T13:05")), "POST")
+        self.assertEqual(self.module.clock_market_state("AAPL", local("2026-12-24T17:05")), "CLOSED")
 
 
 if __name__ == "__main__":

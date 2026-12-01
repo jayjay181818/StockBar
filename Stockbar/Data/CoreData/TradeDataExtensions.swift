@@ -73,6 +73,7 @@ extension TradingInfoEntity {
         tradingInfo.postMarketChangePercent = postMarketChangePercent.isNaN ? nil : postMarketChangePercent
         tradingInfo.postMarketTime = postMarketTime > 0 ? Int(postMarketTime) : nil
         
+        tradingInfo.overnight = decodedOvernight
         tradingInfo.marketState = marketState
         
         return tradingInfo
@@ -108,6 +109,9 @@ extension TradingInfoEntity {
         self.postMarketChangePercent = tradingInfo.postMarketChangePercent ?? Double.nan
         self.postMarketTime = Int64(tradingInfo.postMarketTime ?? 0)
         
+        if decodedOvernight != tradingInfo.overnight {
+            overnightEvidence = tradingInfo.overnight.flatMap { try? JSONEncoder().encode($0) }
+        }
         self.marketState = tradingInfo.marketState
         self.lastModified = Date()
     }
@@ -131,6 +135,10 @@ extension TradeEntity {
 }
 
 extension TradingInfoEntity {
+    private var decodedOvernight: OvernightEvidence? {
+        overnightEvidence.flatMap { try? JSONDecoder().decode(OvernightEvidence.self, from: $0) }
+    }
+
     func matches(_ info: TradingInfo) -> Bool {
         func same(_ stored: Double, _ value: Double?) -> Bool {
             let value = value ?? .nan
@@ -153,5 +161,6 @@ extension TradingInfoEntity {
             && same(postMarketChangePercent, info.postMarketChangePercent)
             && postMarketTime == Int64(info.postMarketTime ?? 0)
             && marketState == info.marketState
+            && decodedOvernight == info.overnight
     }
 }

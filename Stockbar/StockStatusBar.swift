@@ -342,19 +342,21 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
 
         let summary = dataModel.calculateDisplayPortfolioSummary(preferredCurrency: settings.currencyCode)
         let totalValue = summary.totalValue
-        let chartChange = summary.valuationSource == .folyncProvided
-            ? nil
-            : rollingPortfolioDayChange(summary: summary)
-        guard let dayChange = PortfolioMenuPerformanceResolver.resolve(
+        // The day change is the summary's: from each holding's last official close, or Folync's own.
+        let dayChange = PortfolioMenuPerformanceResolver.resolve(
             summary: summary,
             range: .day,
-            chartChange: chartChange
-        ) else {
+            chartChange: nil
+        )
+        // A standalone portfolio whose day change is unknown still shows its total, with "–".
+        guard dayChange != nil
+                || summary.valuationSource != .folyncProvided && totalValue.isFinite && summary.ownedPositionCount > 0
+        else {
             showPlaceholderTitle(on: button)
             return
         }
-        let dayGain = dayChange.value
-        let dayGainPct = dayChange.percent
+        let dayGain = dayChange?.value ?? .nan
+        let dayGainPct = dayChange?.percent ?? .nan
         let combined = PortfolioMenuBarTitleFormatter.title(
             totalValue: totalValue,
             dayGain: dayGain,
@@ -367,7 +369,7 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
         let shownDayGain = MenuBarFormattingService.roundedForDisplay(
             dayGain, decimalPlaces: max(0, min(settings.decimalPlaces, 4))
         )
-        if !dataModel.showColorCoding || shownDayGain == 0 {
+        if !dataModel.showColorCoding || !shownDayGain.isFinite || shownDayGain == 0 {
             dayColor = .labelColor
         } else {
             dayColor = shownDayGain > 0 ? .systemGreen : .systemRed
@@ -395,30 +397,6 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
         button.attributedAlternateTitle = NSAttributedString(string: "Stockbar")
         button.toolTip = "Stockbar. Click for details."
         button.setAccessibilityLabel("Stockbar")
-    }
-
-    private func rollingPortfolioDayChange(
-        summary: DisplayPortfolioSummary,
-        now: Date = Date()
-    ) -> PortfolioMenuRangeChange? {
-        let range = MenuChartTimeRange.day
-        let storedPoints = dataModel.historicalDataManager.getPortfolioMenuValues(
-            for: range.chartTimeRange,
-            currentTrades: dataModel.realTimeTrades,
-            preferredCurrency: summary.currency,
-            now: now
-        )
-        let chartPoints = PortfolioMenuChartDataBuilder.prepareChartPoints(
-            storedPoints: storedPoints,
-            currentValue: summary.totalValue,
-            range: range,
-            now: now
-        )
-        // The popover applies the same test. With only an hour or two of
-        // history the change would cover that hour, not the day, so the title
-        // falls back to the previous-close figure as the popover does.
-        guard PortfolioMenuChartDataBuilder.coversRange(chartPoints, range: range, now: now) else { return nil }
-        return PortfolioMenuChartDataBuilder.rangeChange(for: chartPoints)
     }
 
     
@@ -608,6 +586,8 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
     private var titlePriceDate: Date?
     private var displayUpdatePending = false
     private var displayUpdateSkipped = false
+    private var ordinaryTitle: NSAttributedString?
+    private var lastOvernightDisplay: OvernightQuoteDisplay?
     private var currentToolTip = ""
     private var currentAccessibilityLabel = ""
     
@@ -776,7 +756,7 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
 
         let data = TradingData(
             currentPrice: trading.currentPrice,
-            previousPrice: trading.prevClosePrice,
+            previousPrice: DayChangeBaseline.resolve(symbol: trade.name, info: trading, at: Date()).price,
             currency: currency,
             avgCost: avgCost,
             units: trade.position.unitSize,
@@ -850,9 +830,7 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
             } else {
                 title = formatted
             }
-            if item.button?.attributedTitle != title {
-                item.button?.attributedTitle = title
-            }
+            ordinaryTitle = title
 
             item.button?.alternateTitle = displaySymbol
             let kind = trade.isWatchlistOnly ? "Watchlist" : "Holding"
@@ -869,7 +847,17 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
     /// title update and once a minute, since a failing refresh sends no update.
     func refreshStaleness(now: Date = Date()) {
         guard let button = item.button else { return }
-        let stale = MenuBarStaleness.isStale(
+        let overnight = overnightDisplay(at: now)
+        let observed = overnight?.observedAt
+        if let ordinaryTitle {
+            let title = overnightTitle(for: overnight, ordinary: ordinaryTitle)
+            if button.attributedTitle != title { button.attributedTitle = title }
+        }
+        if lastOvernightDisplay != overnight {
+            lastOvernightDisplay = overnight
+            if detailPopover?.isShown == true { scheduleDisplayUpdate() }
+        }
+        let stale = observed.map { now.timeIntervalSince($0) > max(300, dataModel.refreshInterval * 2.5) } ?? MenuBarStaleness.isStale(
             lastUpdate: titlePriceDate, now: now, refreshInterval: dataModel.refreshInterval
         )
         let alpha: CGFloat = stale ? 0.55 : 1
@@ -877,7 +865,11 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
 
         var toolTip = currentToolTip
         var label = currentAccessibilityLabel
-        if stale, let titlePriceDate {
+        if let overnight {
+            toolTip += " \(overnight.heading). \(overnight.detail)."
+            label = observed == nil ? label + ", " + overnight.heading : "\(realTimeTrade.trade.name), \(overnight.heading), \(overnight.detail)"
+        }
+        if stale, let titlePriceDate = observed ?? titlePriceDate {
             let age = titlePriceDate.formatted(.relative(presentation: .named))
             toolTip += " Price last updated \(age)."
             label += ", price last updated \(age)"
@@ -886,6 +878,39 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
         if button.accessibilityLabel() != label { button.setAccessibilityLabel(label) }
     }
     
+    /// Price-based layouts can show the observed overnight move. A layout
+    /// with an explicit day P&L field keeps its ordinary financial figures.
+    private func overnightTitle(for display: OvernightQuoteDisplay?, ordinary: NSAttributedString) -> NSAttributedString {
+        guard let display, let price = display.price, let currency = display.quoteCurrency else { return ordinary }
+        let settings = dataModel.menuBarDisplaySettings
+        let title: NSMutableAttributedString
+        if settings.effectiveTemplate.contains("{dayPL}") {
+            title = NSMutableAttributedString(attributedString: ordinary)
+            title.append(NSAttributedString(string: " ☾"))
+        } else {
+            let pct = display.percent ?? .nan
+            let delta = pct > -100 ? price * (pct / (100 + pct)) : .nan
+            let formatted = formattingService.formatStockTitle(
+                symbol: realTimeTrade.trade.name, price: price, change: delta, changePct: pct, dayPL: .nan,
+                currency: currency, settings: settings, useColorCoding: dataModel.showColorCoding
+            )
+            title = NSMutableAttributedString(string: realTimeTrade.trade.isWatchlistOnly ? "👁 " : "")
+            title.append(formatted)
+            title.append(NSAttributedString(string: " Overnight", attributes: [.font: MenuBarFormattingService.titleFont]))
+        }
+        return title
+    }
+
+    private func overnightDisplay(at now: Date) -> OvernightQuoteDisplay? {
+        let symbol = realTimeTrade.trade.name
+        guard USOvernightSession.isUSEquityCandidate(symbol.uppercased()),
+              USOvernightSession.tradeDate(at: now, schedule: .brokerEligible) != nil else { return nil }
+        let info = realTimeTrade.realTimeInfo
+        return .make(symbol: symbol, currency: info.currency ?? "USD", evidence: info.overnight,
+                     folync: realTimeTrade.sourceIdentity != nil,
+                     broker: dataModel.freshTrading212BrokerValuationSnapshot()?.position(for: symbol) != nil, at: now)
+    }
+
     private func buildMenuMetrics(trade: Trade, data: TradingData) -> MenuPopoverMetrics {
         let safeUnits = data.units.isFinite ? data.units : 0
         let safeAvgCost = data.avgCost.isFinite ? data.avgCost : 0
@@ -918,11 +943,21 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
             valueCurrency: positionValue.currency.isEmpty ? nil : positionValue.currency,
             updatedText: updatedText,
             canEditUnits: canEditUnits(for: realTimeTrade),
-            suspensionNotice: suspensionNotice
+            suspensionNotice: suspensionNotice,
+            overnight: overnightDisplay(at: Date()),
+            dayFromLastClose: !dataModel.isFolyncPortfolioActive
         )
     }
 
+    /// A standalone holding's day change is measured from its last official
+    /// close (`data.previousPrice`). A Folync holding keeps the rolling 24 hours.
     private func rollingDayChangeSummary(trade: Trade, data: TradingData) -> MenuPriceChangeSummary {
+        guard dataModel.isFolyncPortfolioActive else {
+            return MenuPriceChangeCalculator.rollingDaySummary(
+                currentPrice: data.displayPrice, previousClose: data.previousPrice, units: data.units,
+                historicalPrices: [], symbol: trade.name
+            )
+        }
         let endDate = Date()
         let startDate = MenuChartTimeRange.day.startDate(from: endDate)
         let historicalPrices = dataModel.historicalDataManager
@@ -1163,7 +1198,7 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
         let info = realTimeTrade.realTimeInfo
         return TradingData(
             currentPrice: info.currentPrice,
-            previousPrice: info.prevClosePrice,
+            previousPrice: realTimeTrade.dayChangeBaseline(),
             currency: info.currency ?? "USD",
             avgCost: realTimeTrade.trade.position.averageCost(
                 for: realTimeTrade.trade.name, inQuoteCurrency: info.currency

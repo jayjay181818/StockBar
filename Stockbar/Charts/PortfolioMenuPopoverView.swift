@@ -25,17 +25,9 @@ enum PortfolioMenuPerformanceResolver {
         guard range == .day else {
             return chartChange
         }
-
-        if summary.valuationSource == .folyncProvided {
-            guard summary.dayGain.isFinite, summary.dayGainPct.isFinite else {
-                return nil
-            }
-            return PortfolioMenuRangeChange(value: summary.dayGain, percent: summary.dayGainPct)
-        }
-
-        if let chartChange {
-            return chartChange
-        }
+        // Today is the summary's day change: Folync's own, or measured from
+        // each holding's last official close (`DayChangeBaseline`), never the
+        // rolling 24-hour graph.
         guard summary.dayGain.isFinite, summary.dayGainPct.isFinite else {
             return nil
         }
@@ -758,8 +750,8 @@ struct PortfolioMenuPopoverView: View {
                         emptyMessage: viewModel.folyncUnreachable
                             ? "Couldn't reach Folync."
                             : "Portfolio history builds up while Stockbar runs.",
-                        referencePrice: PortfolioMenuFigures.yesterdaysClose(summary: summary, range: viewModel.selectedTimeRange),
-                        referenceLabel: "Yesterday's close",
+                        referencePrice: PortfolioMenuFigures.lastClose(summary: summary, range: viewModel.selectedTimeRange),
+                        referenceLabel: "Last close",
                         lineColor: PortfolioMenuFigures.lineColor(for: viewModel.chartData),
                         hoveredPoint: $hoveredPoint
                     )
@@ -875,9 +867,10 @@ struct PortfolioMenuFigures: Equatable {
         }
     }
 
-    /// Yesterday's close, for the dotted line on the Today graph; nil on other
-    /// ranges and whenever the day's change is not known.
-    static func yesterdaysClose(summary: DisplayPortfolioSummary, range: MenuChartTimeRange) -> Double? {
+    /// The portfolio at the last official close the day change is measured
+    /// from, for the dotted line on the Today graph; nil on other ranges and
+    /// whenever the day's change is not known.
+    static func lastClose(summary: DisplayPortfolioSummary, range: MenuChartTimeRange) -> Double? {
         guard range == .day, summary.totalValue.isFinite, summary.dayGain.isFinite,
               summary.dayGain != 0, summary.dayGainPct.isFinite else { return nil }
         let close = summary.totalValue - summary.dayGain
