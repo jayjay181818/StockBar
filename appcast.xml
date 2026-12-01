@@ -7,6 +7,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.1 (391.2)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-391.2</link>
+      <pubDate>Tue, 01 Dec 2026 19:07:59 +0000</pubDate>
+      <sparkle:version>391.2</sparkle:version>
+      <sparkle:shortVersionString>3.9.1</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 391.2 of Stockbar 3.9.1. Changes since v3.9.1:
+
+- Show Stockbar 3.9.1 in the README's screenshots</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-391.2/Stockbar-391.2.zip" length="8818713" type="application/octet-stream" sparkle:edSignature="2aO5c2Od8ohZrAX2DFZUobEkxwQsHaavfwK06lhhKJ/GiPOFOrWrVF0Yxe2ZV7+uVVodsyxZgtwouMZg0OfqAA=="></enclosure>
+    </item>
+    <item>
       <title>3.9.1 (391)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.1</link>
       <pubDate>Tue, 01 Dec 2026 18:29:59 +0000</pubDate>
@@ -320,6 +333,6 @@ If Folync doesn't answer, for example because the machine it runs on has stopped
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 8ThYRQrpCBKlyH/9VR0av14i3ha/VCHyLKYPy17H3C94yqGogyEweVcOGTeZGxZOzlHUlUnFblWWLs8nqTupAA==
-length: 36260
+edSignature: /PemOylcJhJQN7TkevfwNszWcWhU/HdFAeCg8zOjbnB2ww7P9mRAad5f2wFJsqXYCjNVsuCXmLIRBEZqP0iuBg==
+length: 37160
 -->
