@@ -103,7 +103,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 
 ### 📊 Menu bar
 - The portfolio item shows total value and today's change, with a popover chart (Today, 1 week, 1 month), movers for that period and Next up. With Folync, the popover's total P&L is measured against net deposits by default, or against cost basis (Settings → General → Measure P&L Against).
-- Per-stock items have their own display modes or a custom template (`{symbol} {price} {arrow}{changePct}`), plus a popover with an optional S&P 500 or FTSE 100 benchmark line.
+- Per-stock items have their own display modes or a custom template (`{symbol} {price} {arrow}{changePct}`), plus a popover with an optional S&P 500 or FTSE 100 benchmark line. A US share shows its overnight price in both, marked **Overnight**.
 - Stock items can be limited to times when an external display is connected.
 
 ### 🏦 Trading 212 and Folync
@@ -292,7 +292,7 @@ Trading 212 setup is read-only until you explicitly link matched holdings. Previ
 #### Holdings
 - **Price** shows the latest display price for the position source.
 - **Value** is current price multiplied by units.
-- **Today** compares current price with previous close.
+- **Today** is Folync's own figure with a Folync portfolio, otherwise the change since the holding's last official close (see *What "today" means* in the [User Guide](Docs/UserGuide.md)).
 - **Weight** is the holding's share of the portfolio: Folync's own figure with a Folync portfolio, otherwise the holding's value as a share of the net value.
 - **Total gain** compares current price with normalized average cost.
 - The Amounts / Percent switch sets both Today and Total gain. Clicking the Instrument, Price or Weight header sorts the table.
@@ -431,7 +431,13 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.9.0 (current) — Portfolio redesign, activity and income
+### 🆕 Version 3.9.1 (current) — Today from the last close, and overnight prices
+
+- **Today's change** for a local or Trading 212 portfolio runs from the last official close: the later of the New York and London closes, with each market's holidays and short days. Before New York opens, a US share shows about no change instead of the previous session's move. The Today graph's dotted line is labelled **Last close**.
+- **Overnight prices**: a US share's menu-bar item and popover show its overnight price from the 24-hour trading venues, marked **Overnight**, without changing today's change.
+- See [Changelogs/release_notes_v3.9.1.md](./Changelogs/release_notes_v3.9.1.md).
+
+### Version 3.9.0: Portfolio redesign, activity and income
 
 - The redesigned window adds Activity, Trades, Income and Calendar. The Overview and portfolio popover show upcoming dividends and earnings.
 - Switch between Today, 1 week and 1 month to see the portfolio change and each holding’s move. Folync loads multiple holdings together and reuses recently confirmed history when you return to a period.
@@ -590,6 +596,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: November 28, 2026 · Version 3.9.0</sub>
+<sub>Last updated: December 1, 2026 · Version 3.9.1</sub>
 
 </div>
