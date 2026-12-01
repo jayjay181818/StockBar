@@ -7,33 +7,51 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
-      <title>3.9.0 (390.14)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-390.14</link>
-      <pubDate>Mon, 30 Nov 2026 10:22:11 +0000</pubDate>
-      <sparkle:version>390.14</sparkle:version>
-      <sparkle:shortVersionString>3.9.0</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
+      <title>3.9.1 (391)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.1</link>
+      <pubDate>Tue, 01 Dec 2026 18:29:59 +0000</pubDate>
+      <sparkle:version>391</sparkle:version>
+      <sparkle:shortVersionString>3.9.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 390.14 of Stockbar 3.9.0. Changes since testing-390.9:
+      <description sparkle:format="markdown"># StockBar v3.9.1 Release Notes
 
-- 1D baseline: a pre-close quote and an undated previous close
-- Show an unknown day as unknown and pin the broker and script paths
-- Test the 1D baseline on each surface and document it
-- Measure the 1D change from the last official close</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-390.14/Stockbar-390.14.zip" length="8818713" type="application/octet-stream" sparkle:edSignature="eXau+LwfoFqgZCFIRVZfmPs3lE4tm84MR9H1CqFYq3qfF6ZkLXnLOpkLMb0T7T8cxRjzPuFAWjvn1txhKD+XAA=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.0 (390.9)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-390.9</link>
-      <pubDate>Mon, 30 Nov 2026 10:15:05 +0000</pubDate>
-      <sparkle:version>390.9</sparkle:version>
-      <sparkle:shortVersionString>3.9.0</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 390.9 of Stockbar 3.9.0. Changes since v3.9.0:
+**Status:** Implemented  
+**Date:** 2026-12-01
 
-- US overnight session quotes</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-390.9/Stockbar-390.9.zip" length="8804630" type="application/octet-stream" sparkle:edSignature="z4uZ3PG1wLwL8YSh6Haujhs+Rjsj5U22FrbHbcqaJsCfWVOy+akyo/QLxvueEIlTL+MjGuFrub6T4WSkMkYABQ=="></enclosure>
+Today's change now starts from the last official close, so a US share no longer shows the previous session's move as "today" before New York opens. US shares also show their overnight price, in the menu bar and in their popover.
+
+## After updating
+
+- **"Today" means something slightly different for a local or Trading 212 portfolio.** It runs from the end of the most recent trading day: the later of the New York and London official closes that day. Before, each share was compared with its provider's previous close, which for a US share before New York opened was the session before last.
+- **A US share's menu-bar item can show an overnight price.** Between New York's evening close and its early-morning pre-market, an item that shows a price shows the overnight price and its change, marked **Overnight**. See below.
+- A Folync portfolio's day figures are unchanged: they are Folync's own.
+- This version arrives through the updater. As before, allow Keychain access once after the update.
+
+## Today's change, from the last close
+
+At 09:13 on a Monday in the UK, Stockbar used to show each US share's Friday move as today's. Now:
+
+| Time (UK) | US share | London share |
+|---|---|---|
+| Monday 09:13 | About no change: New York hasn't opened since Friday's close | Its move since Friday's close |
+| Monday 17:00 (London shut, New York open) | Its move since Friday's close | Its full Monday move since Friday's close |
+| Tuesday 09:00 | About no change: measured from Monday's close | Its move since Monday's close |
+
+- **One moment for the whole portfolio.** Every holding is measured from its own market's official close at or before the end of the most recent trading day. On a day only one market trades, that market's close ends the day: after Thanksgiving, the day starts at London's Thursday close; on a UK bank holiday, at New York's.
+- **Holidays and short days are known.** Stockbar carries the New York and London calendars for 2026 to 2028, with New York's early closes and London's half days on Christmas Eve and New Year's Eve.
+- **Everywhere you see today's change:** the menu-bar total, the portfolio popover's Today figure and Today's movers, each stock's menu-bar item and popover (now labelled **1D P&amp;L** on the 24h view), Holdings, the Overview, Allocation and percentage alerts. The dotted line on the Today graph is now labelled **Last close**.
+- **Unknown is shown as unknown.** If Stockbar can't tell that a quote's previous close is the close it needs, for example because the quote is several days old, that holding's change shows "–" and is left out of the day total, and a percentage alert for it waits until a newer quote arrives.
+- **Other exchanges are as before.** A holding listed outside New York and London is still measured from its provider's previous close.
+
+## Overnight prices for US shares
+
+- **In the popover.** A US share's popover shows its overnight price from the 24-hour trading venues, the time it was seen and the trading day it belongs to, and its change from the official close of the session before. When no overnight price has been seen it says **Overnight quote unavailable** or **Overnight coverage unknown**.
+- **In the menu bar.** During the overnight session, a US share's item shows the overnight price and change, followed by **Overnight**. An item whose template shows the day's profit or loss (`{dayPL}`) keeps its figures and adds ☾ instead. Hover over the item to read the overnight price, when it was seen and its trading day.
+- **When.** From 21:00 to about 04:00 New York time (usually 02:00 to 09:00 UK time), before each US trading day, starting with the session for Monday 7 December 2026, when the US exchanges' overnight sessions begin. The calendar behind it covers 2026 to 2028, holidays and early closes included.
+- **What it doesn't change.** The overnight price doesn't change today's change, Folync's day figures or the charts.
+- A move of more than 25% either way is shown without a change, since an unannounced share split can't be told apart from a real move.
+- With Folync, the overnight price is Folync's own, from Folync servers that send it.</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.1/Stockbar-3.9.1.zip" length="8818712" type="application/octet-stream" sparkle:edSignature="oXGteRQQSFJSAJWm26bVgjNh2XX/Gkq3y/CI0HyF0Rh0Ytskw6zqjAlWf6IkmiCEos4Rhb3iik+HzIKAtcu2BQ=="></enclosure>
     </item>
     <item>
       <title>3.9.0 (390)</title>
@@ -300,68 +318,8 @@ If Folync doesn't answer, for example because the machine it runs on has stopped
 - Not changed: the local day chart still reads stored history on the main thread, which takes about 30 ms.</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.8.2/Stockbar-3.8.2.zip" length="7222604" type="application/octet-stream" sparkle:edSignature="MQTG5BadTPBLGlzi4x98lcRPs055aPKEvzc7F4nS6GezN5aS42ACUHDCc6nnCBD9Nn4ECq3rmp+4JBdLaIMmCQ=="></enclosure>
     </item>
-    <item>
-      <title>3.8.1 (381)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.8.1</link>
-      <pubDate>Wed, 18 Nov 2026 09:23:37 +0000</pubDate>
-      <sparkle:version>381</sparkle:version>
-      <sparkle:shortVersionString>3.8.1</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown"># StockBar v3.8.1 Release Notes
-
-**Status:** Implemented  
-**Date:** 2026-11-18
-
-With Folync as the portfolio source, total P&amp;L is now measured against the money you paid in, less what you took out, rather than against what the shares you hold cost. This release also fixes when "Updated" says a cached price was fetched, and saves price alerts' last checked prices less often.
-
-## After updating
-
-- **Total P&amp;L changes for a Folync portfolio.** In the portfolio popover and the Overview summary it is now measured against **net deposits** by default. That is the figure Folync's web dashboard shows as "What if not investing". The figure will usually differ from the one shown in 3.8.0. To go back to the old figure, choose **Cost of Current Holdings** in **Settings → General → Measure P&amp;L Against**.
-- Local and Trading 212 portfolios are not affected.
-- This version arrives through the updater. Nothing needs doing by hand, apart from allowing Keychain access once after the update, as before.
-
-## Total P&amp;L against net deposits
-
-Total P&amp;L used to be the market value of the shares you hold less what those shares cost. That leaves out cash, sales, dividends, interest and fees, so it is not what the account has made.
-
-For a Folync portfolio, Stockbar now reads net deposits, the money paid in less the money taken out, from Folync's portfolio history. It measures the portfolio value against them, and that value includes cash. An example with invented amounts:
-
-| | Amount |
-|---|---|
-| Net deposits | £8,800 |
-| Shares, at market value | £8,000 |
-| Cash | £1,600 |
-| Portfolio value | £9,600 |
-| What the shares cost | £7,500 |
-| **P&amp;L against cost of current holdings** | +£500 (+6.67%) |
-| **P&amp;L against net deposits** | +£800 (+9.09%) |
-
-- **Portfolio popover:** **Total P&amp;L** uses the basis you choose. The box beside it shows **Net Deposits** or **Cost Basis**, with its amount.
-- **Overview:** when P&amp;L is measured against net deposits, the summary adds **Total P&amp;L** and **Net deposits** rows. It keeps **Unrealised P&amp;L** and **Cost basis**.
-- **Timing:** net deposits are read at launch and then at most every five minutes. Folync adds a new deposit to its history a minute or two after Trading 212 lists it. Until Stockbar reads it, which takes up to about ten minutes, the deposit counts as gain. **Refresh Now** in Stockbar's Folync settings reads it at once.
-- **When Folync cannot give net deposits,** for example because its history is missing exchange rates for some transactions, or it cannot be read for fifteen minutes, total P&amp;L is measured against cost basis and the popover box says **Cost Basis**.
-- **No percentage** is shown when net deposits are zero or negative.
-- **Not changed:** the menu bar item, which shows the day's change; the per-stock popovers; the Holdings table; the Performance charts; recorded history.
-
-## Settings
-
-- **Settings → General → Measure P&amp;L Against:** **Net Deposits** (the default) or **Cost of Current Holdings**. It is included in Settings export.
-
-## Fixes
-
-- **"Updated" shows when a price was fetched.** The Python helper can serve a price it fetched a few minutes earlier, for example after **Refresh Now**. Stockbar used to stamp it with the time it received it, so "Updated" said "just now" and the history point was recorded at the later time. It now uses the time the price was fetched.
-- **Price alerts** saved the record of last checked prices once for every alerted symbol whose price moved. They now save it once per refresh, and only when a remembered price changed.
-
-## For developers
-
-- `FolyncNetDeposits` (`FolyncSupplementalData.swift`) takes the last point of the `3m` history's `netContributionSeries`. `refreshFolyncNetDeposits(force:now:)` in `FolyncPortfolioSession.swift` reads it through `routePortfolioHistory` and never uses a history marked stale. `DisplayPortfolioSummary.totalReturn(measuredAgainst:)` chooses the basis; `totalGain` keeps its cost-basis meaning.
-- Each quote from the Python helper carries `fetchedAt`, which its cache keeps.
-- The locked Python helper packages were updated (pandas 3.1.1, platformdirs 4.14.5, soupsieve 4.0.1). The pins Stockbar checks at launch are unchanged.
-- The docs were checked against the app: keyboard shortcuts, Trading 212 defaults, alerts, chart ranges and the Folync and exchange-rate intervals. The README links the [wiki](https://github.com/jayjay181818/StockBar/wiki).</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.8.1/Stockbar-3.8.1.zip" length="7208655" type="application/octet-stream" sparkle:edSignature="WbDRMOLAdtyx9h2wdAqzwp7DaMOM6L4gYSc8VVtn1bmvdgMlo3tYjtmzu7bd5SNG4/KeKEg2emYiPJm+NXULDg=="></enclosure>
-    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 8CbilMeZSX0ziUOJ7jnICuL6c9DaR4mtgiiirxd/+f1xfcpxgBJklThGtxvRhFF7DCpcKVZ8x9mqj9Gj7Vl8Bw==
-length: 38502
+edSignature: 8ThYRQrpCBKlyH/9VR0av14i3ha/VCHyLKYPy17H3C94yqGogyEweVcOGTeZGxZOzlHUlUnFblWWLs8nqTupAA==
+length: 36260
 -->
