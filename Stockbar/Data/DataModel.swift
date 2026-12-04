@@ -182,6 +182,14 @@ class DataModel {
 
     var isExternalDisplayConnected: Bool = false
 
+    /// When each stock's menu bar item shows: per market, with per-symbol overrides.
+    var menuBarSchedules: MenuBarScheduleSettings = MenuBarScheduleSettings.load() {
+        didSet {
+            guard menuBarSchedules != oldValue else { return }
+            menuBarSchedules.save()
+        }
+    }
+
     var shouldShowStockMenuBarItems: Bool {
         MenuBarVisibilityPolicy.shouldShowStockItems(
             hideAllMenuBarItems: hideAllMenuBarItems,
