@@ -156,6 +156,7 @@ enum SettingsTransferKeys {
         MenuBarDisplaySettings.UserDefaultsKey.arrowStyle: .string,
         MenuBarDisplaySettings.UserDefaultsKey.showArrowBeforeSymbol: .bool,
         MenuBarVisibilityPolicy.requireExternalDisplayKey: .bool,
+        MenuBarScheduleSettings.userDefaultsKey: .data,
         PortfolioMenuBarDisplaySettings.UserDefaultsKey.isEnabled: .bool,
         PortfolioMenuBarDisplaySettings.UserDefaultsKey.currencyCode: .string,
         PortfolioMenuBarDisplaySettings.UserDefaultsKey.dayGainFormat: .string,
