@@ -60,6 +60,12 @@ struct MenuBarMarketHours: Codable, Equatable, Hashable, Sendable {
     var minutesBeforeOpen: Int = 0
     var minutesAfterClose: Int = 60
 
+    /// Margins are capped at a day: an imported settings file can hold any
+    /// integer, and the arithmetic on them must not overflow.
+    static let maximumMargin = 24 * 60
+    var beforeOpen: Int { min(max(minutesBeforeOpen, 0), Self.maximumMargin) }
+    var afterClose: Int { min(max(minutesAfterClose, 0), Self.maximumMargin) }
+
     /// The session actually used: one the market does not offer falls back to regular.
     func effectiveSession(for market: MenuBarScheduleMarket) -> Session {
         Session.available(for: market).contains(session) ? session : .regular
@@ -238,8 +244,8 @@ enum MenuBarSchedulePolicy {
                                       around now: Date) -> [Window]? {
         guard calendar.isTradingDay(calendar.key(now)) != nil else { return nil }
         let session = hours.effectiveSession(for: market)
-        let before = TimeInterval(max(0, hours.minutesBeforeOpen) * 60)
-        let after = TimeInterval(max(0, hours.minutesAfterClose) * 60)
+        let before = TimeInterval(hours.beforeOpen * 60)
+        let after = TimeInterval(hours.afterClose * 60)
         var windows: [Window] = []
         for offset in -daysBefore...daysAfter {
             guard let day = calendar.calendar.date(byAdding: .day, value: offset, to: now) else { continue }

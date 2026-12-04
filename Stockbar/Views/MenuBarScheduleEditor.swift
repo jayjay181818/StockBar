@@ -19,8 +19,8 @@ enum MenuBarScheduleText {
         let calendar: ExchangeSessionCalendar? = usesLondon ? .london : .newYork
         let place = usesLondon ? "London" : "New York"
         guard market.hasMarketHours, let calendar else { return "Always" }
-        let before = max(0, hours.minutesBeforeOpen)
-        let after = max(0, hours.minutesAfterClose)
+        let before = hours.beforeOpen
+        let after = hours.afterClose
         switch session {
         case .regular:
             return "Trading days, \(clock(calendar.openMinute - before))–\(clock(calendar.closeMinute + after)) \(place) time"
@@ -168,17 +168,17 @@ struct MenuBarScheduleEditor: View {
             }
             .accessibilityLabel("Session")
             Picker("Appear before the open", selection: Binding(
-                get: { hours.minutesBeforeOpen },
+                get: { hours.beforeOpen },
                 set: { var copy = hours; copy.minutesBeforeOpen = $0; update(copy) }
             )) {
-                ForEach(Self.offsets(including: hours.minutesBeforeOpen), id: \.self) { Text(Self.offsetTitle($0)).tag($0) }
+                ForEach(Self.offsets(including: hours.beforeOpen), id: \.self) { Text(Self.offsetTitle($0)).tag($0) }
             }
             .accessibilityLabel("Appear before the open")
             Picker("Stay after the close", selection: Binding(
-                get: { hours.minutesAfterClose },
+                get: { hours.afterClose },
                 set: { var copy = hours; copy.minutesAfterClose = $0; update(copy) }
             )) {
-                ForEach(Self.offsets(including: hours.minutesAfterClose), id: \.self) { Text(Self.offsetTitle($0)).tag($0) }
+                ForEach(Self.offsets(including: hours.afterClose), id: \.self) { Text(Self.offsetTitle($0)).tag($0) }
             }
             .accessibilityLabel("Stay after the close")
         } footer: {

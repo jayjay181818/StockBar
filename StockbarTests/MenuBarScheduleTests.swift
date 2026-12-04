@@ -74,6 +74,15 @@ final class MenuBarScheduleTests: XCTestCase {
                              visible: false, next: "2026-12-08T09:00:00Z")
     }
 
+    func testImportedMarginsAreCappedAtADay() throws {
+        let huge = MenuBarMarketHours(session: .regular, minutesBeforeOpen: .max, minutesAfterClose: .min)
+        XCTAssertEqual(huge.beforeOpen, MenuBarMarketHours.maximumMargin)
+        XCTAssertEqual(huge.afterClose, 0)
+        // Neither the policy nor the summary traps on them.
+        _ = MenuBarSchedulePolicy.evaluate(.marketHours(huge), market: .london, at: try date("2026-12-04T12:00:00Z"))
+        XCTAssertFalse(MenuBarScheduleText.summary(.marketHours(huge), market: .us).isEmpty)
+    }
+
     func testMarketHoursShowWhenNoCalendarCanAnswer() throws {
         let schedule = MenuBarSchedule.marketHours(MenuBarMarketHours())
         XCTAssertEqual(MenuBarSchedulePolicy.evaluate(schedule, market: .other, at: try date("2026-12-05T12:00:00Z")),
