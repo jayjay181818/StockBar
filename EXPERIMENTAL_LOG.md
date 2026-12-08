@@ -23,9 +23,9 @@ commit `9cb4276`, published as testing build 382.31: see
 Later that day pull requests 160 to 169, the 3.9.0 candidate, followed as
 merge commit `4b48c11`, published as testing build 382.42: see
 [Fourth promotion to `testing`](#fourth-promotion-to-testing-2026-11-26).
-`main` has none of it, and no stable release has been made from it. The
-owner considers the overhaul finished: from here `experimental` is kept for
-major overhauls only.
+It was released from `testing` as 3.9.0 on 2026-11-28, and 3.9.1 to 3.9.3
+have followed; `main` holds each release. The owner considers the overhaul
+finished: from here `experimental` is kept for major overhauls only.
 
 Seven optimisations are merged, and they have been measured together
 against the baseline twice: at [Milestone 1](#milestone-1-2026-11-12), and
@@ -471,6 +471,17 @@ currency in Settings, at the owner's request (merged as `409c906`, build
 `71714a8`, build 382.31.10). At the owner's word ("promote to testing"),
 pull request 170 took `experimental` into `testing` as testing build
 382.42, and pull request 171 brings it back.
+
+Pull request 171 was merged as `d230dd1` (build 382.42.2), and this use of
+the branch ended there. 3.9.0 to 3.9.3 were released from `testing`
+between 2026-11-28 and 2026-12-08 (pull requests 175, 179, 186 and 191),
+with `main` brought up to date after each. As the rules ask of a branch
+not in use, `experimental` was brought up to 3.9.2 by pull request 189
+(`3995354`, build 392.0.4) and to 3.9.3 by pull request 193 (`9ebcecd`,
+build 393.0.6), each with a merge commit. The comparison owed since pull
+request 158 was run on 2026-12-08 and is in
+[pull request 197's entry](#197-record-the-comparison-from-pull-request-158-to-392-and-bring-the-log-up-to-date):
+no row changed measurably. Reminders is still to be built.
 
 ## Review of the refresh path, 2026-11-13
 
@@ -6878,10 +6889,10 @@ Newest last. "Before" is the `experimental` commit the branch was based on,
   171 records it, with "Where things stand" and the merge line of pull
   request 169, and starts from `testing` at `4b48c11`, so merging it brings
   the promotion's merge commit into `experimental`. Only this file changes.
-- Merged: 170 on 2026-11-26 as merge commit `4b48c11` on `testing`. 171 is
-  merged with a merge commit, the exception to the squash rule described
-  under [How this branch works](#how-this-branch-works); its merge commit
-  is filled in by the next pull request.
+- Merged: 170 on 2026-11-26 as merge commit `4b48c11` on `testing`. 171 on
+  2026-11-26 with merge commit `d230dd1` (build 382.42.2), the exception
+  to the squash rule described under
+  [How this branch works](#how-this-branch-works).
 - Benchmark: no before/after run. `4b48c11` has the files of `71714a8`,
   and pull request 171 changes only this file.
 - Testing: `docs-check` passes on this branch. The tests of the promoted
@@ -6891,6 +6902,81 @@ Newest last. "Before" is the `experimental` commit the branch was based on,
 - Known issues: none known. The bring-back followed the promotion straight
   away.
 - Verdict: retained.
+
+### 197: Record the comparison from pull request 158 to 3.9.2 and bring the log up to date
+
+- What: the comparison owed since pull request 158, run on 2026-12-08, in
+  this entry; the merge line of pull request 171;
+  [Where things stand](#where-things-stand) brought up to date from the
+  fourth promotion to the 3.9.3 release; and a row in "Who did what". Only
+  this file changes.
+- Merged: not yet. `experimental` is not in use and no later pull request
+  into it is planned, so the merge date and squash commit are on the pull
+  request itself.
+- Benchmark: no before/after run for this pull request. No file that goes
+  into the app changes, so before, `9ebcecd`, and after build the same
+  app. What it records is the comparison owed by pull requests 158, 162,
+  164 and 166 to 168 under the rule of 2026-11-20 (see
+  [How this branch works](#how-this-branch-works)).
+
+  Before `45cd139` (pull request 157, the last commit measured), after
+  `ff89e3b` (`v3.9.2`, the head of `testing` when the run began). That
+  covers this log's pull requests 158 and 160 to 169, and the changes
+  merged into `testing` for 3.9.0, 3.9.1 and 3.9.2, which have no records
+  here: pull requests 172 to 175, 177 to 179, 181, 183, 185 and 186. It
+  does not cover 3.9.3.
+
+  The standard comparison, one run, six launches a side in turns, from
+  about 11:49 to 12:20 UTC on 2026-12-08, on macOS 27.2.1 and an Apple M3
+  Pro with 18 GB, on mains power, with the screen unlocked and the display
+  awake in all twelve launches.
+
+  It did not wait for twenty quiet minutes. That morning the owner had
+  allowed a run "not until after 5PM unless it's a test less than 45
+  minutes after we complete the other changes"; it began a minute and a
+  half after pull request 189 was merged and took 35 minutes. The Mac was
+  in the owner's ordinary use meanwhile, and this work started nothing
+  else on it during the run. It was started with
+  `Scripts/perf/compare.sh` directly, not through the wrapper of pull
+  request 134's comparison, so no readings of input, busy processes or
+  other projects' builds were kept, and that comparison's three set-aside
+  rules could not be applied.
+
+  | Metric | Before: median (range) | After: median (range) | Change | Verdict |
+  | --- | --- | --- | --- | --- |
+  | Idle memory (physical footprint) | 90.6 (89.3 to 93.5) MB | 93.2 (90.3 to 95.1) MB | (+2.7 MB, +3.0%) | no measurable change (p = 0.065) |
+  | Idle memory the app holds allocated | 54.0 (38.6 to 56.1) MB | 55.3 (54.4 to 56.0) MB | (+1.2 MB, +2.3%) | no measurable change (p = 0.260) |
+  | Peak memory, launch and history load | 244.2 (240.9 to 248.7) MB | 245.5 (241.0 to 250.3) MB | (+1.3 MB, +0.6%) | no measurable change (p = 0.699) |
+  | Idle memory growth across the window | 0.1 (-5.8 to 0.6) MB | 0.3 (0.2 to 0.6) MB | (+0.2 MB, +200.0%) | no measurable change (p = 0.208) |
+  | Idle CPU | 0.128 (0.111 to 0.140) s/min | 0.120 (0.104 to 0.131) s/min | (-0.008 s/min, -5.9%) | no measurable change (p = 0.240) |
+  | Idle CPU wake-ups | 26 (24 to 31) /min | 28 (24 to 32) /min | (+2 /min, +5.7%) | no measurable change (p = 0.864) |
+  | Idle CPU power | 3.12 (3.06 to 3.93) mW | 3.66 (3.07 to 4.65) mW | (+0.54 mW, +17.1%) | no measurable change (p = 0.452) |
+  | Idle disk writes | 0.000 (0.000 to 0.000) MB/min | 0.000 (0.000 to 0.000) MB/min | (+0.000 MB/min) | no measurable change (p = 1.000) |
+  | Launch to first window | 0.45 (0.42 to 0.80) s | 0.46 (0.43 to 0.47) s | (+0.01 s, +2.2%) | no measurable change (p = 0.784) |
+  | Launch to history loaded | 0.55 (0.52 to 0.78) s | 0.55 (0.54 to 0.56) s | (+0.00 s, +0.0%) | no measurable change (p = 0.974) |
+  | CPU from launch to the idle window | 1.81 (1.72 to 1.98) s | 1.81 (1.75 to 1.85) s | (+0.00 s, +0.3%) | no measurable change (p = 1.000) |
+  | CPU energy from launch to the idle window | 5.67 (5.46 to 6.53) J | 5.91 (5.51 to 6.09) J | (+0.23 J, +4.1%) | no measurable change (p = 0.699) |
+  | Python helper start to ready, no network | 0.28 (0.25 to 0.91) s | 0.26 (0.25 to 0.53) s | (-0.02 s, -5.5%) | no measurable change (p = 0.758) |
+  | Python helper start, CPU | 0.27 (0.25 to 0.34) s | 0.26 (0.25 to 0.32) s | (-0.01 s, -3.7%) | no measurable change (p = 0.727) |
+  | Python helper memory once started | 71.0 (70.9 to 71.0) MB | 71.0 (70.9 to 71.0) MB | (+0.0 MB, +0.0%) | no measurable change (p = 1.000) |
+
+  No row moved and none reads "possibly", so by the rules of this branch
+  no repeat is called for. Results:
+  `build/bench/results/compare-pr158-392-20261208-114544`.
+- Testing: `docs-check` passes on this branch. No code changes.
+- Review: read by its author. A separate read-only pass rebuilt the report
+  from the launch files with `Scripts/perf/compare_report.py` and found it
+  the same byte for byte; the table here is the report's without its
+  "Read with" column.
+- Known issues:
+  - The run is not shown to have been on a quiet Mac. Idle memory read
+    2.7 MB higher at p = 0.065, the nearest any row came to "possibly".
+  - 3.9.3 and later changes are not measured.
+  - `testing` and `main` hold an older copy of this log, without the
+    fourth promotion or anything after it.
+- Verdict: retained. The owner was given the table and the conditions on
+  2026-12-08, asked for no repeat, and later that day asked for the
+  comparison to be recorded here.
 
 ## Rust evaluation, 2026-11-12
 
@@ -7186,6 +7272,7 @@ launch.
 | Pull request 168, past EPS figures for every share | Claude Opus 5.5 (session lead) for the live check, the specification, review and the record; one Opus 5.5 worker | Worth it: forty-five minutes. The live check against the companies' own results showed the price currency mislabels a dollar-priced share too, which settled the design |
 | Pull request 169, release documents | Claude Opus 5.5 (session lead) for the specification, review and the record; one Opus 5.5 worker | Worth it: a quarter of an hour, with four places where the documents had drifted from the code found and fixed |
 | The fourth promotion to `testing` and pull requests 170 and 171 | Claude Opus 5.5 (session lead) | Done directly: the promotion, the check of the published build and this record, with the bring-back straight after |
+| Pull request 197, the comparison from pull request 158 to 3.9.2 | Claude Opus 5.5 (session lead) for the run; Claude Fable 5.2 (session lead from that evening) for the record; one read-only researcher for the log's rules and the check of the report | Worth it for the check: the researcher rebuilt the report from the launch files and listed what the log still owed. The run itself was one command |
 
 Haiku has not been used, and Sonnet only to drive the screen, for pull
 requests 97, 86, 98 and 102: nothing else so far has been parallel or self-contained
