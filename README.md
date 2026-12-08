@@ -466,7 +466,12 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.9.1 (current) — Today from the last close, and overnight prices
+### 🆕 Version 3.9.2 (current) — Menu bar schedule
+
+- **Menu bar schedule**: choose when stock items are shown in the menu bar, for London shares, US shares and other listings, or for one holding. **Market hours** follows the exchange's calendar, with a chosen time before the open and after the close. US shares can follow pre-market and after-hours. London and US shares can stay **around the clock** until 20:00 New York on Friday. **Custom times** sets days of the week and two clock times. Every item is still shown at all times until you choose a schedule.
+- See [Changelogs/release_notes_v3.9.2.md](./Changelogs/release_notes_v3.9.2.md).
+
+### Version 3.9.1: Today from the last close, and overnight prices
 
 - **Today's change** for a local or Trading 212 portfolio runs from the last official close: the later of the New York and London closes, with each market's holidays and short days. Before New York opens, a US share shows about no change instead of the previous session's move. The Today graph's dotted line is labelled **Last close**.
 - **Overnight prices**: a US share's menu-bar item and popover show its overnight price from the 24-hour trading venues, marked **Overnight**, without changing today's change.
@@ -631,6 +636,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: December 1, 2026 · Version 3.9.1</sub>
+<sub>Last updated: December 8, 2026 · Version 3.9.2</sub>
 
 </div>
