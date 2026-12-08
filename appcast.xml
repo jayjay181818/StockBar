@@ -7,6 +7,23 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.3 (393.0.6)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-393.0.6</link>
+      <pubDate>Tue, 08 Dec 2026 14:00:15 +0000</pubDate>
+      <sparkle:version>393.0.6</sparkle:version>
+      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
+      <sparkle:channel>experimental</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Experimental build 393.0.6 of Stockbar 3.9.3. Changes since experimental-392.0.4:
+
+- Prepare Stockbar 3.9.3 for Stable
+- Use made-up names for a renamed share in the tests
+- Views guidance: name the sidebar's one list, and surfaces from the design file
+- Keep the chart line off the popover's "Last close" label
+- chore(python): update locked packages</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-393.0.6/Stockbar-393.0.6.zip" length="8927793" type="application/octet-stream" sparkle:edSignature="I2hJl0bWXFRhBj1CIxX9tWnaDT65DQ7X/o46tTOdzMYYir40qXCjrEX8/u+OWNBN5et3VzvAzrDvNHQh8qRSDQ=="></enclosure>
+    </item>
+    <item>
       <title>3.9.2 (392.0.4)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-392.0.4</link>
       <pubDate>Tue, 08 Dec 2026 11:52:34 +0000</pubDate>
@@ -137,21 +154,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - Risk: a reading for the Sortino ratio (#163)</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-382.31.4/Stockbar-382.31.4.zip" length="8429794" type="application/octet-stream" sparkle:edSignature="CEG6WaJ7RjfWI0lGKtVI/lJ2UKHYtggbbQ4yOL6WP+WKm8BJSD+xwsIf+eVa0X0yHGxb9Mez/ChG65jZybIxCg=="></enclosure>
     </item>
-    <item>
-      <title>3.8.2 (382.31.3)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-382.31.3</link>
-      <pubDate>Thu, 26 Nov 2026 10:04:04 +0000</pubDate>
-      <sparkle:version>382.31.3</sparkle:version>
-      <sparkle:shortVersionString>3.8.2</sparkle:shortVersionString>
-      <sparkle:channel>experimental</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Experimental build 382.31.3 of Stockbar 3.8.2. Changes since experimental-382.31.2:
-
-- Settings and Alerts as mocked; Backups and Diagnostics checked (#162)</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-382.31.3/Stockbar-382.31.3.zip" length="8429867" type="application/octet-stream" sparkle:edSignature="64Ajr1Eyn17k5jNohCpy9NSs1vQawTzeRf9RWGZrXXddFy+zIwogwg5P6itF8qfSyCbAnCuP1OwLyswtDQfICA=="></enclosure>
-    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: yPDKugax/YnPAAeRoA+ZR3EeiwJQthULqk3mZKaOQndC1sdfMjZ5YYAApL4Ks9+A/Xv+8SL4q25aut7bh40jBg==
-length: 10943
+edSignature: n89xjao2knUuK+jLRIlyLA0vXSdauaSYx+ZvVWfJsV/8Ehhj2ePaBtzAc3iWyTYqoJbwprtVSOj7gwc8zv1ZAw==
+length: 11133
 -->
