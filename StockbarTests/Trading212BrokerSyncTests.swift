@@ -1086,14 +1086,14 @@ final class Trading212BrokerSyncTests: XCTestCase {
             displaySymbol: "MOCK",
             displayName: "Demo Therapeutics",
             quantity: 50,
-            averagePrice: 25.2294,
+            averagePrice: 20.5,
             brokerPrice: 25,
             currentValue: 1_250
         )
 
         let plan = Trading212BrokerOnlyImportPlanner().plan(
             existingTrades: [
-                Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))
+                Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "20.5", currency: "USD"))
             ],
             existingLinks: BrokerLinkStoreSnapshot(
                 schemaVersion: 1,
@@ -1124,7 +1124,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
             manualSymbol: "DEMX",
             manualQuantityAtLink: 50,
             brokerQuantityAtLink: 50,
-            manualAverageCostAtLink: 25.2294,
+            manualAverageCostAtLink: 20.5,
             manualCurrency: "USD",
             linkedAt: Date(timeIntervalSince1970: 100),
             updatedAt: Date(timeIntervalSince1970: 100)
@@ -1138,7 +1138,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
             manualSymbol: "MOCK",
             manualQuantityAtLink: 50,
             brokerQuantityAtLink: 50,
-            manualAverageCostAtLink: 25.2294,
+            manualAverageCostAtLink: 20.5,
             manualCurrency: "USD",
             linkedAt: Date(timeIntervalSince1970: 200),
             updatedAt: Date(timeIntervalSince1970: 200)
@@ -1171,7 +1171,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
             displaySymbol: "MOCK",
             displayName: "Demo Therapeutics",
             quantity: 50,
-            averagePrice: 25.2294,
+            averagePrice: 20.5,
             brokerPrice: 25,
             currentValue: 1_250
         )
@@ -1179,7 +1179,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
             symbol: "DEMX",
             displayName: "Demo Therapeutics",
             quantity: 50,
-            averageCost: 25.2294,
+            averageCost: 20.5,
             currency: "USD",
             isWatchlistOnly: false
         )
@@ -1244,28 +1244,28 @@ final class Trading212BrokerSyncTests: XCTestCase {
             AliasMigrationAlert(id: UUID(), symbol: "MOCK", alertType: "price", condition: "Above", threshold: 30, isEnabled: true, createdAt: Date(timeIntervalSince1970: 2), lastTriggered: Date(timeIntervalSince1970: 3))
         ]
         let trades = [
-            Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD", costCurrency: "USD"), showInMenuBar: false),
-            Trade(name: "MOCK", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD", costCurrency: "USD")),
-            Trade(name: "HELP", position: Position(unitSize: "113", positionAvgCost: "5.39238938", currency: "USD", costCurrency: "USD"), showInMenuBar: false),
-            Trade(name: "CYBN", position: Position(unitSize: "113", positionAvgCost: "5.39238938", currency: "USD", costCurrency: "USD"))
+            Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "20.5", currency: "USD", costCurrency: "USD"), showInMenuBar: false),
+            Trade(name: "MOCK", position: Position(unitSize: "50", positionAvgCost: "20.5", currency: "USD", costCurrency: "USD")),
+            Trade(name: "FAUX", position: Position(unitSize: "120", positionAvgCost: "5.25", currency: "USD", costCurrency: "USD"), showInMenuBar: false),
+            Trade(name: "COPY", position: Position(unitSize: "120", positionAvgCost: "5.25", currency: "USD", costCurrency: "USD"))
         ]
 
         let result = InstrumentAliasRepairPlanner().plan(
             trades: trades,
-            tradingInfoBySymbol: ["DEMX": TradingInfo(), "MOCK": TradingInfo(), "HELP": TradingInfo(), "CYBN": TradingInfo()],
+            tradingInfoBySymbol: ["DEMX": TradingInfo(), "MOCK": TradingInfo(), "FAUX": TradingInfo(), "COPY": TradingInfo()],
             links: links,
-            displayOrder: ["MOCK", "DEMX", "CYBN", "HELP"],
+            displayOrder: ["MOCK", "DEMX", "COPY", "FAUX"],
             alerts: alerts
         )
 
-        XCTAssertEqual(result.repairedTrades.map(\.name), ["DEMX", "HELP"])
-        XCTAssertEqual(result.repairedTrades.map(\.position.unitSize), [50, 113])
+        XCTAssertEqual(result.repairedTrades.map(\.name), ["DEMX", "FAUX"])
+        XCTAssertEqual(result.repairedTrades.map(\.position.unitSize), [50, 120])
         XCTAssertEqual(result.repairedTrades.map(\.showInMenuBar), [false, false])
         XCTAssertEqual(result.repairedLinks.schemaVersion, 2)
         XCTAssertEqual(result.repairedLinks.positions.count, 2)
-        XCTAssertEqual(Set(result.repairedLinks.positions.map(\.manualSymbol)), Set(["DEMX", "HELP"]))
-        XCTAssertEqual(result.displayOrder, ["DEMX", "HELP"])
-        XCTAssertEqual(result.aliases, ["CYBN": "HELP", "MOCK": "DEMX"])
+        XCTAssertEqual(Set(result.repairedLinks.positions.map(\.manualSymbol)), Set(["DEMX", "FAUX"]))
+        XCTAssertEqual(result.displayOrder, ["DEMX", "FAUX"])
+        XCTAssertEqual(result.aliases, ["COPY": "FAUX", "MOCK": "DEMX"])
         XCTAssertEqual(result.alerts.count, 1)
         XCTAssertEqual(result.alerts[0].symbol, "DEMX")
         XCTAssertEqual(result.alerts[0].lastTriggered, Date(timeIntervalSince1970: 3))
@@ -1285,8 +1285,8 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let links = makeAliasDuplicateLinks().positions.filter { $0.providerTicker == "MOCK_US_EQ" }
         let snapshot = BrokerLinkStoreSnapshot(schemaVersion: 1, updatedAt: Date(), accounts: [], positions: links)
         let trades = [
-            Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD")),
-            Trade(name: "MOCK", position: Position(unitSize: "51", positionAvgCost: "25.2294", currency: "USD"))
+            Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "20.5", currency: "USD")),
+            Trade(name: "MOCK", position: Position(unitSize: "51", positionAvgCost: "20.5", currency: "USD"))
         ]
 
         let result = InstrumentAliasRepairPlanner().plan(
@@ -1319,8 +1319,8 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
         let result = InstrumentAliasRepairPlanner().plan(
             trades: [
-                Trade(name: "MOCK", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD")),
-                Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))
+                Trade(name: "MOCK", position: Position(unitSize: "50", positionAvgCost: "20.5", currency: "USD")),
+                Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "20.5", currency: "USD"))
             ],
             tradingInfoBySymbol: ["MOCK": TradingInfo(), "DEMX": TradingInfo()],
             links: BrokerLinkStoreSnapshot(
@@ -1376,7 +1376,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let bundle = AliasIdentityRecoveryBundle(
             migrationVersion: 1,
             createdAt: Date(timeIntervalSince1970: 100),
-            trades: [Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))],
+            trades: [Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "20.5", currency: "USD"))],
             tradingInfoBySymbol: ["DEMX": TradingInfo()],
             brokerLinks: makeAliasDuplicateLinks(),
             displayOrder: ["DEMX", "MOCK"],
@@ -1422,7 +1422,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let bundle = AliasIdentityRecoveryBundle(
             migrationVersion: 1,
             createdAt: Date(timeIntervalSince1970: 100),
-            trades: [Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))],
+            trades: [Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "20.5", currency: "USD"))],
             tradingInfoBySymbol: ["DEMX": TradingInfo()],
             brokerLinks: makeAliasDuplicateLinks(),
             displayOrder: ["DEMX", "MOCK"],
@@ -1460,7 +1460,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
             displaySymbol: "MOCK",
             displayName: "Demo Therapeutics",
             quantity: 50,
-            averagePrice: 25.2294,
+            averagePrice: 20.5,
             brokerPrice: 30,
             currentValue: 1_500
         )
@@ -1482,7 +1482,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let quarantine = Set([link.id])
 
         let syncPlan = Trading212BrokerSyncPlanner().plan(
-            existingTrades: [Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))],
+            existingTrades: [Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "20.5", currency: "USD"))],
             tradingInfoBySymbol: ["DEMX": TradingInfo()],
             links: links,
             preview: preview,
@@ -1585,7 +1585,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
 
     private func makeRawPosition(ticker: String, isin: String?) -> Trading212Position {
         Trading212Position(
-            averagePricePaid: 25.2294,
+            averagePricePaid: 20.5,
             currentPrice: 25,
             instrument: Trading212Instrument(currency: "USD", isin: isin, name: "Demo Therapeutics", ticker: ticker),
             quantity: 50,
@@ -1617,7 +1617,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
             symbol: symbol,
             displayName: "Demo Therapeutics",
             quantity: 50,
-            averageCost: 25.2294,
+            averageCost: 20.5,
             currency: "USD",
             isWatchlistOnly: false
         )
@@ -1630,12 +1630,12 @@ final class Trading212BrokerSyncTests: XCTestCase {
                 brokerAccountKey: account.brokerAccountKey,
                 instrumentId: instrument,
                 displaySymbol: manual,
-                displayName: manual == "DEMX" || manual == "MOCK" ? "Demo Therapeutics" : "Cybin",
+                displayName: manual == "DEMX" || manual == "MOCK" ? "Demo Therapeutics" : "Faux Labs",
                 providerTicker: provider,
                 manualSymbol: manual,
-                manualQuantityAtLink: manual == "DEMX" || manual == "MOCK" ? 50 : 113,
-                brokerQuantityAtLink: manual == "DEMX" || manual == "MOCK" ? 50 : 113,
-                manualAverageCostAtLink: manual == "DEMX" || manual == "MOCK" ? 25.2294 : 5.39238938,
+                manualQuantityAtLink: manual == "DEMX" || manual == "MOCK" ? 50 : 120,
+                brokerQuantityAtLink: manual == "DEMX" || manual == "MOCK" ? 50 : 120,
+                manualAverageCostAtLink: manual == "DEMX" || manual == "MOCK" ? 20.5 : 5.25,
                 manualCurrency: "USD",
                 linkedAt: Date(timeIntervalSince1970: timestamp),
                 updatedAt: Date(timeIntervalSince1970: timestamp)
@@ -1648,8 +1648,8 @@ final class Trading212BrokerSyncTests: XCTestCase {
             positions: [
                 link("US:DEMX", "MOCK_US_EQ", "DEMX", 1),
                 link("US:MOCK", "MOCK_US_EQ", "MOCK", 2),
-                link("US:HELP", "CYBN_US_EQ", "HELP", 1),
-                link("US:CYBN", "CYBN_US_EQ", "CYBN", 2)
+                link("US:FAUX", "COPY_US_EQ", "FAUX", 1),
+                link("US:COPY", "COPY_US_EQ", "COPY", 2)
             ]
         )
     }

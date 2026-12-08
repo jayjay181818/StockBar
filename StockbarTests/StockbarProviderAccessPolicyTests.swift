@@ -253,14 +253,14 @@ final class StockbarProviderAccessPolicyTests: XCTestCase {
     }
 
     func testEnabledFolyncHistoryRoutesSuppressOnlyRepresentedLegacyBackfills() {
-        let symbols = ["DEMX", "HELP", "AAPL", "^FTSE", "^GSPC"]
+        let symbols = ["DEMX", "FAUX", "AAPL", "^FTSE", "^GSPC"]
 
         XCTAssertEqual(
             DataModel.filterFolyncRoutedHistoryBackfills(
                 from: symbols,
                 lineHistoryActive: true,
                 benchmarkDataActive: true,
-                folyncHistorySymbols: ["DEMX", "MOCK", "HELP", "CYBN"],
+                folyncHistorySymbols: ["DEMX", "MOCK", "FAUX", "COPY"],
                 folyncBenchmarkSymbols: ["^FTSE", "^GSPC"]
             ),
             ["AAPL"]
