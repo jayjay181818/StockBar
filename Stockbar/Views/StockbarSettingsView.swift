@@ -10,6 +10,7 @@ struct StockbarSettingsView: View {
     @AppStorage("settings.selectedTab", store: StockbarRuntimeStorage.userDefaults) private var selectedTab: SettingsTab = .general
     @AppStorage(PythonWorkerPool.quitWhenIdleKey, store: StockbarRuntimeStorage.userDefaults) private var quitPythonHelperWhenIdle = PythonWorkerPool.quitWhenIdleDefault
     @AppStorage(StockbarRollingDigits.key, store: StockbarRuntimeStorage.userDefaults) private var rollsDigits = StockbarRollingDigits.defaultValue
+    @AppStorage(StockbarGlassEffects.key, store: StockbarRuntimeStorage.userDefaults) private var glassEffects = StockbarGlassEffects.defaultValue
     @State private var refreshInterval: TimeInterval
     @State private var snapshotInterval: TimeInterval
     @State private var showingRestoreSheet = false
@@ -300,6 +301,12 @@ struct StockbarSettingsView: View {
                     Text("Dark").tag("dark")
                 }
                 .pickerStyle(.segmented)
+            }
+            StockbarSettingsRow(
+                "Glass effects",
+                detail: "The desktop shows through the Stockbar window, and the sidebar and cards are translucent. Turned off, they are solid. Menu bar popovers are not affected. With Reduce Transparency on in macOS, the window is already solid."
+            ) {
+                Toggle("Glass effects", isOn: $glassEffects)
             }
             StockbarSettingsRow("Show company logos", detail: "Looks up visible ticker symbols with Financial Modeling Prep in Holdings and stock popovers.") {
                 Toggle("Show company logos", isOn: $showInstrumentLogos)

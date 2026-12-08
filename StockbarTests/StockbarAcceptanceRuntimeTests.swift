@@ -540,6 +540,7 @@ final class StockbarAutosavePolicyTests: XCTestCase {
 final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
     private let allOptions = [
         "STOCKBAR_ACCEPTANCE_APPEARANCE": "light",
+        "STOCKBAR_ACCEPTANCE_GLASS": "Off",
         "STOCKBAR_ACCEPTANCE_SECTION": "risk",
         "STOCKBAR_ACCEPTANCE_CURRENCY": "gbp",
         "STOCKBAR_ACCEPTANCE_WINDOW": "min",
@@ -559,6 +560,7 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
         let options = StockbarAcceptanceLaunchOptions.resolve(environment: allOptions, runtime: explicitRun)
 
         XCTAssertEqual(options.appearance, .light)
+        XCTAssertEqual(options.glass, .off)
         XCTAssertEqual(options.section, StockbarMainSection.risk.rawValue)
         XCTAssertEqual(options.currency, "GBP")
         XCTAssertTrue(options.opensAtMinimumSize)
@@ -566,6 +568,20 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
         XCTAssertEqual(options.calendarMode, CalendarMode.past.rawValue)
         XCTAssertEqual(options.settingsTab, SettingsTab.advanced.rawValue)
         XCTAssertEqual(options.earningsFigures, ["FAKEUS": "EUR", "FAKEGR": "hide"])
+    }
+
+    func testTheGlassOptionIsOnOrOffInAnyCase() {
+        func glass(_ value: String) -> StockbarAcceptanceLaunchOptions.Glass? {
+            StockbarAcceptanceLaunchOptions.resolve(
+                environment: [StockbarAcceptanceLaunchOptions.glassKey: value], runtime: explicitRun
+            ).glass
+        }
+        XCTAssertEqual(StockbarAcceptanceLaunchOptions.glassKey, "STOCKBAR_ACCEPTANCE_GLASS")
+        for value in ["on", "ON", "On", " on "] { XCTAssertEqual(glass(value), .on, value) }
+        for value in ["off", "OFF", "oFf", "off\n"] { XCTAssertEqual(glass(value), .off, value) }
+        for value in ["", "  ", "yes", "no", "1", "0", "true", "false", "onn", "glass"] {
+            XCTAssertNil(glass(value), "\(value) is ignored")
+        }
     }
 
     func testTheEarningsFiguresPresetTakesMadeUpSymbolsAndKnownChoicesOnly() {
@@ -604,6 +620,7 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
     func testEachUnknownValueIsDroppedOnItsOwn() {
         let unknown: [(key: String, value: String)] = [
             ("STOCKBAR_ACCEPTANCE_APPEARANCE", "sepia"),
+            ("STOCKBAR_ACCEPTANCE_GLASS", "frosted"),
             ("STOCKBAR_ACCEPTANCE_SECTION", "performance"),
             ("STOCKBAR_ACCEPTANCE_CURRENCY", "XYZ"),
             ("STOCKBAR_ACCEPTANCE_WINDOW", "max"),
@@ -619,6 +636,7 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
             var withoutIt = expected
             switch key {
             case StockbarAcceptanceLaunchOptions.appearanceKey: withoutIt.appearance = nil
+            case StockbarAcceptanceLaunchOptions.glassKey: withoutIt.glass = nil
             case StockbarAcceptanceLaunchOptions.sectionKey: withoutIt.section = nil
             case StockbarAcceptanceLaunchOptions.currencyKey: withoutIt.currency = nil
             case StockbarAcceptanceLaunchOptions.popoverKey: withoutIt.opensPortfolioPopover = false
@@ -644,6 +662,7 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
 
         StockbarAcceptanceLaunchOptions(appearance: .dark, section: "holdings").apply(to: defaults)
         XCTAssertNil(defaults.object(forKey: "settings.selectedTab"))
+        XCTAssertNil(defaults.object(forKey: StockbarGlassEffects.key), "Glass effects untouched unless asked")
         XCTAssertNil(defaults.object(forKey: EarningsFiguresSettings.key))
 
         XCTAssertEqual(defaults.string(forKey: "appearanceMode"), "dark")
@@ -658,6 +677,19 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "settings.selectedTab"), "advanced")
         XCTAssertEqual(EarningsFiguresSettings(defaults: defaults).choices,
                        ["FAKEUS": .currency("EUR"), "FAKEGR": .hidden])
+    }
+    func testApplyingTheGlassOptionWritesTheSwitch() throws {
+        // In memory: the switch is written off, then on, and read back each time.
+        let suite = TestDefaultsSuite.makeName("StockbarAcceptanceLaunchOptionsTests-")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
+        defer { TestDefaultsSuite.remove(suite) }
+
+        StockbarAcceptanceLaunchOptions(glass: .off).apply(to: defaults)
+        XCTAssertEqual(defaults.object(forKey: StockbarGlassEffects.key) as? Bool, false)
+        XCTAssertNil(defaults.object(forKey: "appearanceMode"), "only the switch is written")
+
+        StockbarAcceptanceLaunchOptions(glass: .on).apply(to: defaults)
+        XCTAssertEqual(defaults.object(forKey: StockbarGlassEffects.key) as? Bool, true)
     }
 }
 

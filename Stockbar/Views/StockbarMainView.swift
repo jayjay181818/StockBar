@@ -58,6 +58,8 @@ struct StockbarMainView: View {
         // The window's minimum, 1060 by 680, is set by its controller.
         .preferredColorScheme(appearanceMode == "light" ? .light : appearanceMode == "dark" ? .dark : nil)
         .stockbarRollingDigitsSetting()
+        // The main window only: the menu-bar popovers keep their glass.
+        .stockbarGlassEffectsSetting()
     }
 
     // Pin each page to the column's exact size. Pages that fill the
