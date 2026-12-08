@@ -7,6 +7,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var automaticBackupTimer: Timer?
     private var reminderScheduler: ReminderScheduler?
 
+    /// Kept here because the notification centre holds its delegate weakly.
+    private var notificationDelegate: StockbarNotificationDelegate?
+
     private static let dependencyCheckInterpreterKey = "pythonDependencyCheck.interpreterPath"
     private static let dependencyCheckRequirementsKey = "pythonDependencyCheck.requirements"
     private static let dependencyCheckTimeoutSeconds: TimeInterval = 20
@@ -31,6 +34,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         stockMenuBarController = StockMenuBarController(data: dataModel)
         stockMenuBarController?.showStockbarWindow(nil)
+        installNotificationDelegate()
 
         // Reminders: does nothing while every switch is off.
         reminderScheduler = ReminderScheduler.live(dataModel: dataModel)
@@ -57,6 +61,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             try? await Task.sleep(nanoseconds: 500_000_000)
             presentCoreDataRecoveryNoticeIfNeeded()
         }
+    }
+
+    /// Banners while Stockbar is in front, and a click on one opens its page.
+    /// Synchronous: the delegate must be set before launch returns, or a click
+    /// that launched the app is lost. Asks for no permission; inert in an
+    /// acceptance copy.
+    private func installNotificationDelegate() {
+        let center = StockbarNotificationCenters.current
+        center.setCategories(StockbarNotificationRouting.categories)
+        let delegate = StockbarNotificationDelegate { [weak self] section in
+            self?.stockMenuBarController?.showStockbarWindow(section: section)
+        }
+        notificationDelegate = delegate
+        center.setDelegate(delegate)
     }
 
     // Handle dock icon clicks - reopen the main Stockbar window.
