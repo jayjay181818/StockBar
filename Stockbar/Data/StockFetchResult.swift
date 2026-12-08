@@ -26,6 +26,10 @@ struct StockFetchResult: Sendable {
 
     /// Why this quote has no usable price. Nil for a successful quote.
     var failure: QuoteFailure?
+    var overnight: OvernightEvidence?
+    /// The exchange-local date ("yyyy-MM-dd") of the session whose close is
+    /// `regularMarketPreviousClose`, when the quote script knew it.
+    var previousCloseDate: String?
 
     /// When the script fetched this quote from the provider, in seconds since
     /// 1970. A quote served from the script's cache keeps the time it was first
@@ -37,6 +41,19 @@ struct StockFetchResult: Sendable {
     func updateDate(now: Date) -> Date {
         guard let fetchedAt, fetchedAt.isFinite, fetchedAt > 0 else { return now }
         return min(Date(timeIntervalSince1970: fetchedAt), now)
+    }
+
+    /// A regular close carried through an overnight window belongs to its own
+    /// timestamp. It must not become a Sunday-night point in the regular chart.
+    func historySampleDate(now: Date) -> Date? {
+        let sessionAtReceipt = USOvernightSession.isUSEquityCandidate(symbol.uppercased())
+            && USOvernightSession.tradeDate(at: now, schedule: .until0400) != nil
+        guard overnight != nil || marketState == .overnight || sessionAtReceipt else {
+            return updateDate(now: now)
+        }
+        guard let regularMarketTime, regularMarketTime > 0 else { return nil }
+        let source = Date(timeIntervalSince1970: Double(regularMarketTime))
+        return source <= now ? source : nil
     }
 
     init(currency: String?, symbol: String, shortName: String?, regularMarketTime: Int?, exchangeTimezoneName: String?, regularMarketPrice: Double, regularMarketPreviousClose: Double, displayPrice: Double, preMarketPrice: Double? = nil, preMarketChange: Double? = nil, preMarketChangePercent: Double? = nil, preMarketTime: Int? = nil, postMarketPrice: Double? = nil, postMarketChange: Double? = nil, postMarketChangePercent: Double? = nil, postMarketTime: Int? = nil, marketState: MarketState? = nil) {
@@ -144,6 +161,7 @@ enum MarketState: String, CaseIterable, Sendable {
     case preMarket = "PRE"
     case regular = "REGULAR"
     case postMarket = "POST"
+    case overnight = "OVERNIGHT"
     case closed = "CLOSED"
     
     var displayName: String {
@@ -151,6 +169,7 @@ enum MarketState: String, CaseIterable, Sendable {
         case .preMarket: return "Pre-Market"
         case .regular: return "Regular Hours"
         case .postMarket: return "After Hours"
+        case .overnight: return "Overnight"
         case .closed: return "Market Closed"
         }
     }
@@ -160,6 +179,7 @@ enum MarketState: String, CaseIterable, Sendable {
         case .preMarket: return "PRE"
         case .regular: return ""
         case .postMarket: return "AH"
+        case .overnight: return "Overnight"
         case .closed: return "CLOSED"
         }
     }

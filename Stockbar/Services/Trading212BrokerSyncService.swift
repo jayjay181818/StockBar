@@ -174,7 +174,7 @@ struct Trading212BrokerOnlyImportPlanner {
             }
             let timestamp = Int(importedAt.timeIntervalSince1970)
             tradingInfo.lastUpdateTime = timestamp
-            tradingInfo.regularMarketTime = timestamp
+            // The broker reports a position snapshot without a market observation time.
 
             let linkedPosition = BrokerLinkedPosition(
                 brokerAccountKey: row.account.brokerAccountKey,
@@ -590,7 +590,7 @@ struct Trading212BrokerSyncPlanner {
         }
         updatedInfo.shortName = row.displayName ?? link.displayName ?? existingInfo.shortName
         updatedInfo.lastUpdateTime = Int(syncedAt.timeIntervalSince1970)
-        updatedInfo.regularMarketTime = Int(syncedAt.timeIntervalSince1970)
+        if syncedPriceCurrency != nil { updatedInfo.regularMarketTime = 0 }
 
         return Trading212BrokerTradeUpdate(
             manualSymbol: link.manualSymbol,

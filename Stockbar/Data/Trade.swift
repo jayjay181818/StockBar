@@ -186,6 +186,11 @@ struct TradingInfo: Codable {
     var postMarketTime: Int?
     var marketState: String? // PRE, REGULAR, POST, CLOSED
 
+    var overnight: OvernightEvidence?
+    /// Set by Stockbar's own quotes only; the 1D baseline comes from it
+    /// (`DayChangeBaseline`). Not stored in Core Data.
+    var regularSession: RegularSessionQuote?
+
     // Error information
     var errorMessage: String?
 
@@ -200,12 +205,12 @@ struct TradingInfo: Codable {
         if let state = marketState {
             switch state {
             case "PRE":
-                if let preTime = preMarketTime, preTime > 0 {
-                    displayTimestamp = preTime
+                if validExtendedSessionPrice(preMarketPrice) != nil {
+                    displayTimestamp = preMarketTime ?? 0
                 }
             case "POST":
-                if let postTime = postMarketTime, postTime > 0 {
-                    displayTimestamp = postTime
+                if validExtendedSessionPrice(postMarketPrice) != nil {
+                    displayTimestamp = postMarketTime ?? 0
                 }
             default:
                 // Use regularMarketTime for REGULAR and CLOSED states

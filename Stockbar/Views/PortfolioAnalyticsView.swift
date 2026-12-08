@@ -953,7 +953,7 @@ struct AllocationValuation {
             return (dayGain, holding.resolvedValueCurrency)
         }
         let currentPrice = trade.realTimeInfo.getCurrentDisplayPrice()
-        let previousClose = trade.realTimeInfo.previousClose ?? trade.realTimeInfo.prevClosePrice
+        let previousClose = trade.dayChangeBaseline()
         let units = trade.trade.position.unitSize
         // Prices are already in pounds for a pence-quoted listing, so pence count as pounds here, as before.
         guard currentPrice.isFinite, currentPrice > 0, previousClose.isFinite, previousClose > 0, units.isFinite,

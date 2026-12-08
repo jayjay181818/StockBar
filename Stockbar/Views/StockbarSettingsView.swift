@@ -5,6 +5,7 @@ struct StockbarSettingsView: View {
     @Bindable var dataModel: DataModel
     private let onOpenSection: (StockbarMainSection) -> Void
 
+    @AppStorage(InstrumentLogoStore.enabledKey, store: StockbarRuntimeStorage.userDefaults) private var showInstrumentLogos = false
     @AppStorage("appearanceMode", store: StockbarRuntimeStorage.userDefaults) private var appearanceMode: String = "system"
     @AppStorage("settings.selectedTab", store: StockbarRuntimeStorage.userDefaults) private var selectedTab: SettingsTab = .general
     @AppStorage(PythonWorkerPool.quitWhenIdleKey, store: StockbarRuntimeStorage.userDefaults) private var quitPythonHelperWhenIdle = PythonWorkerPool.quitWhenIdleDefault
@@ -227,6 +228,28 @@ struct StockbarSettingsView: View {
             }
         }
 
+        StockbarSettingsSection(
+            "Menu Bar Schedule",
+            footer: "When each stock's own item is shown. A holding can have its own schedule: "
+                + "use the clock beside its Menu Bar switch in Holdings. The portfolio item isn't affected."
+        ) {
+            ForEach(MenuBarScheduleMarket.allCases, id: \.self) { market in
+                let schedule = dataModel.menuBarSchedules.marketSchedule(market)
+                StockbarSettingsRow(market.title) {
+                    MenuBarMarketScheduleButton(dataModel: dataModel, market: market)
+                } detail: {
+                    TimelineView(.everyMinute) { context in
+                        Text(schedule == .always
+                             ? MenuBarScheduleText.summary(schedule, market: market)
+                             : MenuBarScheduleText.summary(schedule, market: market) + " · "
+                                + MenuBarScheduleText.status(
+                                    MenuBarSchedulePolicy.evaluate(schedule, market: market, at: context.date),
+                                    now: context.date))
+                    }
+                }
+            }
+        }
+
         StockbarSettingsSection("Portfolio Menu Bar") {
             StockbarSettingsRow("Preview") {
                 MenuBarPreview(text: dataModel.portfolioMenuBarDisplaySettings.samplePreview())
@@ -277,6 +300,9 @@ struct StockbarSettingsView: View {
                     Text("Dark").tag("dark")
                 }
                 .pickerStyle(.segmented)
+            }
+            StockbarSettingsRow("Show company logos", detail: "Looks up visible ticker symbols with Financial Modeling Prep in Holdings and stock popovers.") {
+                Toggle("Show company logos", isOn: $showInstrumentLogos)
             }
         }
     }

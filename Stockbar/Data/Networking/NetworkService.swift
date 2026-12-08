@@ -241,12 +241,13 @@ actor PythonNetworkService: NetworkService {
               previousClose.isFinite,
               previousClose > 0,
               timestamp.isFinite,
-              timestamp > 0 else {
+              timestamp > 0, timestamp < Double(Int.max) else {
             throw NetworkError.invalidResponse("Missing required fields in enhanced quote data")
         }
         
         // If regularMarketPrice is not available (e.g., FMP fallback), use displayPrice
-        let regularMarketPrice = data["regularMarketPrice"] as? Double ?? displayPrice
+        let overnightState = data["marketState"] as? String == MarketState.overnight.rawValue
+        let regularMarketPrice = data["regularMarketPrice"] as? Double ?? (overnightState ? .nan : displayPrice)
         guard regularMarketPrice.isFinite, regularMarketPrice > 0 else {
             throw NetworkError.invalidResponse("Invalid regular market price in enhanced quote data")
         }
@@ -292,7 +293,7 @@ actor PythonNetworkService: NetworkService {
             currency: detectedCurrency,
             symbol: symbol,
             shortName: symbol,
-            regularMarketTime: Int(timestamp),
+            regularMarketTime: data.keys.contains("regularMarketTime") ? data["regularMarketTime"] as? Int : Int(timestamp),
             exchangeTimezoneName: timezone,
             regularMarketPrice: regularMarketPrice,
             regularMarketPreviousClose: previousClose,
@@ -307,7 +308,15 @@ actor PythonNetworkService: NetworkService {
             postMarketTime: postMarketTime,  // Use specific post-market timestamp
             marketState: marketState
         )
+        if let overnight = data["overnight"] as? [String: Any],
+           let bytes = try? JSONSerialization.data(withJSONObject: overnight) {
+            result.overnight = try? JSONDecoder().decode(OvernightEvidence.self, from: bytes)
+        }
         result.fetchedAt = data["fetchedAt"] as? Double
+        if let date = data["previousCloseDate"] as? String,
+           date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {
+            result.previousCloseDate = date
+        }
         return result
     }
 

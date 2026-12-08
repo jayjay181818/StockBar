@@ -90,6 +90,101 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertEqual(stub.requests.count, 4, "Each presentation/range/refresh action should issue one request")
     }
 
+    @MainActor
+    func testPortfolioPickerReusesConfirmedRangesAndExplicitRefreshStillRequestsHistory() async throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        env.settingsStore.save(FolyncStoredSettings(
+            isEnabled: true, baseURL: "https://folync.test", scopeID: "all", pollingIntervalSeconds: 60
+        ))
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        stub.handler = { request in
+            let range = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "range" }?.value ?? ""
+            return Self.httpResponse(request, status: 200, body: Self.portfolioHistoryJSON(netContribution: [1, 2], range: range))
+        }
+        let model = PortfolioMenuChartViewModel(
+            currentValue: 100, currentTrades: [], preferredCurrency: "GBP", valuationSource: .folyncProvided,
+            folyncCoordinator: env.supplementalCoordinator, folyncSettingsStore: env.settingsStore
+        )
+        defer { model.deactivate() }
+        func settle(_ action: () -> Void) async {
+            let loaded = expectation(description: "Selected period finished")
+            let subscription = model.$isLoading.dropFirst().filter { !$0 }.first().sink { _ in loaded.fulfill() }
+            action()
+            await fulfillment(of: [loaded], timeout: 5)
+            subscription.cancel()
+        }
+        await settle {
+            model.activate()
+            model.setTimeRange(.week)
+        }
+        await settle { model.setTimeRange(.month) }
+        XCTAssertEqual(stub.requests.count, 2)
+        await settle {
+            model.setTimeRange(.day)
+            model.setTimeRange(.week)
+        }
+        XCTAssertEqual(model.loadedRange, .week)
+        XCTAssertEqual(model.chartData.count, 2)
+        XCTAssertEqual(stub.requests.count, 2, "A quick return needs no second request")
+        await settle {
+            model.setTimeRange(.month)
+            model.loadChartData()
+        }
+        XCTAssertEqual(model.loadedRange, .month)
+        XCTAssertEqual(stub.requests.count, 3, "An explicit refresh wins over a coalesced period switch")
+        model.deactivate()
+        model.setTimeRange(.day)
+        XCTAssertEqual(stub.requests.count, 3)
+    }
+
+    func testPortfolioPickerConfirmationExpiresAndIsScopedToSuccessfulReads() async throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        var settings = FolyncStoredSettings(
+            isEnabled: true, baseURL: "https://folync.test", scopeID: "all", pollingIntervalSeconds: 60
+        )
+        env.settingsStore.save(settings)
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        stub.handler = { request in
+            if stub.isOffline { throw URLError(.notConnectedToInternet) }
+            return Self.httpResponse(request, status: 200, body: Self.portfolioHistoryJSON(netContribution: [1, 2]))
+        }
+        let coordinator = env.supplementalCoordinator
+        let cutoff = Date()
+        _ = await coordinator.routePortfolioHistory(range: "3m")
+        stub.isOffline = true
+        guard case .folync(_, .current) = await coordinator.routePortfolioHistory(range: "3m", confirmedSince: cutoff) else {
+            return XCTFail("The confirmed range should be available within the polling interval")
+        }
+        XCTAssertEqual(stub.requests.count, 1)
+        guard case .folync(_, .stale) = await coordinator.routePortfolioHistory(range: "3m", confirmedSince: .distantFuture) else {
+            return XCTFail("An expired confirmation must revalidate")
+        }
+        guard case .folync(_, .stale) = await coordinator.routePortfolioHistory(range: "3m", confirmedSince: cutoff) else {
+            return XCTFail("A failed check must not promote the saved copy back to current")
+        }
+        XCTAssertEqual(stub.requests.count, 3)
+        stub.isOffline = false
+        _ = await coordinator.routePortfolioHistory(range: "3m")
+        stub.isOffline = true
+        settings.scopeID = "other"
+        env.settingsStore.save(settings)
+        guard case .unreachable = await coordinator.routePortfolioHistory(range: "3m", confirmedSince: cutoff) else {
+            return XCTFail("A different portfolio cannot reuse the confirmation")
+        }
+        settings.scopeID = "all"
+        settings.baseURL = "https://other.test"
+        env.settingsStore.save(settings)
+        guard case .unreachable = await coordinator.routePortfolioHistory(range: "3m", confirmedSince: cutoff) else {
+            return XCTFail("A different server cannot reuse the confirmation")
+        }
+        XCTAssertEqual(stub.requests.count, 6)
+    }
+
     /// Opening the popover draws the history saved from Folync's last answer
     /// at once, then replaces it with what the request returns.
     @MainActor
@@ -878,6 +973,52 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertThrowsError(try FolyncEndpointPolicy.validate(URL(string: "http://192.168.0.10:3000")!))
     }
 
+    func testBothSnapshotRoutesOptInAndStrictOlderServersReceiveTheirDefaultRequest() async throws {
+        for version in [1, 2] {
+            let stub = FolyncHTTPStub()
+            FolyncURLProtocolStub.stub = stub
+            let body = version == 1 ? snapshotJSON : versionTwoSnapshotJSON
+            let scope = version == 1 ? "pf_isa" : "all"
+            stub.handler = { request in
+                if version == 1, request.url?.path.contains("/v2/") == true {
+                    return Self.httpResponse(request, status: 404, body: "{}")
+                }
+                if request.url?.query != nil {
+                    return Self.httpResponse(request, status: version == 1 ? 400 : 422, body: "{}")
+                }
+                XCTAssertNil(request.value(forHTTPHeaderField: "If-None-Match"))
+                return Self.httpResponse(request, status: 200, body: body, etag: "\"default\"")
+            }
+            let source = try FolyncPortfolioSource(baseURL: XCTUnwrap(URL(string: "https://folync.test")),
+                token: "fixture", session: Self.stubSession(), providerPolicy: Self.testProviderPolicy)
+            guard case .changed(let snapshot, let etag) = try await source.fetchSnapshot(scopeID: scope, etag: "\"earlier\"") else {
+                return XCTFail("Expected the default representation")
+            }
+            XCTAssertEqual(snapshot.schemaVersion, version)
+            XCTAssertEqual(etag, "\"default\"")
+            XCTAssertNil(snapshot.holdings.first?.overnight)
+            XCTAssertEqual(stub.requests.compactMap { $0.url?.query },
+                           Array(repeating: "includeOvernight=true", count: version == 1 ? 2 : 1))
+            XCTAssertNil(stub.requests.last?.url?.query)
+            XCTAssertEqual(stub.requests.count, version == 1 ? 3 : 2)
+        }
+    }
+
+    func testOvernightSnapshotReusesItsValidatorAndHonorsNotModified() async throws {
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        stub.handler = { request in
+            XCTAssertEqual(request.url?.query, "includeOvernight=true")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "If-None-Match"), "\"snapshot-with-overnight\"")
+            return Self.httpResponse(request, status: 304, body: "")
+        }
+        let source = try FolyncPortfolioSource(baseURL: XCTUnwrap(URL(string: "https://folync.test")),
+            token: "fixture", session: Self.stubSession(), providerPolicy: Self.testProviderPolicy)
+        let response = try await source.fetchSnapshot(scopeID: "all", etag: "\"snapshot-with-overnight\"")
+        XCTAssertEqual(response, .unchanged)
+        XCTAssertEqual(stub.requests.count, 1)
+    }
+
     func testFolyncBaseURLWithPortKeepsPortAndSurfacesRateLimit() async throws {
         let stub = FolyncHTTPStub()
         FolyncURLProtocolStub.stub = stub
@@ -1082,6 +1223,44 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertEqual(trade.realTimeInfo.shortName, "Definium Therapeutics · ISA")
         XCTAssertEqual(trade.sourceIdentity, "all|pf_isa|asset_mnmd")
         XCTAssertEqual(trade.displayLabel, "DFTX · ISA")
+    }
+
+    @MainActor
+    func testOptionalOvernightHoldingPreservesFolyncFinancialFigures() throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        let model = makeTestDataModel(dependencies: env.dependencies)
+        defer { model.deactivateFolyncPortfolio() }
+        var wire = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(versionTwoSnapshotJSON.utf8)) as? [String: Any])
+        var holdings = try XCTUnwrap(wire["holdings"] as? [[String: Any]])
+        holdings[0]["currency"] = "GBP"
+        holdings[0]["dayGainPct"] = -3.5
+        holdings[0]["dayGain"] = -7
+        holdings[0]["currentPrice"] = 100
+        holdings[0]["overnight"] = ["tradeDate": "2026-12-07", "schedule": "us-0400",
+                                    "quote": ["price": 102, "currency": "USD", "changePct": 2, "closeDate": "2026-12-04",
+                                              "timestamp": "2026-12-07T02:05:00.000Z"]]
+        wire["holdings"] = holdings
+        let snapshot = try FolyncPortfolioDecoder().decodeSnapshot(JSONSerialization.data(withJSONObject: wire))
+        model.applyFolyncSnapshot(snapshot)
+        let holding = try XCTUnwrap(model.realTimeTrades.first { $0.sourceIdentity != nil })
+        let info = holding.realTimeInfo
+        XCTAssertEqual(info.overnight?.quote?.changePct, 2)
+        XCTAssertEqual(info.currency, "GBP")
+        let now = try XCTUnwrap(FolyncSupplementalDateParser.instant("2026-12-07T02:10:00Z"))
+        let presentation = try XCTUnwrap(OvernightQuoteDisplay.make(symbol: holding.trade.name, currency: "GBP",
+                                                                     evidence: info.overnight, folync: true, at: now))
+        XCTAssertEqual(presentation.quoteCurrency, "USD")
+        XCTAssertTrue(presentation.heading.contains(MenuPopoverFormatter.currencyExact(102, currency: "USD")))
+        XCTAssertEqual(holding.realTimeInfo.getCurrentDisplayPrice(), 100)
+        let pnl = model.calculatePositionProfitLoss(for: holding)
+        XCTAssertEqual(pnl.dayAmount, -7)
+        XCTAssertEqual(pnl.dayPercent, -3.5)
+        holdings[0]["overnight"] = ["tradeDate": 123, "quote": "unrecognized"]
+        wire["holdings"] = holdings
+        let malformed = try FolyncPortfolioDecoder().decodeSnapshot(JSONSerialization.data(withJSONObject: wire))
+        XCTAssertNil(malformed.holdings.first?.overnight)
+        XCTAssertEqual(malformed.holdings.first?.dayGain, -7)
     }
 
     func testFolyncHoldingKeepsPriceAndCostUnitsSeparateFromPortfolioValueUnits() throws {
@@ -2070,7 +2249,8 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         quality: String = "complete",
         reasonCodes: [String] = [],
         currency: String = "GBP",
-        scopeID: String = "all"
+        scopeID: String = "all",
+        range: String = "3m"
     ) -> String {
         func series(_ values: [Double], dates: [String]) -> String {
             "[" + zip(dates, values).map { "{\"date\":\"\($0)\",\"value\":\($1)}" }.joined(separator: ",") + "]"
@@ -2081,7 +2261,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         return """
         {"schemaVersion":2,"sourceRevision":"history-test",
          "scope":{"id":"\(scopeID)","name":"All portfolios","kind":"aggregate","currency":"\(currency)"},
-         "range":"3m","interval":"1d","generatedAt":"2026-07-12T12:00:00Z","currency":"\(currency)",
+         "range":"\(range)","interval":"1d","generatedAt":"2026-07-12T12:00:00Z","currency":"\(currency)",
          "quality":"\(quality)","reasonCodes":\(reasons),
          "coverage":{"requestedFrom":"2026-04-12","requestedTo":"2026-07-12",
          "availableFrom":"2026-07-10","availableTo":"2026-07-11","pointCount":2,"complete":false},
