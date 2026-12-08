@@ -40,6 +40,10 @@ final class ReminderScheduler {
     /// How long the live closures wait for the portfolio's first load.
     static let initialLoadWait: TimeInterval = 600
 
+    /// The app's scheduler, set at launch, so the Reminders card can say a
+    /// switch changed. Nil in tests and until launch has made it.
+    static var shared: ReminderScheduler?
+
     /// Nil when the portfolio is not ready to be read: the pass then changes nothing.
     typealias RowsReader = @MainActor (FolyncLedgerDay) async -> [CalendarRow]?
     typealias Fetch = @MainActor () async -> Void
