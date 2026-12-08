@@ -1339,15 +1339,12 @@ final class StockbarMainWindowShellTests: XCTestCase {
     // The window
 
     func testTheWindowIsSeeThroughKeepsItsMinimumAndHoldsTheSidebarButton() throws {
-        let store = StockbarRuntimeStorage.userDefaults
         let key = StockbarMainNavigationState.sidebarHiddenKey
-        let original = store.object(forKey: key)
-        defer { if let original { store.set(original, forKey: key) } else { store.removeObject(forKey: key) } }
-        store.removeObject(forKey: key)
-
         let model = DataModel(currencyConverter: CurrencyConverter(refreshOnInit: false, loadHistoryOnInit: false),
                               startRuntimeServices: false)
-        let controller = StockbarMainWindowController(dataModel: model)
+        let controller = StockbarMainWindowController(
+            dataModel: model, navigationState: StockbarMainNavigationState(defaults: defaults)
+        )
         let window = try XCTUnwrap(controller.window)
         XCTAssertFalse(window.isOpaque, "the desktop shows through")
         XCTAssertTrue(window.styleMask.contains(.fullSizeContentView))
@@ -1364,7 +1361,7 @@ final class StockbarMainWindowShellTests: XCTestCase {
         XCTAssertEqual(item.action, #selector(StockbarMainWindowController.toggleStockbarSidebar(_:)))
         controller.toggleStockbarSidebar(item)
         XCTAssertEqual(item.label, "Show Sidebar")
-        XCTAssertTrue(store.bool(forKey: key), "remembered")
+        XCTAssertTrue(defaults.bool(forKey: key), "remembered")
 
         let menuItem = NSMenuItem(title: "", action: #selector(StockbarMainWindowController.toggleStockbarSidebar(_:)),
                                   keyEquivalent: "s")

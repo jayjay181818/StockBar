@@ -39,10 +39,12 @@ final class StockbarMainWindowController: NSWindowController, NSWindowDelegate, 
     private let dataModel: DataModel
     /// Centre only the very first time, when no saved frame exists.
     private var shouldCenterOnNextShow = true
-    private let navigationState = StockbarMainNavigationState()
+    private let navigationState: StockbarMainNavigationState
 
-    init(dataModel: DataModel) {
+    /// `navigationState` is the app's remembered one unless a test passes its own.
+    init(dataModel: DataModel, navigationState: StockbarMainNavigationState? = nil) {
         self.dataModel = dataModel
+        self.navigationState = navigationState ?? StockbarMainNavigationState()
         super.init(window: nil)
         setupWindow()
     }
