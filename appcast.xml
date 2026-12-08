@@ -7,6 +7,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.1 (391.7)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-391.7</link>
+      <pubDate>Tue, 08 Dec 2026 10:19:09 +0000</pubDate>
+      <sparkle:version>391.7</sparkle:version>
+      <sparkle:shortVersionString>3.9.1</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 391.7 of Stockbar 3.9.1. Changes since testing-391.4:
+
+- Cap menu bar schedule margins at a day
+- Schedule when each stock's menu bar item is shown</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-391.7/Stockbar-391.7.zip" length="8925278" type="application/octet-stream" sparkle:edSignature="JhYnjaPvfdddRf6/6mPP+Ejfd/eBG7xVok9Fw1cPNfbWXjILtsYJ/KYCXmNwBhURsF8X1MR188MRFqO6tDZNDw=="></enclosure>
+    </item>
+    <item>
       <title>3.9.1 (391.4)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-391.4</link>
       <pubDate>Tue, 01 Dec 2026 19:48:24 +0000</pubDate>
@@ -346,6 +360,6 @@ If Folync doesn't answer, for example because the machine it runs on has stopped
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: h0IBBNnm1KhB2ToHftJkOV9R9ufcqkykLJ5ToN3gxqcwX2r9EKUBDSS88iRiwQP5G1P5vV4rrcUZLRmEL1LhBA==
-length: 38090
+edSignature: dxVeR/HgUaJBqthk0kSkVMEPg/LnH1xTfpGjlGc7OZ8mX65BOFJkU8Ijgqp6+cz1JwWIXzvzfFKjZSENBQgSDA==
+length: 39040
 -->
