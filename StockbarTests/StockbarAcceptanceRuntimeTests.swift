@@ -637,9 +637,9 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
 
     @MainActor
     func testApplyingWritesOnlyTheSettingsTheOptionsName() throws {
-        let suite = "StockbarAcceptanceLaunchOptionsTests-\(UUID().uuidString)"
+        let suite = TestDefaultsSuite.makeName("StockbarAcceptanceLaunchOptionsTests-")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { TestDefaultsSuite.remove(suite) }
         defaults.set("USD", forKey: "preferredCurrency")
 
         StockbarAcceptanceLaunchOptions(appearance: .dark, section: "holdings").apply(to: defaults)

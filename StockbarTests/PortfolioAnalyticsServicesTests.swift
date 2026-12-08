@@ -2377,9 +2377,9 @@ final class StockbarCalendarTests: XCTestCase {
     }
 
     func testAChoiceForAHoldingThatGoesStaysAndComesBackWithIt() throws {
-        let suite = "EarningsFiguresSettingsTests-\(UUID().uuidString)"
+        let suite = TestDefaultsSuite.makeName("EarningsFiguresSettingsTests-")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { TestDefaultsSuite.remove(suite) }
         let settings = EarningsFiguresSettings(defaults: defaults)
         settings.set(.currency("EUR"), for: "ALPHA")
         let histories = Dictionary(uniqueKeysWithValues: try localHistories().map { ($0.symbol, $0) })
@@ -2445,9 +2445,9 @@ final class StockbarCalendarTests: XCTestCase {
     }
 
     func testTheFiguresChoiceIsDisplayOnlyAndAsksNothing() async throws {
-        let suite = "EarningsFiguresSettingsTests-\(UUID().uuidString)"
+        let suite = TestDefaultsSuite.makeName("EarningsFiguresSettingsTests-")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { TestDefaultsSuite.remove(suite) }
         let settings = EarningsFiguresSettings(defaults: defaults)
         let provider = EventsProviderStandIn()
         await provider.answer(try localAnswers().map(result))
@@ -3401,9 +3401,9 @@ final class AllocationCashTests: XCTestCase {
 
     /// Trading 212 settings in a defaults suite of their own, removed after the test.
     private func trading212Settings(enabled: Bool) -> Trading212SettingsStore {
-        let suite = "AllocationCashTests.\(UUID().uuidString)"
+        let suite = TestDefaultsSuite.makeName("AllocationCashTests.")
         let defaults = UserDefaults(suiteName: suite)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        addTeardownBlock { TestDefaultsSuite.remove(suite) }
         let store = Trading212SettingsStore(defaults: defaults)
         var settings = store.load()
         settings.isEnabled = enabled
