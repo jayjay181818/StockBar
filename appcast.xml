@@ -7,6 +7,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.3 (393.22)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.22</link>
+      <pubDate>Tue, 08 Dec 2026 22:43:46 +0000</pubDate>
+      <sparkle:version>393.22</sparkle:version>
+      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 393.22 of Stockbar 3.9.3. Changes since testing-393.17:
+
+- Give the Glass effects setting a key the window can observe
+- Test Glass off without an override; word the root comment exactly
+- Add a Glass effects switch to Settings → Appearance</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.22/Stockbar-393.22.zip" length="8935818" type="application/octet-stream" sparkle:edSignature="TDohu1WnXo3z6FDg0OJYtMqEw8NDzt8HJItbQXql+rz2LfokbsBwGd27nWgEBVyXqBr5k0skrvOQUMlcu1SxCg=="></enclosure>
+    </item>
+    <item>
       <title>3.9.3 (393.17)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.17</link>
       <pubDate>Tue, 08 Dec 2026 22:08:14 +0000</pubDate>
@@ -230,6 +245,6 @@ At 09:13 on a Monday in the UK, Stockbar used to show each US share's Friday mov
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: nX6goYudPAHUmE15C3P8mMAxDDSgEa4IDOO2ti09yOPScfCiF2FSAq/1kXG4ZnYqU9PB6A8xzPCiHZvK1sy+CA==
-length: 18545
+edSignature: oMG4uFuHSVbH//CK0QX7U0tjaeoDwBvMfE3Vil9EKwuC6t2jnycAJdPKHpi2aXn+5hm3rvEDiadqqD7wLGOzAg==
+length: 19595
 -->
