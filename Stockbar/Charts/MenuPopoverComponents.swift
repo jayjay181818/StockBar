@@ -649,22 +649,13 @@ struct MenuPopoverLineChart: View {
                 )
             }
 
-            if let referenceValue {
-                let y = size.height - bottomInset - ((referenceValue - minValue) / range) * usableHeight
+            let referenceY = referenceValue.map { size.height - bottomInset - (($0 - minValue) / range) * usableHeight }
+            if let referenceY {
                 var referencePath = Path()
-                referencePath.move(to: CGPoint(x: 0, y: y))
-                referencePath.addLine(to: CGPoint(x: size.width, y: y))
+                referencePath.move(to: CGPoint(x: 0, y: referenceY))
+                referencePath.addLine(to: CGPoint(x: size.width, y: referenceY))
                 context.stroke(referencePath, with: .color(Color.primary.opacity(0.35)),
                                style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
-                if !referenceLabel.isEmpty {
-                    // Above the line when it sits low in the chart, below it when high.
-                    let above = y > size.height * 0.3
-                    context.draw(
-                        Text(referenceLabel).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary),
-                        at: CGPoint(x: size.width - 2, y: above ? y - 3 : y + 3),
-                        anchor: above ? .bottomTrailing : .topTrailing
-                    )
-                }
             }
 
             guard let linePath = smoothedPath(primaryPoints) else { return }
@@ -687,6 +678,20 @@ struct MenuPopoverLineChart: View {
                 with: .color(chartColor),
                 style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
             )
+
+            // The label goes on top of the lines, in a place they leave clear.
+            if let referenceY, !referenceLabel.isEmpty {
+                let label = context.resolve(
+                    Text(referenceLabel).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                )
+                let frame = Self.referenceLabelFrame(
+                    labelSize: label.measure(in: size),
+                    lineY: referenceY,
+                    in: size,
+                    avoiding: [primaryPoints, comparisonPathPoints]
+                )
+                context.draw(label, in: frame)
+            }
 
             drawHoverState(context: context, primaryPoints: primaryPoints, size: size)
         }
@@ -723,6 +728,45 @@ struct MenuPopoverLineChart: View {
         }
 
         return path
+    }
+
+    /// Where the reference line's label goes: just above or below the line,
+    /// at its right-hand end or else its left, in the first of those places
+    /// the chart's lines leave clear. Above comes first when the line sits low
+    /// in the chart, below when it sits high. When no place is clear, the one
+    /// the fewest pieces of line cross. The label always stays inside the chart.
+    static func referenceLabelFrame(labelSize: CGSize, lineY: CGFloat, in size: CGSize,
+                                    avoiding lines: [[CGPoint]]) -> CGRect {
+        let gap: CGFloat = 3
+        let edge: CGFloat = 2
+        let width = min(labelSize.width, max(size.width - 2 * edge, 0))
+        let height = labelSize.height
+        func clampedY(_ y: CGFloat) -> CGFloat { min(max(y, 0), max(size.height - height, 0)) }
+        let aboveY = lineY - gap - height
+        let belowY = lineY + gap
+        let fits = { (y: CGFloat) in y >= 0 && y + height <= size.height }
+        let preferAbove = lineY > size.height * 0.3
+        var rows = preferAbove ? [aboveY, belowY] : [belowY, aboveY]
+        rows = rows.filter(fits)
+        if rows.isEmpty { rows = [clampedY(preferAbove ? aboveY : belowY)] }
+        let columns = [size.width - edge - width, edge]
+        let candidates = columns.flatMap { x in rows.map { CGRect(x: x, y: $0, width: width, height: height) } }
+
+        // Each piece of curve lies inside the box around its ends and control
+        // points; the box is widened by half the 2-point stroke and a point more.
+        let pieces: [CGRect] = lines.flatMap { points -> [CGRect] in
+            guard points.count >= 2 else { return [] }
+            return (1..<points.count).map { index in
+                let controls = curveControls(points, endingAt: index)
+                let corners = [points[index - 1], controls.first, controls.second, points[index]]
+                let xs = corners.map(\.x), ys = corners.map(\.y)
+                return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+                    .insetBy(dx: -2, dy: -2)
+            }
+        }
+        func crossings(_ frame: CGRect) -> Int { pieces.filter { $0.intersects(frame) }.count }
+        if let clear = candidates.first(where: { crossings($0) == 0 }) { return clear }
+        return candidates.min { crossings($0) < crossings($1) } ?? candidates[0]
     }
 
     /// The control points of the curve from `points[index - 1]` to `points[index]`.

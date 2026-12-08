@@ -5,7 +5,7 @@ import XCTest
 final class OHLCFetchServiceTests: XCTestCase {
     func testFolyncOHLCOverlayDoesNotRunPythonOrPersistSnapshots() async throws {
         let point = OHLCSnapshot(
-            symbol: "DFTX",
+            symbol: "DEMX",
             timestamp: Date(timeIntervalSince1970: 1_750_000_000),
             open: 10,
             high: 11,
@@ -35,17 +35,17 @@ final class OHLCFetchServiceTests: XCTestCase {
             supplementalProvider: router
         )
 
-        let snapshots = try await service.fetchOHLCData(symbol: "MNMD", period: "1mo", interval: "1d")
+        let snapshots = try await service.fetchOHLCData(symbol: "MOCK", period: "1mo", interval: "1d")
 
         XCTAssertEqual(snapshots.count, 1)
-        XCTAssertEqual(snapshots.first?.symbol, "DFTX")
+        XCTAssertEqual(snapshots.first?.symbol, "DEMX")
         XCTAssertEqual(snapshots.first?.close, 10.5)
         let runnerCalls = await runner.callCount()
         let savedSnapshots = await store.savedSnapshots()
         XCTAssertEqual(runnerCalls, 0)
         XCTAssertTrue(savedSnapshots.isEmpty)
 
-        let routed = try await service.fetchOHLCDataWithSource(symbol: "MNMD", period: "1mo", interval: "1d")
+        let routed = try await service.fetchOHLCDataWithSource(symbol: "MOCK", period: "1mo", interval: "1d")
         XCTAssertEqual(routed.sourceStatus, .current)
         XCTAssertEqual(routed.coverageLabel, "1 points · 1h · complete")
     }

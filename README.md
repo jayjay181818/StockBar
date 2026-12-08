@@ -466,7 +466,13 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.9.2 (current) — Menu bar schedule
+### 🆕 Version 3.9.3 (current) — Last close label and Python packages
+
+- The portfolio popover's chart no longer draws over its **Last close** label: the label moves to a clear place beside the dotted line.
+- Stockbar's own Python environment installs newer supporting packages when it is set up or rebuilt, including certifi's list of trusted certificates.
+- See [Changelogs/release_notes_v3.9.3.md](./Changelogs/release_notes_v3.9.3.md).
+
+### Version 3.9.2: Menu bar schedule
 
 - **Menu bar schedule**: choose when stock items are shown in the menu bar, for London shares, US shares and other listings, or for one holding. **Market hours** follows the exchange's calendar, with a chosen time before the open and after the close. US shares can follow pre-market and after-hours. London and US shares can stay **around the clock** until 20:00 New York on Friday. **Custom times** sets days of the week and two clock times. Every item is still shown at all times until you choose a schedule.
 - See [Changelogs/release_notes_v3.9.2.md](./Changelogs/release_notes_v3.9.2.md).
@@ -636,6 +642,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: December 8, 2026 · Version 3.9.2</sub>
+<sub>Last updated: December 8, 2026 · Version 3.9.3</sub>
 
 </div>
