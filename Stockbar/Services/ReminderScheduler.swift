@@ -29,7 +29,7 @@ final class ReminderScheduler {
     /// When the daily fetch was last attempted, recorded before it starts.
     static let lastFetchAttemptKey = "alerts.reminders.lastFetchAttempt.v1"
     static let identifierPrefix = "reminder."
-    static let categoryIdentifier = "REMINDER"
+    static let categoryIdentifier = StockbarNotificationRouting.reminderCategory
     static let threadIdentifier = "reminders"
     static let fetchInterval: TimeInterval = 24 * 60 * 60
     /// The pass cadence of a long-running session, as the automatic backup's.

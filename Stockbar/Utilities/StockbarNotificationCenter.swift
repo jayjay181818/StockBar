@@ -13,7 +13,17 @@ protocol StockbarNotificationCentering: Sendable {
     func add(_ request: UNNotificationRequest) async throws
     func pendingRequests() async -> [UNNotificationRequest]
     func removePendingRequests(withIdentifiers identifiers: [String]) async
+    /// Registers the app's notification categories. Asks for no permission.
+    func setCategories(_ categories: Set<UNNotificationCategory>)
+    /// Sets the centre's delegate, which the centre holds weakly. Asks for no
+    /// permission.
+    func setDelegate(_ delegate: (any StockbarNotificationCenterDelegating)?)
 }
+
+/// The system centre's delegate protocol, under a name the rest of the app and
+/// the tests may use without naming the system class (rule 11 matches any
+/// identifier that contains it).
+typealias StockbarNotificationCenterDelegating = UNUserNotificationCenterDelegate
 
 /// A literal pass-through to the system notification centre.
 struct StockbarLiveNotificationCenter: StockbarNotificationCentering {
@@ -36,6 +46,14 @@ struct StockbarLiveNotificationCenter: StockbarNotificationCentering {
     func removePendingRequests(withIdentifiers identifiers: [String]) async {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
     }
+
+    func setCategories(_ categories: Set<UNNotificationCategory>) {
+        UNUserNotificationCenter.current().setNotificationCategories(categories)
+    }
+
+    func setDelegate(_ delegate: (any StockbarNotificationCenterDelegating)?) {
+        UNUserNotificationCenter.current().delegate = delegate
+    }
 }
 
 /// Never asks, posts or schedules anything. Used under XCTest and in
@@ -51,6 +69,10 @@ struct StockbarInertNotificationCenter: StockbarNotificationCentering {
     func pendingRequests() async -> [UNNotificationRequest] { [] }
 
     func removePendingRequests(withIdentifiers identifiers: [String]) async {}
+
+    func setCategories(_ categories: Set<UNNotificationCategory>) {}
+
+    func setDelegate(_ delegate: (any StockbarNotificationCenterDelegating)?) {}
 }
 
 enum StockbarNotificationCenters {
@@ -61,5 +83,40 @@ enum StockbarNotificationCenters {
             return StockbarInertNotificationCenter()
         }
         return StockbarLiveNotificationCenter()
+    }
+}
+
+/// The system centre's delegate: banners while Stockbar is in front, and a
+/// click on one opens its page. It only relays; `StockbarNotificationRouting`
+/// makes every decision. Called on whatever queue the system chooses, so it
+/// holds nothing but an immutable main-actor closure.
+final class StockbarNotificationDelegate: NSObject, StockbarNotificationCenterDelegating, Sendable {
+    private let open: @MainActor (StockbarMainSection) -> Void
+
+    init(open: @escaping @MainActor (StockbarMainSection) -> Void) {
+        self.open = open
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler(StockbarNotificationRouting.presentation)
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        defer { completionHandler() }
+        // Only a click on the notification itself; a dismissal does nothing.
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let section = StockbarNotificationRouting.section(
+                forCategory: response.notification.request.content.categoryIdentifier
+              ) else { return }
+        let open = self.open
+        Task { @MainActor in open(section) }
     }
 }

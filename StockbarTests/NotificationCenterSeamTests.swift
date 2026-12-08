@@ -26,6 +26,8 @@ final class RecordingNotificationCenter: StockbarNotificationCentering, @uncheck
     private var _delivered: [UNNotificationRequest] = []
     private var _pendingReads = 0
     private var _removedIdentifiers: [[String]] = []
+    private var _categoryCalls: [Set<UNNotificationCategory>] = []
+    private var _delegateCalls: [(any StockbarNotificationCenterDelegating)?] = []
 
     private func locked<Value>(_ body: () -> Value) -> Value {
         lock.lock()
@@ -82,11 +84,17 @@ final class RecordingNotificationCenter: StockbarNotificationCentering, @uncheck
     var delivered: [UNNotificationRequest] { locked { _delivered } }
     var requestedOptions: [UNAuthorizationOptions] { locked { _requestedOptions } }
     var addedRequests: [UNNotificationRequest] { locked { _addedRequests } }
+    /// The categories of each `setCategories` call, in order.
+    var categoryCalls: [Set<UNNotificationCategory>] { locked { _categoryCalls } }
+    /// The delegate of each `setDelegate` call, in order. Held strongly,
+    /// unlike the system centre.
+    var delegateCalls: [(any StockbarNotificationCenterDelegating)?] { locked { _delegateCalls } }
 
     var isUntouched: Bool {
         locked {
             _statusReads == 0 && _requestedOptions.isEmpty && _addedRequests.isEmpty
                 && _pendingReads == 0 && _removedIdentifiers.isEmpty
+                && _categoryCalls.isEmpty && _delegateCalls.isEmpty
         }
     }
 
@@ -142,6 +150,14 @@ final class RecordingNotificationCenter: StockbarNotificationCentering, @uncheck
         }
     }
 
+    func setCategories(_ categories: Set<UNNotificationCategory>) {
+        locked { _categoryCalls.append(categories) }
+    }
+
+    func setDelegate(_ delegate: (any StockbarNotificationCenterDelegating)?) {
+        locked { _delegateCalls.append(delegate) }
+    }
+
     /// Fires pending requests, as their time arriving would: each leaves
     /// pending and is delivered. Not a call the app makes.
     func deliverPending(_ identifiers: Set<String>? = nil) {
@@ -177,6 +193,65 @@ final class NotificationCenterSeamTests: XCTestCase {
         let content = UNMutableNotificationContent()
         content.title = "Made up"
         try await center.add(UNNotificationRequest(identifier: "made-up", content: content, trigger: nil))
+    }
+
+    func testTheInertCentreAcceptsCategoriesAndADelegate() {
+        let center = StockbarInertNotificationCenter()
+        center.setCategories(StockbarNotificationRouting.categories)
+        center.setDelegate(StockbarNotificationDelegate { _ in XCTFail("nothing reaches the inert centre") })
+        center.setDelegate(nil)
+    }
+
+    func testTheRecordingCentreRecordsCategoriesAndTheDelegate() throws {
+        let center = RecordingNotificationCenter()
+        XCTAssertTrue(center.isUntouched)
+        let categories = StockbarNotificationRouting.categories
+        let delegate = StockbarNotificationDelegate { _ in }
+
+        center.setCategories(categories)
+        center.setDelegate(delegate)
+        center.setDelegate(nil)
+
+        XCTAssertEqual(center.categoryCalls, [categories])
+        XCTAssertEqual(center.delegateCalls.count, 2)
+        let recorded = try XCTUnwrap(center.delegateCalls.first ?? nil)
+        XCTAssertTrue(recorded === delegate)
+        XCTAssertNil(center.delegateCalls.last ?? nil)
+        XCTAssertFalse(center.isUntouched)
+        XCTAssertTrue(center.addedRequests.isEmpty)
+        XCTAssertTrue(center.requestedOptions.isEmpty, "registering asks for no permission")
+    }
+}
+
+/// Which page a click opens, and how a notification shows while Stockbar is in front.
+final class StockbarNotificationRoutingTests: XCTestCase {
+    func testAReminderOpensCalendarAndAPriceAlertOpensAlerts() {
+        XCTAssertEqual(StockbarNotificationRouting.section(forCategory: "REMINDER"), .calendar)
+        XCTAssertEqual(StockbarNotificationRouting.section(forCategory: "PRICE_ALERT"), .alerts)
+    }
+
+    func testAnUnknownOrMissingCategoryOpensNothing() {
+        XCTAssertNil(StockbarNotificationRouting.section(forCategory: "MADE_UP"))
+        XCTAssertNil(StockbarNotificationRouting.section(forCategory: "reminder"), "case matters")
+        XCTAssertNil(StockbarNotificationRouting.section(forCategory: ""), "the informational notifications")
+    }
+
+    func testTheCategoryStringsAreUnchanged() {
+        XCTAssertEqual(StockbarNotificationRouting.reminderCategory, "REMINDER")
+        XCTAssertEqual(StockbarNotificationRouting.priceAlertCategory, "PRICE_ALERT")
+    }
+
+    func testBothCategoriesAreRegisteredWithNoActions() {
+        let categories = StockbarNotificationRouting.categories
+        XCTAssertEqual(Set(categories.map(\.identifier)), ["REMINDER", "PRICE_ALERT"])
+        for category in categories {
+            XCTAssertTrue(category.actions.isEmpty, category.identifier)
+            XCTAssertTrue(category.intentIdentifiers.isEmpty, category.identifier)
+        }
+    }
+
+    func testAShownNotificationIsABannerInTheListWithItsSound() {
+        XCTAssertEqual(StockbarNotificationRouting.presentation, [.banner, .list, .sound])
     }
 }
 
