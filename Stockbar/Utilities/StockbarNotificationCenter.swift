@@ -11,6 +11,8 @@ protocol StockbarNotificationCentering: Sendable {
     func authorizationStatus() async -> UNAuthorizationStatus
     func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool
     func add(_ request: UNNotificationRequest) async throws
+    func pendingRequests() async -> [UNNotificationRequest]
+    func removePendingRequests(withIdentifiers identifiers: [String]) async
 }
 
 /// A literal pass-through to the system notification centre.
@@ -26,6 +28,14 @@ struct StockbarLiveNotificationCenter: StockbarNotificationCentering {
     func add(_ request: UNNotificationRequest) async throws {
         try await UNUserNotificationCenter.current().add(request)
     }
+
+    func pendingRequests() async -> [UNNotificationRequest] {
+        await UNUserNotificationCenter.current().pendingNotificationRequests()
+    }
+
+    func removePendingRequests(withIdentifiers identifiers: [String]) async {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
 }
 
 /// Never asks, posts or schedules anything. Used under XCTest and in
@@ -37,6 +47,10 @@ struct StockbarInertNotificationCenter: StockbarNotificationCentering {
     func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool { true }
 
     func add(_ request: UNNotificationRequest) async throws {}
+
+    func pendingRequests() async -> [UNNotificationRequest] { [] }
+
+    func removePendingRequests(withIdentifiers identifiers: [String]) async {}
 }
 
 enum StockbarNotificationCenters {

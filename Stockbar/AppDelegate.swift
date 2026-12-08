@@ -5,6 +5,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var stockMenuBarController: StockMenuBarController?
     private var dataModel: DataModel!
     private var automaticBackupTimer: Timer?
+    private var reminderScheduler: ReminderScheduler?
 
     private static let dependencyCheckInterpreterKey = "pythonDependencyCheck.interpreterPath"
     private static let dependencyCheckRequirementsKey = "pythonDependencyCheck.requirements"
@@ -30,6 +31,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         stockMenuBarController = StockMenuBarController(data: dataModel)
         stockMenuBarController?.showStockbarWindow(nil)
+
+        // Reminders: does nothing while every switch is off.
+        reminderScheduler = ReminderScheduler.live(dataModel: dataModel)
+        reminderScheduler?.start()
 
         // Check Python dependencies on first launch
         Task {
@@ -120,6 +125,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ aNotification: Notification) {
         automaticBackupTimer?.invalidate()
+        reminderScheduler?.stop()
     }
 
     @objc func showPreferences(_ sender: Any?) {

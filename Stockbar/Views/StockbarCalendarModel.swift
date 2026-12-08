@@ -473,11 +473,23 @@ final class StockbarNextUpModel {
         reload(inputs, currency: currency, convert: convert)
     }
 
-    /// The rows from saved data, for `today`.
+    /// "Next up" from saved data, for `today`.
     static func read(_ inputs: StockbarCalendarInputs, today: FolyncLedgerDay, currency: String,
                      convert: @MainActor (Double, String) -> Double?,
                      dividends: any StockbarSavedDividendsReading,
                      events: any InstrumentEventsSavedReading) async -> [CalendarRow] {
+        let upcoming = await savedUpcomingRows(inputs, today: today, currency: currency, convert: convert,
+                                               dividends: dividends, events: events)
+        return CalendarFigures.nextUp(upcoming, today: today)
+    }
+
+    /// The Calendar's upcoming rows from saved data, for `today`, untrimmed:
+    /// every saved event from today on, not only the next fourteen days. Makes
+    /// no request. Reminders plan from these.
+    static func savedUpcomingRows(_ inputs: StockbarCalendarInputs, today: FolyncLedgerDay, currency: String,
+                                  convert: @MainActor (Double, String) -> Double?,
+                                  dividends: any StockbarSavedDividendsReading,
+                                  events: any InstrumentEventsSavedReading) async -> [CalendarRow] {
         var dividendRows = CalendarRows.empty
         var answers: [String: InstrumentEvents] = [:]
         if inputs.isFolyncEnabled {
@@ -499,7 +511,6 @@ final class StockbarNextUpModel {
             dividendRows = CalendarFigures.localRows(estimate: estimate)
         }
         let earnings = CalendarFigures.earningsRows(holdings: inputs.holdings, answers: answers, today: today)
-        return CalendarFigures.nextUp(CalendarFigures.combined(dividends: dividendRows, earnings: earnings).upcoming,
-                                      today: today)
+        return CalendarFigures.combined(dividends: dividendRows, earnings: earnings).upcoming
     }
 }
