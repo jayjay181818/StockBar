@@ -7,6 +7,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.3 (393.3)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.3</link>
+      <pubDate>Tue, 08 Dec 2026 16:44:58 +0000</pubDate>
+      <sparkle:version>393.3</sparkle:version>
+      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 393.3 of Stockbar 3.9.3. Changes since v3.9.3:
+
+- Keep the Folync menu chart test's settings in memory
+- Explain the saved Folync history check if it fails again</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.3/Stockbar-393.3.zip" length="8927786" type="application/octet-stream" sparkle:edSignature="BgtQFW5SelcgaSfSWlgQBuMHLmo8INfc9XjPlUkjn+X56CBUxP7xdellSRwsBPSHeYw11Q5qk/gouKzDowZeBw=="></enclosure>
+    </item>
+    <item>
       <title>3.9.3 (393)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.3</link>
       <pubDate>Tue, 08 Dec 2026 13:52:35 +0000</pubDate>
@@ -137,6 +151,6 @@ At 09:13 on a Monday in the UK, Stockbar used to show each US share's Friday mov
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 3erRu8fxkVVpAfeFESVptu3l7PsIEWn7Yu3eoWynySCqxaw8B4X1+nqupB3aRip+06f/23yX33L8PzP+rsh1BQ==
-length: 12014
+edSignature: cLCcarOf6jimYphzpKvDR0wCurAIlK7Fkl+IxaPrsJNxfu4ZHGZTX8dy+REqt5ny9knKeYyhxwHXY5ltLkjeAQ==
+length: 12978
 -->
