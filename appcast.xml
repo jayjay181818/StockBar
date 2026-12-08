@@ -7,6 +7,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.3 (393.34)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.34</link>
+      <pubDate>Tue, 08 Dec 2026 23:33:13 +0000</pubDate>
+      <sparkle:version>393.34</sparkle:version>
+      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 393.34 of Stockbar 3.9.3. Changes since testing-393.28:
+
+- Give the card tests' held-prompt centre the delegate and category calls
+- Say on the Alerts page that it also holds reminders
+- Show the Yahoo note only with Folync off, and no offer behind the prompt
+- Add the Reminders card to the Alerts page</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.34/Stockbar-393.34.zip" length="9003221" type="application/octet-stream" sparkle:edSignature="J46NCGFuzwintoqSCHtF275SaKEWR9a9JZUmtFIGawkQnPQgEIEweDV2OoCiUDxwvNimueG0IMvRBbLuUsG/Dg=="></enclosure>
+    </item>
+    <item>
       <title>3.9.3 (393.28)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.28</link>
       <pubDate>Tue, 08 Dec 2026 23:13:24 +0000</pubDate>
@@ -127,20 +143,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 - Keep tests that replace a setting and read it back in memory</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.5/Stockbar-393.5.zip" length="8927792" type="application/octet-stream" sparkle:edSignature="Ngnk13co8yKx93i7lfPq2GiFFubP9yqK0F4fN0Ldn5K+XjPJi5ikyJUdEUfP5WGVjSuIyp9CfU8EnNeThsoBCQ=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.3 (393.3)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.3</link>
-      <pubDate>Tue, 08 Dec 2026 16:44:58 +0000</pubDate>
-      <sparkle:version>393.3</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.3 of Stockbar 3.9.3. Changes since v3.9.3:
-
-- Keep the Folync menu chart test's settings in memory
-- Explain the saved Folync history check if it fails again</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.3/Stockbar-393.3.zip" length="8927786" type="application/octet-stream" sparkle:edSignature="BgtQFW5SelcgaSfSWlgQBuMHLmo8INfc9XjPlUkjn+X56CBUxP7xdellSRwsBPSHeYw11Q5qk/gouKzDowZeBw=="></enclosure>
     </item>
     <item>
       <title>3.9.3 (393)</title>
@@ -273,6 +275,6 @@ At 09:13 on a Monday in the UK, Stockbar used to show each US share's Friday mov
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: LL4j3271QCdj5vwatGDsjx9wMRkLmOtK/Jom1P0pwhk7XCHWmMiDEeCrJm6S0hj9OZ+aPzG1wZX/9xwzoZPaDA==
-length: 21592
+edSignature: ktC6n5nLfpeVVH0xP3gfF8ZhFi6yO6jLfhTtJxNrTH2R110ZtCrtm3wUIufjj0i+rYiUhk5XYhg62s/4TvCWAQ==
+length: 21739
 -->
