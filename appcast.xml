@@ -7,6 +7,33 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.2 (392.0.4)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-392.0.4</link>
+      <pubDate>Tue, 08 Dec 2026 11:52:34 +0000</pubDate>
+      <sparkle:version>392.0.4</sparkle:version>
+      <sparkle:shortVersionString>3.9.2</sparkle:shortVersionString>
+      <sparkle:channel>experimental</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Experimental build 392.0.4 of Stockbar 3.9.2. Changes since experimental-382.42.2:
+
+- Prepare Stockbar 3.9.2 for Stable
+- Cap menu bar schedule margins at a day
+- Schedule when each stock's menu bar item is shown
+- Say Folync is private, and show the menu-bar items and a stock popover
+- Show Stockbar 3.9.1 in the README's screenshots
+- Prepare Stockbar 3.9.1 for Stable
+- 1D baseline: a pre-close quote and an undated previous close
+- Show an unknown day as unknown and pin the broker and script paths
+- Test the 1D baseline on each surface and document it
+- Measure the 1D change from the last official close
+- US overnight session quotes
+- Prepare Stockbar 3.9.0 for Stable
+- Speed up portfolio period switching and Folync movers
+- Show larger company logos with transparent backgrounds
+- Show movers for the selected period and add optional company logos</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-392.0.4/Stockbar-392.0.4.zip" length="8925276" type="application/octet-stream" sparkle:edSignature="D9RQLQ/PEzgP5JXs3uvCdcvCiVo94Vaq8c37kZ9S0k6oaZBE+R7uXyehFWrTo5qM1TVnmvijKJyCS96KuRkBBw=="></enclosure>
+    </item>
+    <item>
       <title>3.8.2 (382.42.2)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-382.42.2</link>
       <pubDate>Thu, 26 Nov 2026 21:26:42 +0000</pubDate>
@@ -123,21 +150,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - Settings and Alerts as mocked; Backups and Diagnostics checked (#162)</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-382.31.3/Stockbar-382.31.3.zip" length="8429867" type="application/octet-stream" sparkle:edSignature="64Ajr1Eyn17k5jNohCpy9NSs1vQawTzeRf9RWGZrXXddFy+zIwogwg5P6itF8qfSyCbAnCuP1OwLyswtDQfICA=="></enclosure>
     </item>
-    <item>
-      <title>3.8.2 (382.31.2)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-382.31.2</link>
-      <pubDate>Thu, 26 Nov 2026 09:57:00 +0000</pubDate>
-      <sparkle:version>382.31.2</sparkle:version>
-      <sparkle:shortVersionString>3.8.2</sparkle:shortVersionString>
-      <sparkle:channel>experimental</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Experimental build 382.31.2 of Stockbar 3.8.2. Changes since experimental-382.3.27:
-
-- Record the third promotion to testing</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-382.31.2/Stockbar-382.31.2.zip" length="8394424" type="application/octet-stream" sparkle:edSignature="j/k2rUYxpo9RjFVXYFaazGdpUXQlFiaEu8vVZVqXm/gvTnimMjeMn9n5Fk13gkCkFdiQwOfQwTH14dfu9xwFCg=="></enclosure>
-    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: a8LOkQ8G8txlMtm0HBml8P+hmqbOGOSICt+d5YThsWD9/w40e6+CmmzuR4IXNzN0RuG661bXriJixrWN+tkZBw==
-length: 10213
+edSignature: yPDKugax/YnPAAeRoA+ZR3EeiwJQthULqk3mZKaOQndC1sdfMjZ5YYAApL4Ks9+A/Xv+8SL4q25aut7bh40jBg==
+length: 10943
 -->
