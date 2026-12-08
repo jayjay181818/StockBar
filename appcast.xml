@@ -7,6 +7,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.3 (393.5)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.5</link>
+      <pubDate>Tue, 08 Dec 2026 19:10:35 +0000</pubDate>
+      <sparkle:version>393.5</sparkle:version>
+      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 393.5 of Stockbar 3.9.3. Changes since testing-393.3:
+
+- Keep tests that replace a setting and read it back in memory</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.5/Stockbar-393.5.zip" length="8927792" type="application/octet-stream" sparkle:edSignature="Ngnk13co8yKx93i7lfPq2GiFFubP9yqK0F4fN0Ldn5K+XjPJi5ikyJUdEUfP5WGVjSuIyp9CfU8EnNeThsoBCQ=="></enclosure>
+    </item>
+    <item>
       <title>3.9.3 (393.3)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.3</link>
       <pubDate>Tue, 08 Dec 2026 16:44:58 +0000</pubDate>
@@ -151,6 +164,6 @@ At 09:13 on a Monday in the UK, Stockbar used to show each US share's Friday mov
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: cLCcarOf6jimYphzpKvDR0wCurAIlK7Fkl+IxaPrsJNxfu4ZHGZTX8dy+REqt5ny9knKeYyhxwHXY5ltLkjeAQ==
-length: 12978
+edSignature: Yxqrj4ABIFrUy4S0rF3QvgKl4ZbWtn6q2BdMX7L38J08378z+EdPFjiDZ82VgkZFyyGU7zS9nAwR99UBBqUyBA==
+length: 13898
 -->
