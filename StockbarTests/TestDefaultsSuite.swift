@@ -30,3 +30,40 @@ enum TestDefaultsSuite {
         name.hasPrefix(directory.path + "/")
     }
 }
+
+/// `UserDefaults` kept in a dictionary, so a test reads back exactly what was
+/// last written. Use it, with a name from `TestDefaultsSuite.makeName`, where
+/// a test replaces a value and then checks what is read: a suite named by a
+/// path goes through cfprefsd, which on a busy CI runner has handed back the
+/// value a test had just replaced (twice in the settings-transfer tests, once
+/// in the Folync menu chart test), and never locally.
+///
+/// The typed getters and setters (`bool`, `string`, `data`, `set(_:forKey:)`
+/// with an `Int`, and so on) go through these overrides. The suite name only
+/// backs anything this class does not override, so nothing reaches the
+/// standard domain. Like the real thing, it accepts only property-list values.
+final class InMemoryTestDefaults: UserDefaults {
+    private let lock = NSLock()
+    private var values: [String: Any] = [:]
+
+    override func object(forKey defaultName: String) -> Any? {
+        lock.withLock { values[defaultName] }
+    }
+
+    override func set(_ value: Any?, forKey defaultName: String) {
+        guard let value else { return removeObject(forKey: defaultName) }
+        precondition(
+            PropertyListSerialization.propertyList(value, isValidFor: .binary),
+            "UserDefaults accepts only property-list values; \(defaultName) is \(type(of: value))"
+        )
+        lock.withLock { values[defaultName] = value }
+    }
+
+    override func removeObject(forKey defaultName: String) {
+        lock.withLock { _ = values.removeValue(forKey: defaultName) }
+    }
+
+    override func dictionaryRepresentation() -> [String: Any] {
+        lock.withLock { values }
+    }
+}

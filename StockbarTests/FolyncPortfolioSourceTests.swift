@@ -190,7 +190,9 @@ final class FolyncPortfolioSourceTests: XCTestCase {
     @MainActor
     func testPortfolioMenuShowsSavedFolyncHistoryWhileTheRequestRuns() async throws {
         let suiteName = TestDefaultsSuite.makeName("FolyncMenuSavedHistory-")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        // In memory: the test switches Folync off at the end and checks it at
+        // once, which cfprefsd once answered with the old setting on CI.
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
         defer { TestDefaultsSuite.remove(suiteName) }
         let cacheDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(suiteName)
         defer { try? FileManager.default.removeItem(at: cacheDirectory) }
@@ -323,19 +325,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
             pollingIntervalSeconds: 60, supplemental: .disabled
         ))
         let whenOff = await coordinator.savedPortfolioHistory(range: "1d")
-        // This failed once on CI (macOS 26, 8 December 2026) and could not be
-        // reproduced. If it fails again, the message says whether the
-        // switch-off was lost or was only seen late.
-        var diagnosis = ""
-        if whenOff != nil {
-            let mainThreadRead = settingsStore.load().isEnabled
-            let otherThreadRead = await Task.detached { settingsStore.load().isEnabled }.value
-            let askedAgain = await coordinator.savedPortfolioHistory(range: "1d") != nil
-            diagnosis = "Folync was switched off, but saved history was returned. Afterwards isEnabled reads "
-                + "\(mainThreadRead) on the main thread and \(otherThreadRead) on another; asking again "
-                + (askedAgain ? "still returns history." : "returns none.")
-        }
-        XCTAssertNil(whenOff, diagnosis)
+        XCTAssertNil(whenOff)
     }
 
     /// The Performance tab's portfolio charts say Folync couldn't be reached,
