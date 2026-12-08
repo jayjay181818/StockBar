@@ -17,6 +17,8 @@ final class ReminderSchedulerTests: XCTestCase {
     private var center: RecordingNotificationCenter!
     private var clock: Clock!
     private var rows: [CalendarRow] = []
+    /// False makes the rows reader answer nil, as when the portfolio is not ready.
+    private var portfolioReady = true
     private var rowReads = 0
     /// Called inside the rows reader, after it is counted.
     private var duringRowRead: (() -> Void)?
@@ -34,6 +36,7 @@ final class ReminderSchedulerTests: XCTestCase {
         center.status = .authorized
         clock = Clock(at("2026-12-08T08:00:00Z"))
         rows = []
+        portfolioReady = true
         rowReads = 0
         duringRowRead = nil
         fetches = 0
@@ -70,7 +73,7 @@ final class ReminderSchedulerTests: XCTestCase {
             rows: { [unowned self] _ in
                 rowReads += 1
                 duringRowRead?()
-                return rows
+                return portfolioReady ? rows : nil
             },
             fetch: { [unowned self] in
                 fetches += 1
@@ -279,6 +282,39 @@ final class ReminderSchedulerTests: XCTestCase {
         await scheduler.reconcile()
         XCTAssertEqual(center.addedRequests.count, 1)
         XCTAssertTrue(center.removedIdentifiers.isEmpty)
+    }
+
+    /// A time zone change that moves the clock back to before 09:00 must not
+    /// send a reminder that has already fired.
+    func testAReminderThatFiredIsNotScheduledAgainWhenTheClockMovesBack() async throws {
+        rows = [row("pay", .payment, "2026-12-08")]
+        turnOn()
+        let scheduler = makeScheduler()
+        await scheduler.reconcile()  // 08:00: scheduled for 09:00.
+        center.deliverPending()  // 09:00 comes.
+
+        clock.now = at("2026-12-08T08:30:00Z")  // Before 09:00 again.
+        await scheduler.reconcile()
+        XCTAssertEqual(center.addedRequests.count, 1)
+        XCTAssertTrue(center.pending.isEmpty)
+    }
+
+    /// A portfolio that is not ready gives no rows to plan from. Planning from
+    /// nothing would remove every pending reminder, so the pass changes nothing.
+    func testWhileThePortfolioIsNotReadyNothingIsRemovedOrAdded() async throws {
+        rows = [row("pay", .payment, "2026-12-10")]
+        turnOn()
+        let scheduler = makeScheduler()
+        await scheduler.reconcile()
+        XCTAssertEqual(center.pending.count, 1)
+        let ledgerBefore = ledger
+
+        portfolioReady = false
+        await scheduler.reconcile()
+        XCTAssertEqual(center.pending.count, 1)
+        XCTAssertTrue(center.removedIdentifiers.isEmpty)
+        XCTAssertEqual(center.addedRequests.count, 1)
+        XCTAssertEqual(ledger, ledgerBefore)
     }
 
     /// The day turns while the rows are read (they wait for the portfolio):

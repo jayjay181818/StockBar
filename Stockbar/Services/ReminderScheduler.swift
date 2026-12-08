@@ -40,7 +40,8 @@ final class ReminderScheduler {
     /// How long the live closures wait for the portfolio's first load.
     static let initialLoadWait: TimeInterval = 600
 
-    typealias RowsReader = @MainActor (FolyncLedgerDay) async -> [CalendarRow]
+    /// Nil when the portfolio is not ready to be read: the pass then changes nothing.
+    typealias RowsReader = @MainActor (FolyncLedgerDay) async -> [CalendarRow]?
     typealias Fetch = @MainActor () async -> Void
     typealias HoldingsReader = @MainActor () -> StockbarCalendarInputs
 
@@ -198,7 +199,9 @@ final class ReminderScheduler {
         var planned: [PlannedReminder] = []
         if settings.anyOn {
             let day = FolyncLedgerDay(now(), in: calendar.timeZone)
-            planned = ReminderPlanner.plan(rows: await rows(day), settings: settings, today: day)
+            // Not ready: planning from nothing would remove every pending reminder.
+            guard let upcoming = await rows(day) else { return }
+            planned = ReminderPlanner.plan(rows: upcoming, settings: settings, today: day)
         }
         // Read after the rows, which can wait for the portfolio to load.
         let moment = now()
@@ -243,16 +246,19 @@ final class ReminderScheduler {
     private enum Handover {
         /// 09:00 is still ahead: a calendar trigger.
         case ahead
-        /// 09:00 has passed today and it was never handed over: no trigger, so it arrives now.
+        /// 09:00 has passed today: no trigger, so it arrives now.
         case now
         case skip
     }
 
+    /// A reminder in the ledger was handed over before. It is not pending, so
+    /// it has fired, and it is never handed over again: not later that day,
+    /// and not when the clock or the time zone moves back to before 09:00.
     private func handover(_ reminder: PlannedReminder, at moment: Date, today: FolyncLedgerDay,
                           ledger: [String: String]) -> Handover {
-        guard let fire = fireDate(reminder) else { return .skip }
+        guard ledger[reminder.id] == nil, let fire = fireDate(reminder) else { return .skip }
         if fire > moment { return .ahead }
-        return reminder.fireDay == today && ledger[reminder.id] == nil ? .now : .skip
+        return reminder.fireDay == today ? .now : .skip
     }
 
     /// Adds the request and records it in the ledger only once the centre has
@@ -333,13 +339,13 @@ final class ReminderScheduler {
 extension ReminderScheduler {
     /// The scheduler the app runs: the Calendar's saved upcoming rows for the
     /// current portfolio, and the daily fetch through the coordinator and the
-    /// events service. Both wait for the portfolio's first load, so a pass at
-    /// launch neither plans from nor fetches for an empty portfolio.
+    /// events service. Both wait until the portfolio is ready, so a pass at
+    /// launch neither plans from nor fetches for an empty portfolio, or for a
+    /// Folync portfolio that has not been applied yet.
     static func live(dataModel: DataModel) -> ReminderScheduler {
         ReminderScheduler(
             rows: { [weak dataModel] today in
-                guard let dataModel else { return [] }
-                _ = await dataModel.waitForInitialTradeLoad(timeout: initialLoadWait)
+                guard let dataModel, await portfolioIsReady(dataModel) else { return nil }
                 let target = dataModel.preferredCurrency
                 let converter = dataModel.currencyConverter
                 return await StockbarNextUpModel.savedUpcomingRows(
@@ -349,7 +355,7 @@ extension ReminderScheduler {
                 )
             },
             fetch: { [weak dataModel] in
-                guard let dataModel, await dataModel.waitForInitialTradeLoad(timeout: initialLoadWait) else { return }
+                guard let dataModel, await portfolioIsReady(dataModel) else { return }
                 await fetchUpcoming(.current(dataModel), today: FolyncLedgerDay(Date(), in: .current),
                                     router: FolyncSupplementalCoordinator.shared,
                                     events: InstrumentEventsService.shared,
@@ -361,6 +367,23 @@ extension ReminderScheduler {
                                               holdings: [], localHoldings: [])
             }
         )
+    }
+
+    /// True once the first trade load has finished and the portfolio's source
+    /// (local, Trading 212 or Folync) is settled. The trade load finishes
+    /// first, and for a moment a Folync portfolio then reads as another
+    /// portfolio. False if that takes longer than `initialLoadWait`.
+    private static func portfolioIsReady(_ dataModel: DataModel) async -> Bool {
+        guard await dataModel.waitForInitialTradeLoad(timeout: initialLoadWait) else { return false }
+        let deadline = Date().addingTimeInterval(initialLoadWait)
+        while !dataModel.isInitialPortfolioSourceResolved && Date() < deadline {
+            do {
+                try await Task.sleep(for: .milliseconds(200))
+            } catch {
+                return false
+            }
+        }
+        return dataModel.isInitialPortfolioSourceResolved
     }
 
     /// The daily fetch: only what the Calendar's upcoming view asks for,
