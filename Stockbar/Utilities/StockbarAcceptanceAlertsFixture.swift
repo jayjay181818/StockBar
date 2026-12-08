@@ -31,7 +31,7 @@ enum StockbarAcceptanceAlertsFixtureError: Error, Equatable, LocalizedError {
 ///
 /// Seeded alerts are shown only: they are never written to Core Data, never
 /// checked against prices and never fire, and nothing they do reaches
-/// `UNUserNotificationCenter` (see `PriceAlertService.isShowingFixture`).
+/// the system notification centre (see `PriceAlertService.isShowingFixture`).
 ///
 /// The file must be a regular file, owned by this user and readable by no one
 /// else. Each symbol must be one the Python bridge accepts. A symbol that

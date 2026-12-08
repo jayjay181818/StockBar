@@ -1,0 +1,356 @@
+import Foundation
+@preconcurrency import UserNotifications
+import XCTest
+@testable import Stockbar
+
+/// A notification centre for tests. It records what it is asked and never
+/// reaches macOS. Unchecked `Sendable`: every stored property is read and
+/// written only while holding `lock`.
+final class RecordingNotificationCenter: StockbarNotificationCentering, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _status: UNAuthorizationStatus = .notDetermined
+    private var _grantsAuthorization = true
+    private var _authorizationError: Error?
+    private var _addError: Error?
+    private var _onRequestAuthorization: (@Sendable () -> Void)?
+    private var _onAdd: (@Sendable () -> Void)?
+    private var _statusReads = 0
+    private var _requestedOptions: [UNAuthorizationOptions] = []
+    private var _addedRequests: [UNNotificationRequest] = []
+
+    private func locked<Value>(_ body: () -> Value) -> Value {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
+    var status: UNAuthorizationStatus {
+        get { locked { _status } }
+        set { locked { _status = newValue } }
+    }
+    var grantsAuthorization: Bool {
+        get { locked { _grantsAuthorization } }
+        set { locked { _grantsAuthorization = newValue } }
+    }
+    /// Thrown by `requestAuthorization` when set; the options are still recorded.
+    var authorizationError: Error? {
+        get { locked { _authorizationError } }
+        set { locked { _authorizationError = newValue } }
+    }
+    /// Thrown by `add` when set; the request is still recorded.
+    var addError: Error? {
+        get { locked { _addError } }
+        set { locked { _addError = newValue } }
+    }
+    var onRequestAuthorization: (@Sendable () -> Void)? {
+        get { locked { _onRequestAuthorization } }
+        set { locked { _onRequestAuthorization = newValue } }
+    }
+    var onAdd: (@Sendable () -> Void)? {
+        get { locked { _onAdd } }
+        set { locked { _onAdd = newValue } }
+    }
+
+    var statusReads: Int { locked { _statusReads } }
+    var requestedOptions: [UNAuthorizationOptions] { locked { _requestedOptions } }
+    var addedRequests: [UNNotificationRequest] { locked { _addedRequests } }
+
+    var isUntouched: Bool {
+        locked { _statusReads == 0 && _requestedOptions.isEmpty && _addedRequests.isEmpty }
+    }
+
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        locked {
+            _statusReads += 1
+            return _status
+        }
+    }
+
+    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool {
+        let (callback, error, granted) = locked {
+            _requestedOptions.append(options)
+            return (_onRequestAuthorization, _authorizationError, _grantsAuthorization)
+        }
+        callback?()
+        if let error { throw error }
+        return granted
+    }
+
+    func add(_ request: UNNotificationRequest) async throws {
+        let (callback, error) = locked {
+            _addedRequests.append(request)
+            return (_onAdd, _addError)
+        }
+        callback?()
+        if let error { throw error }
+    }
+}
+
+private struct MadeUpNotificationError: Error {}
+
+/// Which centre the app uses, and what the inert one answers.
+final class NotificationCenterSeamTests: XCTestCase {
+    func testATestRunUsesTheInertCentre() {
+        XCTAssertTrue(StockbarNotificationCenters.current is StockbarInertNotificationCenter)
+    }
+
+    func testTheInertCentreGrantsEverythingAndPostsNothing() async throws {
+        let center = StockbarInertNotificationCenter()
+        let status = await center.authorizationStatus()
+        XCTAssertEqual(status, .authorized)
+        let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+        XCTAssertTrue(granted)
+        let content = UNMutableNotificationContent()
+        content.title = "Made up"
+        try await center.add(UNNotificationRequest(identifier: "made-up", content: content, trigger: nil))
+    }
+}
+
+/// `StockbarNotificationPoster` on the recording centre.
+@MainActor
+final class StockbarNotificationPosterTests: XCTestCase {
+    private func post(to center: RecordingNotificationCenter, playSound: Bool = true) async {
+        await StockbarNotificationPoster.post(
+            title: "Made-up title", body: "Made-up body", playSound: playSound, center: center
+        )
+    }
+
+    func testFirstUseAsksAndPostsWhenGranted() async throws {
+        let center = RecordingNotificationCenter()
+        await post(to: center)
+
+        XCTAssertEqual(center.requestedOptions, [[.alert, .sound]])
+        let request = try XCTUnwrap(center.addedRequests.first)
+        XCTAssertEqual(center.addedRequests.count, 1)
+        XCTAssertEqual(request.content.title, "Made-up title")
+        XCTAssertEqual(request.content.body, "Made-up body")
+        XCTAssertEqual(request.content.sound, .default)
+        XCTAssertEqual(request.content.categoryIdentifier, "", "no category")
+        XCTAssertNil(request.trigger)
+        XCTAssertNotNil(UUID(uuidString: request.identifier), "a fresh UUID identifier")
+    }
+
+    func testEachPostHasItsOwnIdentifier() async {
+        let center = RecordingNotificationCenter()
+        center.status = .authorized
+        await post(to: center)
+        await post(to: center)
+        XCTAssertEqual(Set(center.addedRequests.map(\.identifier)).count, 2)
+    }
+
+    func testFirstUsePostsNothingWhenDeclinedOrWhenAskingFails() async {
+        let declined = RecordingNotificationCenter()
+        declined.grantsAuthorization = false
+        await post(to: declined)
+        XCTAssertEqual(declined.requestedOptions, [[.alert, .sound]])
+        XCTAssertTrue(declined.addedRequests.isEmpty)
+
+        let failed = RecordingNotificationCenter()
+        failed.authorizationError = MadeUpNotificationError()
+        await post(to: failed)
+        XCTAssertEqual(failed.requestedOptions.count, 1)
+        XCTAssertTrue(failed.addedRequests.isEmpty)
+    }
+
+    func testDeniedNeitherAsksNorPosts() async {
+        let center = RecordingNotificationCenter()
+        center.status = .denied
+        await post(to: center)
+        XCTAssertEqual(center.statusReads, 1)
+        XCTAssertTrue(center.requestedOptions.isEmpty)
+        XCTAssertTrue(center.addedRequests.isEmpty)
+    }
+
+    func testAuthorisedPostsWithoutAsking() async {
+        for status in [UNAuthorizationStatus.authorized, .provisional] {
+            let center = RecordingNotificationCenter()
+            center.status = status
+            await post(to: center)
+            XCTAssertTrue(center.requestedOptions.isEmpty, "\(status.rawValue)")
+            XCTAssertEqual(center.addedRequests.count, 1, "\(status.rawValue)")
+        }
+    }
+
+    func testNoSoundWhenNotWanted() async throws {
+        let center = RecordingNotificationCenter()
+        center.status = .authorized
+        await post(to: center, playSound: false)
+        XCTAssertNil(try XCTUnwrap(center.addedRequests.first).content.sound)
+    }
+
+    func testAFailedPostIsNotThrown() async {
+        let center = RecordingNotificationCenter()
+        center.status = .authorized
+        center.addError = MadeUpNotificationError()
+        await post(to: center)
+        XCTAssertEqual(center.addedRequests.count, 1)
+    }
+}
+
+/// `PriceAlertService` on the recording centre: the requests it builds, when it
+/// asks for permission, and what it records about the answer.
+@MainActor
+final class PriceAlertNotificationTests: XCTestCase {
+    private func makeService(center: RecordingNotificationCenter) -> PriceAlertService {
+        var dependencies = PriceAlertService.Dependencies()
+        dependencies.notificationCenter = { center }
+        return PriceAlertService(fixture: nil, dependencies: dependencies)
+    }
+
+    private func assertPriceAlertRequest(
+        _ request: UNNotificationRequest, id: UUID, title: String, body: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertEqual(request.identifier, id.uuidString, file: file, line: line)
+        XCTAssertEqual(request.content.title, title, file: file, line: line)
+        XCTAssertEqual(request.content.body, body, file: file, line: line)
+        XCTAssertEqual(request.content.sound, .default, file: file, line: line)
+        XCTAssertEqual(request.content.categoryIdentifier, "PRICE_ALERT", file: file, line: line)
+        XCTAssertNil(request.trigger, file: file, line: line)
+    }
+
+    func testRequestForEachCondition() {
+        let above = PriceAlert(symbol: "FAKEUP", condition: .above, threshold: 150)
+        assertPriceAlertRequest(
+            PriceAlertService.notificationRequest(for: above, currentPrice: 151.25, currency: "GBP"),
+            id: above.id,
+            title: "🔔 Price Alert: FAKEUP",
+            body: "Price rose above £150.00. Current: £151.25"
+        )
+
+        let below = PriceAlert(symbol: "FAKEDN", condition: .below, threshold: 25)
+        assertPriceAlertRequest(
+            PriceAlertService.notificationRequest(for: below, currentPrice: 24.5, currency: "USD"),
+            id: below.id,
+            title: "🔔 Price Alert: FAKEDN",
+            body: "Price fell below $25.00. Current: $24.50"
+        )
+
+        let move = PriceAlert(symbol: "FAKEPC", condition: .percentChange, threshold: -3)
+        assertPriceAlertRequest(
+            PriceAlertService.notificationRequest(for: move, currentPrice: 97, currency: "GBP"),
+            id: move.id,
+            title: "🔔 Price Alert: FAKEPC",
+            body: "Price changed by 3.0%. Current: £97.00"
+        )
+
+        let noSymbol = PriceAlert(symbol: nil, condition: .above, threshold: 10)
+        XCTAssertEqual(
+            PriceAlertService.notificationRequest(for: noSymbol, currentPrice: 11, currency: "GBP").content.title,
+            "🔔 Price Alert: Unknown"
+        )
+    }
+
+    func testPermissionIsAskedOnlyWhenNeverAsked() async {
+        let center = RecordingNotificationCenter()
+        let service = makeService(center: center)
+        await service.requestNotificationAuthorizationIfNeeded()
+        XCTAssertEqual(center.requestedOptions, [[.alert, .sound, .badge]])
+        XCTAssertFalse(service.notificationsDenied, "granted")
+
+        for status in [UNAuthorizationStatus.authorized, .provisional, .denied] {
+            let answered = RecordingNotificationCenter()
+            answered.status = status
+            await makeService(center: answered).requestNotificationAuthorizationIfNeeded()
+            XCTAssertEqual(answered.statusReads, 1, "\(status.rawValue)")
+            XCTAssertTrue(answered.requestedOptions.isEmpty, "\(status.rawValue)")
+            XCTAssertTrue(answered.addedRequests.isEmpty, "\(status.rawValue)")
+        }
+    }
+
+    func testADeniedStatusIsRecordedAndAnAllowedOneClearsIt() async {
+        let center = RecordingNotificationCenter()
+        center.status = .denied
+        let service = makeService(center: center)
+        await service.requestNotificationAuthorizationIfNeeded()
+        XCTAssertTrue(service.notificationsDenied)
+
+        center.status = .authorized
+        await service.requestNotificationAuthorizationIfNeeded()
+        XCTAssertFalse(service.notificationsDenied)
+        XCTAssertTrue(center.requestedOptions.isEmpty)
+    }
+
+    func testADeclinedRequestIsRecorded() async {
+        let center = RecordingNotificationCenter()
+        center.grantsAuthorization = false
+        let service = makeService(center: center)
+        await service.requestNotificationAuthorizationIfNeeded()
+        XCTAssertEqual(center.requestedOptions, [[.alert, .sound, .badge]])
+        XCTAssertTrue(service.notificationsDenied)
+    }
+
+    func testARequestErrorIsNotThrownAndChangesNothing() async {
+        for error: Error in [
+            MadeUpNotificationError(),
+            NSError(domain: UNErrorDomain, code: UNError.Code.notificationsNotAllowed.rawValue)
+        ] {
+            let center = RecordingNotificationCenter()
+            center.authorizationError = error
+            let service = makeService(center: center)
+            await service.requestNotificationAuthorizationIfNeeded()
+            XCTAssertEqual(center.requestedOptions.count, 1)
+            XCTAssertFalse(service.notificationsDenied)
+        }
+    }
+
+    func testRefreshingThePermissionReadsTheStatusOnly() async {
+        let center = RecordingNotificationCenter()
+        center.status = .denied
+        let service = makeService(center: center)
+        await service.refreshNotificationPermission()
+        XCTAssertTrue(service.notificationsDenied)
+        center.status = .notDetermined
+        await service.refreshNotificationPermission()
+        XCTAssertFalse(service.notificationsDenied)
+        XCTAssertEqual(center.statusReads, 2)
+        XCTAssertTrue(center.requestedOptions.isEmpty)
+    }
+
+    func testAFailedPostIsNotThrown() async {
+        let center = RecordingNotificationCenter()
+        center.addError = MadeUpNotificationError()
+        let alert = PriceAlert(symbol: "FAKEUP", condition: .above, threshold: 150)
+        let request = PriceAlertService.notificationRequest(for: alert, currentPrice: 151, currency: "GBP")
+        await PriceAlertService.post(request, symbol: alert.symbol, to: center)
+        XCTAssertEqual(center.addedRequests.map(\.identifier), [alert.id.uuidString])
+    }
+
+    /// Adding an enabled alert asks through the seam, and a met alert posts
+    /// the request `notificationRequest(for:currentPrice:currency:)` builds.
+    func testAMetAlertAsksAndPostsThroughTheSeam() async throws {
+        let center = RecordingNotificationCenter()
+        let service = makeService(center: center)
+        let defaults = StockbarRuntimeStorage.userDefaults
+        let key = PriceAlertService.lastKnownPricesKey
+        let storedBefore = defaults.object(forKey: key)
+        let alert = PriceAlert(symbol: "FAKESEAM", condition: .above, threshold: 150)
+        let check = PriceAlertService.PriceCheck(
+            symbol: "FAKESEAM", currentPrice: 151.25, previousPrice: 149, currency: "GBP"
+        )
+
+        let asked = expectation(description: "permission asked")
+        center.onRequestAuthorization = { asked.fulfill() }
+        service.addAlert(alert)
+        defer {
+            service.removeAlert(id: alert.id)
+            service.checkAlerts([check])  // Forgets the price of a symbol without alerts.
+            defaults.set(storedBefore, forKey: key)
+        }
+        await fulfillment(of: [asked], timeout: 5)
+        XCTAssertEqual(center.requestedOptions, [[.alert, .sound, .badge]])
+
+        let posted = expectation(description: "notification posted")
+        center.onAdd = { posted.fulfill() }
+        service.checkAlerts([check])
+        await fulfillment(of: [posted], timeout: 5)
+
+        let request = try XCTUnwrap(center.addedRequests.first)
+        XCTAssertEqual(center.addedRequests.count, 1)
+        assertPriceAlertRequest(
+            request, id: alert.id,
+            title: "🔔 Price Alert: FAKESEAM",
+            body: "Price rose above £150.00. Current: £151.25"
+        )
+    }
+}

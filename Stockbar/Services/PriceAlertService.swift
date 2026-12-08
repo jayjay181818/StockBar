@@ -130,7 +130,9 @@ class PriceAlertService {
     /// Where the service reaches the notification centre and the store. Tests
     /// pass counting closures to prove the fixture never reaches either.
     struct Dependencies {
-        var notificationCenter: @MainActor () -> UNUserNotificationCenter = { UNUserNotificationCenter.current() }
+        var notificationCenter: @MainActor () -> any StockbarNotificationCentering = {
+            StockbarNotificationCenters.current
+        }
         var coreDataStack: @MainActor () -> CoreDataStack = { CoreDataStack.shared }
     }
 
@@ -144,7 +146,7 @@ class PriceAlertService {
     /// at any time.
     func refreshNotificationPermission() async {
         guard !isShowingFixture else { return }
-        let status = await dependencies.notificationCenter().notificationSettings().authorizationStatus
+        let status = await dependencies.notificationCenter().authorizationStatus()
         notificationsDenied = status == .denied
     }
 
@@ -396,42 +398,44 @@ class PriceAlertService {
 
     private func ensureNotificationAuthorizationIfNeeded() {
         guard !isShowingFixture else { return }
-        let center = dependencies.notificationCenter()
-        center.getNotificationSettings { settings in
-            guard settings.authorizationStatus == .notDetermined else {
-                let denied = settings.authorizationStatus == .denied
-                Task { @MainActor in
-                    PriceAlertService.shared.notificationsDenied = denied
-                    if denied {
-                        await Logger.shared.debug("Price alerts are disabled because notification permission was denied")
-                    }
-                }
-                return
-            }
+        Task { await requestNotificationAuthorizationIfNeeded() }
+    }
 
-            center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
-                if let error = error {
-                    let notificationError = error as NSError
-                    Task {
-                        if notificationError.domain == UNErrorDomain,
-                           notificationError.code == UNError.Code.notificationsNotAllowed.rawValue {
-                            await Logger.shared.debug("Notification permission is not available for this application")
-                        } else {
-                            await Logger.shared.error("Notification permission error: \(error.localizedDescription)")
-                        }
-                    }
-                } else if granted {
-                    Task {
-                        await Logger.shared.info("Notification permissions granted")
-                    }
-                } else {
-                    Task { @MainActor in PriceAlertService.shared.notificationsDenied = true }
-                }
+    /// Asks macOS for permission when it has never been asked, and otherwise
+    /// records whether it was refused. Errors are logged, never thrown.
+    func requestNotificationAuthorizationIfNeeded() async {
+        guard !isShowingFixture else { return }
+        let center = dependencies.notificationCenter()
+        let status = await center.authorizationStatus()
+        guard status == .notDetermined else {
+            let denied = status == .denied
+            notificationsDenied = denied
+            if denied {
+                await Logger.shared.debug("Price alerts are disabled because notification permission was denied")
+            }
+            return
+        }
+
+        do {
+            let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+            if granted {
+                await Logger.shared.info("Notification permissions granted")
+            } else {
+                notificationsDenied = true
+            }
+        } catch {
+            let notificationError = error as NSError
+            if notificationError.domain == UNErrorDomain,
+               notificationError.code == UNError.Code.notificationsNotAllowed.rawValue {
+                await Logger.shared.debug("Notification permission is not available for this application")
+            } else {
+                await Logger.shared.error("Notification permission error: \(error.localizedDescription)")
             }
         }
     }
 
-    private func sendNotification(for alert: PriceAlert, currentPrice: Double, currency: String) {
+    /// The notification a met alert posts.
+    static func notificationRequest(for alert: PriceAlert, currentPrice: Double, currency: String) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = "🔔 Price Alert: \(alert.symbol ?? "Unknown")"
 
@@ -449,23 +453,28 @@ class PriceAlertService {
         content.sound = .default
         content.categoryIdentifier = "PRICE_ALERT"
 
-        let request = UNNotificationRequest(
+        return UNNotificationRequest(
             identifier: alert.id.uuidString,
             content: content,
             trigger: nil  // Send immediately
         )
+    }
 
+    private func sendNotification(for alert: PriceAlert, currentPrice: Double, currency: String) {
+        let request = Self.notificationRequest(for: alert, currentPrice: currentPrice, currency: currency)
         guard !isShowingFixture else { return }
-        dependencies.notificationCenter().add(request) { error in
-            if let error = error {
-                Task {
-                    await Logger.shared.error("Failed to send notification: \(error.localizedDescription)")
-                }
-            } else {
-                Task {
-                    await Logger.shared.info("Sent price alert notification for \(alert.symbol ?? "portfolio")")
-                }
-            }
+        let center = dependencies.notificationCenter()
+        let symbol = alert.symbol
+        Task { await Self.post(request, symbol: symbol, to: center) }
+    }
+
+    /// Hands a price-alert notification to the centre. Errors are logged, never thrown.
+    static func post(_ request: UNNotificationRequest, symbol: String?, to center: any StockbarNotificationCentering) async {
+        do {
+            try await center.add(request)
+            await Logger.shared.info("Sent price alert notification for \(symbol ?? "portfolio")")
+        } catch {
+            await Logger.shared.error("Failed to send notification: \(error.localizedDescription)")
         }
     }
 
