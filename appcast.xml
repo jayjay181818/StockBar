@@ -7,6 +7,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.3 (393.0.7)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-393.0.7</link>
+      <pubDate>Tue, 08 Dec 2026 20:08:28 +0000</pubDate>
+      <sparkle:version>393.0.7</sparkle:version>
+      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
+      <sparkle:channel>experimental</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Experimental build 393.0.7 of Stockbar 3.9.3. Changes since experimental-393.0.6:
+
+- Record the comparison from pull request 158 to 3.9.2 in the log (#197)</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-393.0.7/Stockbar-393.0.7.zip" length="8927790" type="application/octet-stream" sparkle:edSignature="78xRrDfzEZL1ydJuLf3aOk75oe8cE/uTP19CQGKHmYmtSeKdhQlCGWeS7K3LQIxOywlkkEQ+3wLSbBTG6uR9Ag=="></enclosure>
+    </item>
+    <item>
       <title>3.9.3 (393.0.6)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-393.0.6</link>
       <pubDate>Tue, 08 Dec 2026 14:00:15 +0000</pubDate>
@@ -141,21 +154,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - Calendar, and Next up in the popover and on the Overview (#164)</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-382.31.5/Stockbar-382.31.5.zip" length="8610932" type="application/octet-stream" sparkle:edSignature="hNbJozqsaB76sC6hWZSknzpbKuwgo8GnB/i75LzkJIgPMJNg3fHpAt3/tmQQPJqapamiwPFfUOPbR/ewNUVhDQ=="></enclosure>
     </item>
-    <item>
-      <title>3.8.2 (382.31.4)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-382.31.4</link>
-      <pubDate>Thu, 26 Nov 2026 11:42:29 +0000</pubDate>
-      <sparkle:version>382.31.4</sparkle:version>
-      <sparkle:shortVersionString>3.8.2</sparkle:shortVersionString>
-      <sparkle:channel>experimental</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Experimental build 382.31.4 of Stockbar 3.8.2. Changes since experimental-382.31.3:
-
-- Risk: a reading for the Sortino ratio (#163)</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-382.31.4/Stockbar-382.31.4.zip" length="8429794" type="application/octet-stream" sparkle:edSignature="CEG6WaJ7RjfWI0lGKtVI/lJ2UKHYtggbbQ4yOL6WP+WKm8BJSD+xwsIf+eVa0X0yHGxb9Mez/ChG65jZybIxCg=="></enclosure>
-    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: n89xjao2knUuK+jLRIlyLA0vXSdauaSYx+ZvVWfJsV/8Ehhj2ePaBtzAc3iWyTYqoJbwprtVSOj7gwc8zv1ZAw==
-length: 11133
+edSignature: mmm8T4MfEcy5I5bkqcmMCmK55+U7tHKG3JEKXRKdFK+eGoQzQreCJ9J81B9D99aSEjKfegngQqPAheWzYsonAQ==
+length: 11152
 -->
