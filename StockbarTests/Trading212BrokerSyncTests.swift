@@ -835,6 +835,51 @@ final class Trading212BrokerSyncTests: XCTestCase {
         XCTAssertEqual(gains.amount, -2620.634, accuracy: 0.01)
     }
 
+    /// A linked holding is priced by the broker during the session and by
+    /// Yahoo only outside it; its 1D is still measured from the last close.
+    @MainActor
+    func testBrokerPricedHoldingMeasuresTodayFromTheLastClose() throws {
+        func at(_ utc: String) throws -> Date { try XCTUnwrap(FolyncSupplementalDateParser.instant(utc)) }
+        let mondayPreOpen = try at("2026-11-30T07:30:00Z")
+        let mondaySession = try at("2026-11-30T15:00:00Z")
+        let link = makeLink(instrumentId: "LSE:FAKE", providerTicker: "FAKEl_EQ", manualSymbol: "FAKE.L",
+                            manualCurrency: "GBP", linkedAt: mondayPreOpen)
+        let snapshot = BrokerLinkStoreSnapshot(schemaVersion: 1, updatedAt: mondayPreOpen,
+                                               accounts: [makeLinkedAccount(linkedAt: mondayPreOpen)], positions: [link])
+        // Yahoo's quote from before Monday's open: Friday's close, fetched after it.
+        var yahoo = TradingInfo()
+        yahoo.currentPrice = 2.00
+        yahoo.prevClosePrice = 1.98
+        yahoo.currency = "GBP"
+        yahoo.exchangeTimezoneName = "Europe/London"
+        yahoo.regularSession = RegularSessionQuote(
+            regularMarketTime: Int(try at("2026-11-27T16:35:00Z").timeIntervalSince1970), regularMarketPrice: 2.00,
+            previousClose: 1.98, previousCloseDate: "2026-11-26", fetchedAt: Int(mondayPreOpen.timeIntervalSince1970))
+        XCTAssertFalse(BrokerLinkedMarketDataRefreshPolicy.shouldSkipMarketRefresh(
+            symbol: "FAKE.L", tradingInfo: yahoo, now: mondayPreOpen), "Yahoo is asked before the open")
+        XCTAssertTrue(BrokerLinkedMarketDataRefreshPolicy.shouldSkipMarketRefresh(
+            symbol: "FAKE.L", tradingInfo: yahoo, now: mondaySession), "the broker prices the session")
+
+        let existingTrade = Trade(name: "FAKE.L", position: Position(unitSize: "100", positionAvgCost: "1.50",
+                                                                     currency: "GBP", costCurrency: "GBP"))
+        let preview = makePreview(instrumentId: "LSE:FAKE", providerTicker: "FAKEl_EQ", manualSymbol: "FAKE.L",
+                                  quantity: 100, averagePrice: 150, brokerPrice: 210, currentValue: 210)
+        let plan = Trading212BrokerSyncPlanner().plan(
+            existingTrades: [existingTrade], tradingInfoBySymbol: ["FAKE.L": yahoo], links: snapshot,
+            preview: preview, options: Trading212BrokerSyncOptions(deleteMissingLinkedHoldings: false),
+            syncedAt: mondaySession)
+        let update = try XCTUnwrap(plan.tradeUpdates.first)
+        XCTAssertEqual(update.tradingInfo.currentPrice, 2.10, accuracy: 1e-9)
+        XCTAssertEqual(update.tradingInfo.regularSession, yahoo.regularSession)
+
+        let trade = RealTimeTrade(trade: update.trade, realTimeInfo: update.tradingInfo)
+        XCTAssertEqual(trade.dayChangeBaseline(at: mondaySession), 2.00)
+        let service = PortfolioCalculationService(currencyConverter: CurrencyConverter(refreshOnInit: false, loadHistoryOnInit: false))
+        let day = service.calculatePositionProfitLoss(for: trade, now: mondaySession)
+        XCTAssertEqual(day.dayAmount, 10, accuracy: 1e-9, "the broker's 2.10 against Friday's 2.00, not Thursday's 1.98")
+        XCTAssertEqual(day.dayPercent, 5, accuracy: 1e-9)
+    }
+
     func testTrading212SyncSettingsDefaultToFiveMinuteAutoSync() {
         // Given a fresh install
         let suiteName = TestDefaultsSuite.makeName("Trading212SyncSettingsTests.")

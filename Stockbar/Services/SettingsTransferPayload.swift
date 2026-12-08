@@ -156,6 +156,7 @@ enum SettingsTransferKeys {
         MenuBarDisplaySettings.UserDefaultsKey.arrowStyle: .string,
         MenuBarDisplaySettings.UserDefaultsKey.showArrowBeforeSymbol: .bool,
         MenuBarVisibilityPolicy.requireExternalDisplayKey: .bool,
+        MenuBarScheduleSettings.userDefaultsKey: .data,
         PortfolioMenuBarDisplaySettings.UserDefaultsKey.isEnabled: .bool,
         PortfolioMenuBarDisplaySettings.UserDefaultsKey.currencyCode: .string,
         PortfolioMenuBarDisplaySettings.UserDefaultsKey.dayGainFormat: .string,
@@ -163,6 +164,7 @@ enum SettingsTransferKeys {
         "menu.benchmarkComparisonEnabled": .bool,
         // Appearance and charts
         "appearanceMode": .string,
+        InstrumentLogoStore.enabledKey: .bool,
         "candlestickChartSettings": .data,
         // Refresh and history
         "refreshInterval": .number,

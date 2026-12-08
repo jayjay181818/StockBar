@@ -585,23 +585,26 @@ private struct StockbarHoldingsView: View {
             // sizes the columns share the extra room. The name line truncates.
             TableColumn("Instrument", value: \.trade.trade.name) { row in
                 let trade = row.trade
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(trade.trade.name).fontWeight(.semibold)
-                        if trade.trade.isWatchlistOnly {
-                            Text("Watchlist")
-                                .font(.caption2.weight(.medium))
-                                .foregroundStyle(.secondary)
-                                .stockbarPill()
+                HStack(spacing: 6) {
+                    InstrumentLogo(symbol: trade.trade.name, size: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(trade.trade.name).fontWeight(.semibold)
+                            if trade.trade.isWatchlistOnly {
+                                Text("Watchlist")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .stockbarPill()
+                            }
+                        }
+                        let name = trade.displayLabel ?? trade.realTimeInfo.shortName
+                        if !name.isEmpty && name != trade.trade.name {
+                            Text(name)
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
-                    let name = trade.displayLabel ?? trade.realTimeInfo.shortName
-                    if !name.isEmpty && name != trade.trade.name {
-                        Text(name)
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
                 // The row reads as one sentence; the figures' own cells stay quiet.
                 .modifier(HoldingsRowSentence { rowSentence(row, mode: $0) })
             }.width(min: 90, ideal: 120)
@@ -643,14 +646,19 @@ private struct StockbarHoldingsView: View {
             .alignment(.numeric)
             TableColumn("Menu Bar") { row in
                 let trade = row.trade
-                Toggle("Show \(trade.trade.name) in menu bar", isOn: Binding(
-                    get: { trade.trade.showInMenuBar },
-                    set: { dataModel.setPositionMenuBarVisibility($0, for: trade) }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .help("Show \(trade.trade.name) as its own menu bar item")
+                HStack(spacing: 4) {
+                    Toggle("Show \(trade.trade.name) in menu bar", isOn: Binding(
+                        get: { trade.trade.showInMenuBar },
+                        set: { dataModel.setPositionMenuBarVisibility($0, for: trade) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .help("Show \(trade.trade.name) as its own menu bar item")
+                    MenuBarHoldingScheduleButton(dataModel: dataModel, symbol: trade.trade.name,
+                                                 exchangeTimeZone: trade.realTimeInfo.exchangeTimezoneName)
+                        .disabled(!trade.trade.showInMenuBar)
+                }
             }.width(70)
         }
         .tableStyle(.inset(alternatesRowBackgrounds: false))
@@ -853,13 +861,20 @@ private struct HoldingsEditableRow: View {
 
     var body: some View {
         HStack(spacing: layout.spacing) {
-            Toggle("Show \(realTimeTrade.trade.name) in menu bar", isOn: Binding(
-                get: { realTimeTrade.trade.showInMenuBar },
-                set: { newValue in
-                    dataModel.setPositionMenuBarVisibility(newValue, for: realTimeTrade)
+            HStack(spacing: 4) {
+                Toggle("Show \(realTimeTrade.trade.name) in menu bar", isOn: Binding(
+                    get: { realTimeTrade.trade.showInMenuBar },
+                    set: { newValue in
+                        dataModel.setPositionMenuBarVisibility(newValue, for: realTimeTrade)
+                    }
+                ))
+                .labelsHidden()
+                if !realTimeTrade.trade.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    MenuBarHoldingScheduleButton(dataModel: dataModel, symbol: realTimeTrade.trade.name,
+                                                 exchangeTimeZone: realTimeTrade.realTimeInfo.exchangeTimezoneName)
+                        .disabled(!realTimeTrade.trade.showInMenuBar)
                 }
-            ))
-            .labelsHidden()
+            }
             .frame(width: layout.visibleWidth, alignment: .leading)
 
             if let displayLabel = realTimeTrade.displayLabel, realTimeTrade.sourceIdentity != nil {
@@ -1276,8 +1291,8 @@ private struct StockbarDataHealthView: View {
                     )
                     StockbarMetricTile(
                         title: "Menu Bar",
-                        value: menuBarTile.value,
-                        detail: menuBarTile.detail,
+                        value: menuBarTile(now: context.date).value,
+                        detail: menuBarTile(now: context.date).detail,
                         systemImage: "menubar.rectangle"
                     )
                     StockbarMetricTile(
@@ -1353,14 +1368,22 @@ private struct StockbarDataHealthView: View {
     }
 
     /// Says "Hidden" when nothing is on screen: either switched off, or waiting for an external display.
-    private var menuBarTile: (value: String, detail: String) {
-        let selected = trackedTrades.filter(\.trade.showInMenuBar).count
+    /// Counts only the selected items their schedule shows at `now`.
+    private func menuBarTile(now: Date) -> (value: String, detail: String) {
+        let selectedTrades = trackedTrades.filter(\.trade.showInMenuBar)
+        let selected = selectedTrades.count
+        let scheduled = selectedTrades.filter {
+            dataModel.menuBarSchedules.evaluate(symbol: $0.trade.name,
+                                               exchangeTimeZone: $0.realTimeInfo.exchangeTimezoneName, at: now).isVisible
+        }.count
+        let shown = scheduled == selected ? "\(selected) visible" : "\(scheduled) of \(selected) visible"
         if dataModel.hideAllMenuBarItems { return ("Hidden", "Switched off in Settings") }
+        let scheduleNote = scheduled == selected ? "" : " · others hidden by schedule"
         guard dataModel.requireExternalDisplayForMenuBarStocks else {
-            return ("\(selected) visible", "Shown on every display")
+            return (shown, "Shown on every display" + scheduleNote)
         }
         return dataModel.isExternalDisplayConnected
-            ? ("\(selected) visible", "Only with an external display")
+            ? (shown, "Only with an external display" + scheduleNote)
             : ("Hidden", "\(selected) selected · shown with an external display")
     }
 

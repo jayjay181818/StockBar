@@ -326,20 +326,14 @@ class RefreshService {
             applied.refreshed.append(symbol)
             let info = holding.realTimeInfo
             let price = info.getCurrentDisplayPrice()
-            dataModel.historicalDataManager.recordLivePriceSample(
-                symbol: symbol,
-                price: price,
-                previousClose: info.prevClosePrice,
-                // When the price was fetched, so a quote the script served from
-                // its cache is not recorded as a new price at a later time.
-                timestamp: result.updateDate(now: receivedAt)
-            )
-            alertChecks.append(PriceAlertService.PriceCheck(
-                symbol: symbol,
-                currentPrice: price,
-                previousPrice: info.prevClosePrice,
-                currency: info.currency ?? "USD"
-            ))
+            if let sampleTime = result.historySampleDate(now: receivedAt) {
+                dataModel.historicalDataManager.recordLivePriceSample(
+                    symbol: symbol, price: price, previousClose: info.prevClosePrice, timestamp: sampleTime
+                )
+            }
+            if let check = PriceAlertService.PriceCheck(trade: holding, at: receivedAt) {
+                alertChecks.append(check)
+            }
         }
         // One batch, so the alert service saves its last checked prices once
         // per pass rather than once per alerted symbol.
@@ -369,6 +363,9 @@ class RefreshService {
     /// the user did not name.
     private func symbolsDue(among candidates: [String], request: RefreshRequest, at now: Date) async -> [String] {
         var due: Set<String> = []
+        let evidence = Dictionary(firstValuesFor: (dataModel?.realTimeTrades ?? []).compactMap { holding in
+            holding.realTimeInfo.overnight.map { (holding.trade.name.uppercased(), $0) }
+        })
         for symbol in candidates {
             if request.force {
                 let explicitlyTargeted = request.symbols?.contains(symbol.uppercased()) ?? false
@@ -376,7 +373,8 @@ class RefreshService {
                 if explicitlyTargeted || !suspended { due.insert(symbol) }
                 continue
             }
-            let freshness = Self.freshnessInterval(forRefreshInterval: refreshInterval, symbol: symbol, at: now)
+            let freshness = Self.freshnessInterval(forRefreshInterval: refreshInterval, symbol: symbol, at: now,
+                                                   overnight: evidence[symbol.uppercased()])
             let refresh = await cacheCoordinator.shouldRefresh(symbol: symbol, at: now, freshnessInterval: freshness)
             let retry = await cacheCoordinator.shouldRetry(symbol: symbol, at: now)
             if refresh || retry { due.insert(symbol) }
@@ -451,15 +449,16 @@ class RefreshService {
     /// How long a quote stays fresh while its exchange is shut.
     nonisolated static let closedMarketFreshness: TimeInterval = 1_800
 
-    /// The freshness interval for one symbol. A London or US listing cannot change
-    /// price at the weekend or overnight, so it is polled slowly then rather than at
-    /// the full rate round the clock. Exchange holidays are not known and poll normally.
+    /// A current, timestamped observation establishes overnight coverage for this symbol.
     nonisolated static func freshnessInterval(
         forRefreshInterval interval: TimeInterval,
         symbol: String,
-        at now: Date
+        at now: Date,
+        overnight: OvernightEvidence? = nil
     ) -> TimeInterval {
         let base = freshnessInterval(forRefreshInterval: interval)
+        if let overnight, USOvernightSession.isUSEquityCandidate(symbol.uppercased()),
+           overnight.hasRecentObservation(at: now) { return base }
         guard let closed = isExchangeClosed(for: symbol, at: now), closed else { return base }
         return max(base, closedMarketFreshness)
     }
@@ -469,6 +468,9 @@ class RefreshService {
     nonisolated static func isExchangeClosed(for symbol: String, at now: Date) -> Bool? {
         let upper = symbol.uppercased()
         let isUK = SymbolMetadata.isUKSymbol(upper)
+        if USOvernightSession.isUSEquityCandidate(upper), let state = USOvernightSession.ordinaryState(at: now) {
+            return state == "CLOSED"
+        }
         let isPlainUSTicker = !upper.contains(".") && !upper.contains("-") && !upper.contains("=")
         guard isUK || isPlainUSTicker,
               let timeZone = TimeZone(identifier: SymbolMetadata.defaultTimezone(for: upper)) else { return nil }
@@ -618,12 +620,19 @@ enum BrokerLinkedMarketDataRefreshPolicy {
         tradingInfo: TradingInfo?,
         now: Date = Date()
     ) -> Bool {
+        if USOvernightSession.isUSEquityCandidate(symbol.uppercased()),
+           USOvernightSession.ordinaryState(at: now) == "CLOSED" {
+            return tradingInfo?.overnight?.hasRecentObservation(at: now) != true
+        }
         let knownState = normalizedState(tradingInfo?.marketState)
         let inferredState = normalizedState(inferredMarketState(for: symbol, at: now))
         return !isExtendedMarketState(knownState) && !isExtendedMarketState(inferredState)
     }
 
     static func inferredMarketState(for symbol: String, at date: Date = Date()) -> String? {
+        if USOvernightSession.isUSEquityCandidate(symbol.uppercased()), let state = USOvernightSession.ordinaryState(at: date) {
+            return state
+        }
         let timeZone = TimeZone(identifier: SymbolMetadata.defaultTimezone(for: symbol)) ?? TimeZone.current
         let components = Calendar(identifier: .gregorian).dateComponents(in: timeZone, from: date)
         let hour = components.hour ?? 12

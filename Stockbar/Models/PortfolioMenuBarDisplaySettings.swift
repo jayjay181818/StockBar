@@ -94,10 +94,11 @@ enum PortfolioMenuBarTitleFormatter {
         // A change that prints as zero carries no sign: "+£0.00" and "-0.00%" say nothing.
         let shownGain = MenuBarFormattingService.roundedForDisplay(dayGain, decimalPlaces: decimals)
         let sign = shownGain < 0 ? "-" : (shownGain > 0 ? "+" : "")
-        let amount = "\(sign)\(symbol)\(number(abs(shownGain), decimals: decimals, locale: locale))"
-        let percent = signedPercent(
+        // An unknown day change is "–", never a zero.
+        let amount = dayGain.isFinite ? "\(sign)\(symbol)\(number(abs(shownGain), decimals: decimals, locale: locale))" : "–"
+        let percent = dayGainPercent.isFinite ? signedPercent(
             MenuBarFormattingService.roundedForDisplay(dayGainPercent, decimalPlaces: 2), locale: locale
-        )
+        ) : "–"
 
         switch settings.dayGainFormat {
         case .both:

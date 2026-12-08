@@ -182,6 +182,14 @@ class DataModel {
 
     var isExternalDisplayConnected: Bool = false
 
+    /// When each stock's menu bar item shows: per market, with per-symbol overrides.
+    var menuBarSchedules: MenuBarScheduleSettings = MenuBarScheduleSettings.load() {
+        didSet {
+            guard menuBarSchedules != oldValue else { return }
+            menuBarSchedules.save()
+        }
+    }
+
     var shouldShowStockMenuBarItems: Bool {
         MenuBarVisibilityPolicy.shouldShowStockItems(
             hideAllMenuBarItems: hideAllMenuBarItems,
@@ -1440,15 +1448,7 @@ class DataModel {
     func evaluatePriceAlerts(for trades: [RealTimeTrade]) {
         var checks: [PriceAlertService.PriceCheck] = []
         for trade in trades where !isBenchmarkTrade(trade) {
-            let info = trade.realTimeInfo
-            let price = info.getCurrentDisplayPrice()
-            guard price.isFinite, price > 0 else { continue }
-            checks.append(PriceAlertService.PriceCheck(
-                symbol: trade.trade.name,
-                currentPrice: price,
-                previousPrice: info.prevClosePrice,
-                currency: info.currency ?? "USD"
-            ))
+            if let check = PriceAlertService.PriceCheck(trade: trade) { checks.append(check) }
         }
         PriceAlertService.shared.checkAlerts(checks)
     }
@@ -2495,9 +2495,19 @@ extension RealTimeTrade {
 
             updatedInfo.previousClose = resolvedPrevClose // Use the (potentially adjusted) prev close
             updatedInfo.prevClosePrice = resolvedPrevClose // Also set the field that StockStatusBar reads
+            // The 1D baseline is worked out from these as the clock moves. A
+            // previous close replaced from snapshots no longer has a known session.
+            updatedInfo.regularSession = RegularSessionQuote(
+                regularMarketTime: result.regularMarketTime ?? 0,
+                regularMarketPrice: finalRegularPrice,
+                previousClose: resolvedPrevClose,
+                previousCloseDate: resolvedPrevClose == finalPrevClose ? result.previousCloseDate : nil,
+                fetchedAt: Int(result.updateDate(now: Date()).timeIntervalSince1970)
+            )
             updatedInfo.currency = currency // Now always GBP for GBX/GBp or .L stocks that were converted
             
             // Update pre/post market data
+            updatedInfo.overnight = result.overnight
             updatedInfo.preMarketPrice = result.preMarketPrice
             updatedInfo.preMarketChange = result.preMarketChange
             updatedInfo.preMarketChangePercent = result.preMarketChangePercent
@@ -2512,7 +2522,7 @@ extension RealTimeTrade {
         // lastUpdateTime is when the price was fetched from the provider, which for a quote the
         // script served from its cache is earlier than now; regularMarketTime is the exchange's time
         updatedInfo.lastUpdateTime = Int(result.updateDate(now: Date()).timeIntervalSince1970)
-        updatedInfo.regularMarketTime = result.regularMarketTime ?? Int(Date().timeIntervalSince1970)
+        updatedInfo.regularMarketTime = result.regularMarketTime ?? 0
         // A provider that omits these (the FMP fallback does) must not replace
         // a known time zone with GMT or a known name with the ticker.
         if let zone = result.exchangeTimezoneName, !zone.isEmpty {
