@@ -138,6 +138,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 - The portfolio item shows total value and today's change, with a popover chart (Today, 1 week, 1 month), movers for that period and Next up. With Folync, the popover's total P&L is measured against net deposits by default, or against cost basis (Settings → General → Measure P&L Against).
 - Per-stock items have their own display modes or a custom template (`{symbol} {price} {arrow}{changePct}`), plus a popover with an optional S&P 500 or FTSE 100 benchmark line. A US share shows its overnight price in both, marked **Overnight**.
 - Stock items can be limited to times when an external display is connected.
+- Stock items can follow a schedule: London shares, US shares and other listings each have one, and any holding can have its own. **Market hours** follows the exchange's calendar, so weekends, holidays and half days need no setting, with a chosen time before the open and after the close. US shares can follow pre-market and after-hours, and London and US shares can stay **around the clock** until 20:00 New York on Friday, the end of US after-hours (01:00 on Saturday in the UK for most of the year). **Custom times** sets days of the week and two clock times, which may run past midnight.
 
 ### 🏦 Trading 212 and Folync
 - **Trading 212:** read-only API Key + Secret in the Keychain. Test Connection and Preview Import run before anything is linked. Auto-sync runs every 5 minutes by default. Trading is never supported or needed.
@@ -209,7 +210,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 - After a relaunch, if memory-only samples are sparse, stock dropdowns request missing 1D symbol and benchmark history, then refresh the open chart when the snapshots arrive.
 - The portfolio dropdown `1D` reconstructs the current portfolio over the last 24 hours from current holdings plus available symbol snapshots/live samples, with missing symbol history fetched in the background when coverage is thin.
 - Menu bar values update from Trading 212 broker sync for linked holdings, from Folync when it is the portfolio source, and from market-data refreshes for manual/watchlist symbols.
-- Stock items can be limited to times when an external display is connected (Settings → Menu Bar → Menu Bar Visibility).
+- Stock items can be limited to times when an external display is connected (Settings → Menu Bar → Menu Bar Visibility), and to the times their schedule allows (Settings → Menu Bar → Menu Bar Schedule, or the clock beside a holding's Menu Bar switch in Holdings).
 
 #### Settings
 - Embedded Settings section in the main Stockbar window with tabs: General, Menu Bar, Appearance, Connections, Refresh, and Advanced, each a set of cards at the page's full width.
@@ -416,7 +417,7 @@ Trading 212 setup is read-only until you explicitly link matched holdings. Previ
 #### Menu Bar Item Missing
 - The portfolio item is off until you turn on Settings → Menu Bar → **Show portfolio total in the menu bar**.
 - A full menu bar, the notch, or a menu-bar manager can hide the portfolio item. Check the manager's hidden section first.
-- Stock items also hide when **Only with an external display** is on and no external display is connected.
+- Stock items also hide when **Only with an external display** is on and no external display is connected, or outside the times their menu bar schedule allows (Settings → Menu Bar → Menu Bar Schedule; a filled clock in Holdings marks a holding with its own schedule).
 
 #### Logs
 - Diagnostics shows redacted logs. **Clear Logs** asks for confirmation and offers to export a copy first.
@@ -465,7 +466,12 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.9.1 (current) — Today from the last close, and overnight prices
+### 🆕 Version 3.9.2 (current) — Menu bar schedule
+
+- **Menu bar schedule**: choose when stock items are shown in the menu bar, for London shares, US shares and other listings, or for one holding. **Market hours** follows the exchange's calendar, with a chosen time before the open and after the close. US shares can follow pre-market and after-hours. London and US shares can stay **around the clock** until 20:00 New York on Friday. **Custom times** sets days of the week and two clock times. Every item is still shown at all times until you choose a schedule.
+- See [Changelogs/release_notes_v3.9.2.md](./Changelogs/release_notes_v3.9.2.md).
+
+### Version 3.9.1: Today from the last close, and overnight prices
 
 - **Today's change** for a local or Trading 212 portfolio runs from the last official close: the later of the New York and London closes, with each market's holidays and short days. Before New York opens, a US share shows about no change instead of the previous session's move. The Today graph's dotted line is labelled **Last close**.
 - **Overnight prices**: a US share's menu-bar item and popover show its overnight price from the 24-hour trading venues, marked **Overnight**, without changing today's change.
@@ -630,6 +636,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: December 1, 2026 · Version 3.9.1</sub>
+<sub>Last updated: December 8, 2026 · Version 3.9.2</sub>
 
 </div>

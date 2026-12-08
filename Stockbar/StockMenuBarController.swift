@@ -38,6 +38,10 @@ class StockMenuBarController: NSObject {
     /// correct at launch.
     private var hasResolvedInitialDisplayState = false
 
+    /// Fires once, at the next moment a scheduled stock item appears or
+    /// disappears. Rescheduled after every sync; never a repeating poll.
+    private var scheduleTimer: Timer?
+
     // MARK: - Initialization
     init(data: DataModel) {
         self.data = data
@@ -95,6 +99,15 @@ class StockMenuBarController: NSObject {
             }
             .store(in: &cancellables)
 
+        ObservationPublisher.values(self.data, \.menuBarSchedules)
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self = self else { return }
+                self.syncSymbolItemsFromUserData(realTimeTrades: self.data.realTimeTrades)
+            }
+            .store(in: &cancellables)
+
         NotificationCenter.default.publisher(for: .menuBarVisibilityChanged)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -129,8 +142,12 @@ class StockMenuBarController: NSObject {
         }
 
         Task { await logger.debug("🔧 CONTROLLER: Syncing symbol items, count: \(realTimeTrades.count)") }
-        let visibleTrades = Self.menuBarTrades(from: realTimeTrades)
+        let now = Date()
+        let selectedTrades = Self.menuBarTrades(from: realTimeTrades)
+        let scheduled = Self.scheduledTrades(selectedTrades, schedules: data.menuBarSchedules, at: now)
+        let visibleTrades = scheduled.visible
         let isAllowed = data.shouldShowStockMenuBarItems
+        scheduleNextScheduleCheck(at: isAllowed ? scheduled.nextChange : nil)
 
         statusBar.syncSymbolItems(
             with: visibleTrades,
@@ -140,6 +157,7 @@ class StockMenuBarController: NSObject {
 
         logSymbolMenuBarSyncSummary(
             visibleCount: isAllowed ? visibleTrades.count : 0,
+            scheduledHiddenCount: selectedTrades.count - visibleTrades.count,
             totalCount: realTimeTrades.count,
             isAllowed: isAllowed
         )
@@ -161,10 +179,46 @@ class StockMenuBarController: NSObject {
         }
     }
 
-    private func logSymbolMenuBarSyncSummary(visibleCount: Int, totalCount: Int, isAllowed: Bool) {
+    /// The selected rows whose schedule shows them at `now`, and the earliest
+    /// moment any selected row's schedule changes.
+    static func scheduledTrades(_ trades: [RealTimeTrade],
+                                schedules: MenuBarScheduleSettings,
+                                at now: Date) -> (visible: [RealTimeTrade], nextChange: Date?) {
+        var visible: [RealTimeTrade] = []
+        var nextChange: Date?
+        for trade in trades {
+            let evaluation = schedules.evaluate(symbol: trade.trade.name,
+                                                exchangeTimeZone: trade.realTimeInfo.exchangeTimezoneName, at: now)
+            if evaluation.isVisible { visible.append(trade) }
+            if let change = evaluation.nextChange, change > now {
+                nextChange = min(nextChange ?? change, change)
+            }
+        }
+        return (visible, nextChange)
+    }
+
+    private func scheduleNextScheduleCheck(at date: Date?) {
+        scheduleTimer?.invalidate()
+        scheduleTimer = nil
+        guard let date else { return }
+        // A second late, so the evaluation lands inside the new state.
+        let timer = Timer(fire: date.addingTimeInterval(1), interval: 0, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.syncSymbolItemsFromUserData(realTimeTrades: self.data.realTimeTrades)
+            }
+        }
+        timer.tolerance = 5
+        RunLoop.main.add(timer, forMode: .common)
+        scheduleTimer = timer
+    }
+
+    private func logSymbolMenuBarSyncSummary(visibleCount: Int, scheduledHiddenCount: Int,
+                                             totalCount: Int, isAllowed: Bool) {
         let summary = [
             "allowed=\(isAllowed)",
             "visible=\(visibleCount)",
+            "scheduledHidden=\(scheduledHiddenCount)",
             "total=\(totalCount)",
             "externalRequired=\(data.requireExternalDisplayForMenuBarStocks)",
             "externalConnected=\(data.isExternalDisplayConnected)",
@@ -253,6 +307,20 @@ class StockMenuBarController: NSObject {
             name: NSWorkspace.didWakeNotification,
             object: nil
         )
+
+        // A clock or time zone change moves the next scheduled change.
+        for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(clockDidChange(_:)),
+                name: name,
+                object: nil
+            )
+        }
+    }
+
+    @objc private func clockDidChange(_ notification: Notification) {
+        syncSymbolItemsFromUserData(realTimeTrades: data.realTimeTrades)
     }
     
     @objc private func refreshIntervalChanged(_ notification: Notification) {
@@ -274,6 +342,8 @@ class StockMenuBarController: NSObject {
 
     @objc private func systemDidWake(_ notification: Notification) {
         refreshExternalDisplayState()
+        // The schedule timer does not fire during sleep; catch up on wake.
+        syncSymbolItemsFromUserData(realTimeTrades: data.realTimeTrades)
         // Timers do not run during sleep, so prices can be hours old on wake.
         // Not forced: quotes still fresh after a short nap are left alone.
         Task { await data.refreshAllTrades() }
