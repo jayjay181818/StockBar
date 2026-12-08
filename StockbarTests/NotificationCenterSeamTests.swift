@@ -250,8 +250,13 @@ final class StockbarNotificationRoutingTests: XCTestCase {
         }
     }
 
-    func testAShownNotificationIsABannerInTheListWithItsSound() {
-        XCTAssertEqual(StockbarNotificationRouting.presentation, [.banner, .list, .sound])
+    func testOnlyRemindersAndPriceAlertsAreShownInFront() {
+        for category in [StockbarNotificationRouting.reminderCategory, StockbarNotificationRouting.priceAlertCategory] {
+            XCTAssertEqual(StockbarNotificationRouting.presentation(forCategory: category), [.banner, .list, .sound])
+        }
+        // An informational notification carries no category: not shown in front, as before.
+        XCTAssertEqual(StockbarNotificationRouting.presentation(forCategory: ""), [])
+        XCTAssertEqual(StockbarNotificationRouting.presentation(forCategory: "SOMETHING_ELSE"), [])
     }
 }
 

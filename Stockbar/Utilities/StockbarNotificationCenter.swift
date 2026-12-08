@@ -102,7 +102,9 @@ final class StockbarNotificationDelegate: NSObject, StockbarNotificationCenterDe
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler(StockbarNotificationRouting.presentation)
+        completionHandler(StockbarNotificationRouting.presentation(
+            forCategory: notification.request.content.categoryIdentifier
+        ))
     }
 
     func userNotificationCenter(

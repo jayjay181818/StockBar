@@ -18,11 +18,14 @@ enum StockbarNotificationRouting {
         })
     }
 
-    /// How a notification is shown while Stockbar is the frontmost app: as it
-    /// would be with Stockbar in the background. `.sound` plays only a sound
-    /// the notification itself carries.
-    static var presentation: UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+    /// How a notification of this category is shown while Stockbar is the
+    /// frontmost app. A reminder or a price alert is shown as it would be
+    /// with Stockbar in the background; `.sound` plays only a sound the
+    /// notification itself carries. Anything else (the informational
+    /// notifications carry no category) is not shown in front, as before
+    /// there was a delegate.
+    static func presentation(forCategory identifier: String) -> UNNotificationPresentationOptions {
+        section(forCategory: identifier) == nil ? [] : [.banner, .list, .sound]
     }
 
     /// The page a click on a notification of this category opens; nil for
