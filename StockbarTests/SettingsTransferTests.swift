@@ -938,30 +938,24 @@ private final class Counter: @unchecked Sendable {
 /// Settings → Advanced → Memory → Roll Digits When Figures Change.
 @MainActor
 final class RollingDigitsSettingTests: XCTestCase {
-    func testAFigureRollsUnlessTheSwitchIsTurnedOff() {
-        // Under XCTest the app's store is an isolated suite. The switch in
-        // Settings writes to it, and each window's root view reads it.
-        guard StockbarRuntimeStorage.acceptance.defaultsSuiteName != nil else {
-            return XCTFail("Tests must not run against the real defaults")
-        }
-        let defaults = StockbarRuntimeStorage.userDefaults
+    func testAFigureRollsUnlessTheSwitchIsTurnedOff() throws {
+        // A store of the test's own, in memory: the switch is turned off and
+        // back on, and each change is read straight back.
+        let suiteName = TestDefaultsSuite.makeName("RollingDigits-")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
+        defer { TestDefaultsSuite.remove(suiteName) }
         let key = StockbarRollingDigits.key
-        let original = defaults.object(forKey: key)
-        defer {
-            if let original { defaults.set(original, forKey: key) } else { defaults.removeObject(forKey: key) }
-        }
         let rolling = ContentTransition.numericText()
 
-        defaults.removeObject(forKey: key)
-        XCTAssertEqual(figureTransition(), rolling, "Never set, a figure must roll as it always has")
+        XCTAssertEqual(figureTransition(in: defaults), rolling, "Never set, a figure must roll as it always has")
 
         defaults.set(false, forKey: key)
-        let turnedOff = figureTransition()
+        let turnedOff = figureTransition(in: defaults)
         XCTAssertNotNil(turnedOff, "SwiftUI never drew the figure")
         XCTAssertNotEqual(turnedOff, rolling, "Turned off, a figure must not be given the rolling transition")
 
         defaults.set(true, forKey: key)
-        XCTAssertEqual(figureTransition(), rolling)
+        XCTAssertEqual(figureTransition(in: defaults), rolling)
     }
 
     func testTheSwitchIsOnTheSettingsExportList() {
@@ -969,14 +963,14 @@ final class RollingDigitsSettingTests: XCTestCase {
     }
 
     /// The content transition a figure is drawn with, under a root that
-    /// reads the setting the way the app's window and popovers do. Nil if
-    /// SwiftUI never drew the figure.
-    private func figureTransition() -> ContentTransition? {
+    /// reads the setting from `store` the way the app's window and popovers
+    /// read it from the app's. Nil if SwiftUI never drew the figure.
+    private func figureTransition(in store: UserDefaults) -> ContentTransition? {
         let seen = RollingDigitsSeen()
         let host = NSHostingView(
             rootView: RollingDigitsProbe(seen: seen)
                 .stockbarRollingDigits()
-                .stockbarRollingDigitsSetting()
+                .stockbarRollingDigitsSetting(store: store)
         )
         host.frame = NSRect(x: 0, y: 0, width: 20, height: 20)
         _ = host.fittingSize

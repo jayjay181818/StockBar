@@ -1641,8 +1641,10 @@ extension View {
     /// For the root view of a window or popover: hands the setting to every
     /// figure inside, so there is one defaults observer per window and not
     /// one per figure.
-    func stockbarRollingDigitsSetting() -> some View {
-        modifier(StockbarRollingDigitsSetting())
+    ///
+    /// `store` is the app's own; a test passes one of its own.
+    func stockbarRollingDigitsSetting(store: UserDefaults = StockbarRuntimeStorage.userDefaults) -> some View {
+        modifier(StockbarRollingDigitsSetting(store: store))
     }
 }
 
@@ -1661,8 +1663,11 @@ private struct StockbarRollingDigitsTransition: ViewModifier {
 }
 
 private struct StockbarRollingDigitsSetting: ViewModifier {
-    @AppStorage(StockbarRollingDigits.key, store: StockbarRuntimeStorage.userDefaults)
-    private var rolls = StockbarRollingDigits.defaultValue
+    @AppStorage private var rolls: Bool
+
+    init(store: UserDefaults) {
+        _rolls = AppStorage(wrappedValue: StockbarRollingDigits.defaultValue, StockbarRollingDigits.key, store: store)
+    }
 
     func body(content: Content) -> some View {
         content.environment(\.stockbarRollingDigits, rolls)

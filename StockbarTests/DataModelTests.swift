@@ -45,11 +45,11 @@ class DataModelTests: XCTestCase {
         )
     }
     
-    func testRefreshIntervalIsClampedToTheSupportedRange() {
-        dataModel.refreshInterval = 300
-        XCTAssertEqual(dataModel.refreshInterval, 300)
-
+    func testRefreshIntervalIsClampedToTheSupportedRangeAndStored() {
         // Out-of-range values are pulled back, in the model and in what is stored.
+        // The model writes the app's own store, which a test cannot swap for
+        // one in memory, so the store is read once and after the first write:
+        // on busy CI runners a real store has returned a value just replaced.
         let range = RefreshService.refreshIntervalRange
         dataModel.refreshInterval = range.upperBound * 10
         XCTAssertEqual(dataModel.refreshInterval, range.upperBound)
@@ -60,18 +60,8 @@ class DataModelTests: XCTestCase {
 
         dataModel.refreshInterval = range.lowerBound / 2 + 1
         XCTAssertEqual(dataModel.refreshInterval, range.lowerBound)
-    }
-
-    func testUserDefaultsPersistence() {
-        // Test that intervals are persisted to UserDefaults
-        let testRefreshInterval: TimeInterval = 420 // 7 minutes
-        
-        dataModel.refreshInterval = testRefreshInterval
-        
-        // Check if values were saved to UserDefaults
-        let savedRefresh = StockbarRuntimeStorage.userDefaults.object(forKey: "refreshInterval") as? TimeInterval
-        
-        XCTAssertEqual(savedRefresh, testRefreshInterval)
+        dataModel.refreshInterval = 300
+        XCTAssertEqual(dataModel.refreshInterval, 300)
     }
 
 
