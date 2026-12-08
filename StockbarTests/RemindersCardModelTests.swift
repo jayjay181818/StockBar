@@ -36,6 +36,10 @@ private final class HeldPromptCenter: StockbarNotificationCentering, @unchecked 
     func removePendingRequests(withIdentifiers identifiers: [String]) async {
         await recorder.removePendingRequests(withIdentifiers: identifiers)
     }
+
+    func setCategories(_ categories: Set<UNNotificationCategory>) { recorder.setCategories(categories) }
+
+    func setDelegate(_ delegate: (any StockbarNotificationCenterDelegating)?) { recorder.setDelegate(delegate) }
 }
 
 /// `RemindersCardModel` on the recording centre and in-memory defaults. Never
