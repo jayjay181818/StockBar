@@ -480,16 +480,16 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         let firstEnd = firstStart.addingTimeInterval(86_400)
         let secondEnd = firstEnd.addingTimeInterval(86_400)
 
-        let day = FolyncLineSeriesKey(symbol: " dftx ", timeRange: .day)
-        let month = FolyncLineSeriesKey(symbol: "DFTX", timeRange: .month)
+        let day = FolyncLineSeriesKey(symbol: " demx ", timeRange: .day)
+        let month = FolyncLineSeriesKey(symbol: "DEMX", timeRange: .month)
         let firstCustom = FolyncLineSeriesKey(
-            symbol: "DFTX", timeRange: .custom, customFrom: firstStart, customTo: firstEnd
+            symbol: "DEMX", timeRange: .custom, customFrom: firstStart, customTo: firstEnd
         )
         let secondCustom = FolyncLineSeriesKey(
-            symbol: "DFTX", timeRange: .custom, customFrom: firstStart, customTo: secondEnd
+            symbol: "DEMX", timeRange: .custom, customFrom: firstStart, customTo: secondEnd
         )
 
-        XCTAssertEqual(day.symbol, "DFTX")
+        XCTAssertEqual(day.symbol, "DEMX")
         XCTAssertNotEqual(day.storageKey, month.storageKey)
         XCTAssertNotEqual(firstCustom.storageKey, secondCustom.storageKey)
     }
@@ -617,7 +617,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
                     etag: "\"c1\""
                 )
             }
-            if request.url?.path == "/api/client/v2/market/symbols/DFTX/history" {
+            if request.url?.path == "/api/client/v2/market/symbols/DEMX/history" {
                 return Self.httpResponse(
                     request,
                     status: request.value(forHTTPHeaderField: "If-None-Match") == "\"h1\"" ? 304 : 200,
@@ -635,40 +635,40 @@ final class FolyncPortfolioSourceTests: XCTestCase {
             tokenProvider: { "test-token-never-cache" }
         )
 
-        let first = try await coordinator.routeOHLC(symbol: "MNMD", period: "1mo", interval: "1d")
+        let first = try await coordinator.routeOHLC(symbol: "MOCK", period: "1mo", interval: "1d")
         guard case .folync(let firstPoints, let firstStatus, let firstMetadata) = first else {
             return XCTFail("Expected Folync OHLC response")
         }
-        XCTAssertEqual(firstPoints.first?.symbol, "DFTX")
+        XCTAssertEqual(firstPoints.first?.symbol, "DEMX")
         XCTAssertNil(firstPoints.first?.volume, "Missing Folync volume must not be converted to a valid zero")
         XCTAssertEqual(firstStatus, .current)
         XCTAssertEqual(firstMetadata.pointCount, 1)
         XCTAssertFalse(firstMetadata.coverageComplete)
         let capabilities = await coordinator.capabilitiesForCurrentSettings()
-        XCTAssertEqual(capabilities?.marketIdentities?.first?.identity.quoteSymbol, "DFTX")
+        XCTAssertEqual(capabilities?.marketIdentities?.first?.identity.quoteSymbol, "DEMX")
         XCTAssertEqual(capabilities?.marketIdentities?.first?.intervals["1h"]?.pointCount, 1)
 
-        let second = try await coordinator.routeOHLC(symbol: "DFTX", period: "1mo", interval: "1d")
+        let second = try await coordinator.routeOHLC(symbol: "DEMX", period: "1mo", interval: "1d")
         guard case .folync(_, let secondStatus, _) = second else {
             return XCTFail("Expected ETag-backed Folync response")
         }
         XCTAssertEqual(secondStatus, .current)
         XCTAssertTrue(stub.requests.contains {
-            $0.url?.path.contains("/DFTX/history") == true
+            $0.url?.path.contains("/DEMX/history") == true
                 && $0.value(forHTTPHeaderField: "If-None-Match") == "\"h1\""
         })
 
         let customFrom = try XCTUnwrap(FolyncSupplementalDateParser.day("2026-06-01"))
         let customTo = try XCTUnwrap(FolyncSupplementalDateParser.day("2026-06-30"))
         _ = try await coordinator.routeOHLC(
-            symbol: "DFTX",
+            symbol: "DEMX",
             period: "1mo",
             interval: "1d",
             from: customFrom,
             to: customTo
         )
         let customRequest = try XCTUnwrap(stub.requests.last {
-            $0.url?.path == "/api/client/v2/market/symbols/DFTX/history"
+            $0.url?.path == "/api/client/v2/market/symbols/DEMX/history"
                 && URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?
                     .queryItems?.contains(URLQueryItem(name: "range", value: "custom")) == true
         })
@@ -679,7 +679,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertTrue(customQuery.contains(URLQueryItem(name: "to", value: "2026-06-30")))
 
         stub.isOffline = true
-        let offline = try await coordinator.routeOHLC(symbol: "MNMD", period: "1mo", interval: "1d")
+        let offline = try await coordinator.routeOHLC(symbol: "MOCK", period: "1mo", interval: "1d")
         guard case .folync(_, let offlineStatus, _) = offline else {
             return XCTFail("Expected last valid Folync cache")
         }
@@ -691,13 +691,13 @@ final class FolyncPortfolioSourceTests: XCTestCase {
             if request.url?.path == "/api/client/v2/capabilities" {
                 return Self.httpResponse(request, status: 304, body: "", etag: "\"c1\"")
             }
-            if request.url?.path == "/api/client/v2/market/symbols/DFTX/history" {
+            if request.url?.path == "/api/client/v2/market/symbols/DEMX/history" {
                 return Self.httpResponse(request, status: 200, body: invalidVolume, etag: "\"h2\"")
             }
             return Self.httpResponse(request, status: 404, body: "{}")
         }
         guard case .folync(_, let invalidStatus, _) = try await coordinator.routeOHLC(
-            symbol: "DFTX", period: "1mo", interval: "1d"
+            symbol: "DEMX", period: "1mo", interval: "1d"
         ) else {
             return XCTFail("An invalid 200 volume must preserve the last valid Folync cache")
         }
@@ -747,7 +747,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
             pollingIntervalSeconds: 60,
             supplemental: .disabled
         ))
-        guard case .legacy = try await coordinator.routeOHLC(symbol: "DFTX", period: "1mo", interval: "1d") else {
+        guard case .legacy = try await coordinator.routeOHLC(symbol: "DEMX", period: "1mo", interval: "1d") else {
             return XCTFail("A disabled route must use the local provider")
         }
         XCTAssertTrue(stub.requests.isEmpty)
@@ -759,7 +759,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
             exchangeRates: false,
             allowLegacyFallback: false
         ))
-        guard case .unavailable = try await coordinator.routeOHLC(symbol: "DFTX", period: "1mo", interval: "1d") else {
+        guard case .unavailable = try await coordinator.routeOHLC(symbol: "DEMX", period: "1mo", interval: "1d") else {
             return XCTFail("An unsupported route without fallback must be unavailable")
         }
 
@@ -770,7 +770,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
             exchangeRates: false,
             allowLegacyFallback: true
         ))
-        guard case .legacy = try await coordinator.routeOHLC(symbol: "DFTX", period: "1mo", interval: "1d") else {
+        guard case .legacy = try await coordinator.routeOHLC(symbol: "DEMX", period: "1mo", interval: "1d") else {
             return XCTFail("An unsupported route with fallback must use one complete local series")
         }
     }
@@ -863,9 +863,9 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         )
 
         guard case .unavailable = try await coordinator.routeOHLC(
-            symbol: "DFTX", period: "1mo", interval: "1d"
+            symbol: "DEMX", period: "1mo", interval: "1d"
         ) else {
-            return XCTFail("An explicit capability list without DFTX must not inherit global readiness")
+            return XCTFail("An explicit capability list without DEMX must not inherit global readiness")
         }
         XCTAssertFalse(stub.requests.contains { $0.url?.path.contains("/history") == true })
     }
@@ -1213,16 +1213,16 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         let snapshot = try FolyncPortfolioDecoder().decodeSnapshot(Data(versionTwoSnapshotJSON.utf8))
         let holding = try XCTUnwrap(snapshot.holdings.first)
 
-        XCTAssertEqual(holding.resolvedCanonicalTicker, "MNMD")
-        XCTAssertEqual(holding.resolvedDisplayTicker, "DFTX")
-        XCTAssertEqual(holding.resolvedAliases, ["MNMD", "DFTX"])
-        XCTAssertEqual(snapshot.preferredAliasMap, ["MNMD": "DFTX"])
+        XCTAssertEqual(holding.resolvedCanonicalTicker, "MOCK")
+        XCTAssertEqual(holding.resolvedDisplayTicker, "DEMX")
+        XCTAssertEqual(holding.resolvedAliases, ["MOCK", "DEMX"])
+        XCTAssertEqual(snapshot.preferredAliasMap, ["MOCK": "DEMX"])
 
         let trade = try XCTUnwrap(snapshot.makeDisplayTrades(overlays: [:]).first)
-        XCTAssertEqual(trade.trade.name, "DFTX")
-        XCTAssertEqual(trade.realTimeInfo.shortName, "Definium Therapeutics · ISA")
-        XCTAssertEqual(trade.sourceIdentity, "all|pf_isa|asset_mnmd")
-        XCTAssertEqual(trade.displayLabel, "DFTX · ISA")
+        XCTAssertEqual(trade.trade.name, "DEMX")
+        XCTAssertEqual(trade.realTimeInfo.shortName, "Demo Therapeutics · ISA")
+        XCTAssertEqual(trade.sourceIdentity, "all|pf_isa|asset_mock")
+        XCTAssertEqual(trade.displayLabel, "DEMX · ISA")
     }
 
     @MainActor
@@ -1327,12 +1327,12 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         )
 
         let trades = snapshot.makeDisplayTrades(overlays: [:])
-        XCTAssertEqual(trades.map(\.trade.name), ["DFTX", "DFTX"])
+        XCTAssertEqual(trades.map(\.trade.name), ["DEMX", "DEMX"])
         XCTAssertEqual(Set(trades.compactMap(\.sourceIdentity)), Set([
-            "all|pf_isa|asset_mnmd",
-            "all|pf_gia|asset_mnmd"
+            "all|pf_isa|asset_mock",
+            "all|pf_gia|asset_mock"
         ]))
-        XCTAssertEqual(Set(trades.compactMap(\.displayLabel)), Set(["DFTX · ISA", "DFTX · GIA"]))
+        XCTAssertEqual(Set(trades.compactMap(\.displayLabel)), Set(["DEMX · ISA", "DEMX · GIA"]))
     }
 
     func testAggregateTrading212FullHistoryUsesShortFolyncDisplayLabel() throws {
@@ -1343,8 +1343,8 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         let snapshot = try FolyncPortfolioDecoder().decodeSnapshot(Data(json.utf8))
         let trade = try XCTUnwrap(snapshot.makeDisplayTrades(overlays: [:]).first)
 
-        XCTAssertEqual(trade.displayLabel, "DFTX · T212 Folync")
-        XCTAssertEqual(trade.realTimeInfo.shortName, "Definium Therapeutics · T212 Folync")
+        XCTAssertEqual(trade.displayLabel, "DEMX · T212 Folync")
+        XCTAssertEqual(trade.realTimeInfo.shortName, "Demo Therapeutics · T212 Folync")
     }
 
     func testFolyncDisplayHidesHoldingsBelowMinimumUnitThreshold() throws {
@@ -1597,8 +1597,8 @@ final class FolyncPortfolioSourceTests: XCTestCase {
 
         // All on-demand and supplemental routes must skip network calls while backing off.
         _ = await coordinator.routePortfolioHistory(range: "1w")
-        _ = try await coordinator.routeOHLC(symbol: "DFTX", period: "1mo", interval: "1d")
-        _ = await coordinator.routeLineHistory(symbol: "DFTX", range: "1m")
+        _ = try await coordinator.routeOHLC(symbol: "DEMX", period: "1mo", interval: "1d")
+        _ = await coordinator.routeLineHistory(symbol: "DEMX", range: "1m")
         _ = await coordinator.routeBenchmarks()
         _ = await coordinator.routeFX()
         XCTAssertEqual(stub.requests.count, requestCountAfter429, "No supplemental route may make network requests during backoff")
@@ -2391,7 +2391,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
             )
             .replacingOccurrences(
                 of: "\"portfolioId\": \"pf_isa\", \"assetId\": \"asset_vod\", \"ticker\": \"VOD\", \"name\": \"Vodafone\"",
-                with: "\"portfolioId\": \"pf_isa\", \"portfolioName\": \"ISA\", \"assetId\": \"asset_mnmd\", \"ticker\": \"MNMD\", \"canonicalTicker\": \"MNMD\", \"displayTicker\": \"DFTX\", \"quoteSymbol\": \"DFTX\", \"aliases\": [\"MNMD\", \"DFTX\"], \"isin\": \"CA60255C8850\", \"name\": \"Definium Therapeutics\""
+                with: "\"portfolioId\": \"pf_isa\", \"portfolioName\": \"ISA\", \"assetId\": \"asset_mock\", \"ticker\": \"MOCK\", \"canonicalTicker\": \"MOCK\", \"displayTicker\": \"DEMX\", \"quoteSymbol\": \"DEMX\", \"aliases\": [\"MOCK\", \"DEMX\"], \"isin\": \"CA00000DEMX0\", \"name\": \"Demo Therapeutics\""
             )
     }
 
@@ -2437,22 +2437,22 @@ final class FolyncPortfolioSourceTests: XCTestCase {
       "benchmarks": [],
       "fx": {"base":"USD","quotes":["GBP","EUR","JPY","CAD","AUD"]},
       "trackedAssets": [{
-        "assetId":"asset_mnmd",
-        "canonicalTicker":"MNMD",
-        "displayTicker":"DFTX",
-        "quoteSymbol":"DFTX",
-        "aliases":["MNMD","DFTX"],
-        "isin":"CA60255C8850"
+        "assetId":"asset_mock",
+        "canonicalTicker":"MOCK",
+        "displayTicker":"DEMX",
+        "quoteSymbol":"DEMX",
+        "aliases":["MOCK","DEMX"],
+        "isin":"CA00000DEMX0"
       }],
-      "trackedSymbols": ["DFTX"],
+      "trackedSymbols": ["DEMX"],
       "marketIdentities": [{
         "identity": {
-          "assetId":"asset_mnmd",
-          "canonicalTicker":"MNMD",
-          "displayTicker":"DFTX",
-          "quoteSymbol":"DFTX",
-          "aliases":["MNMD","DFTX"],
-          "isin":"CA60255C8850"
+          "assetId":"asset_mock",
+          "canonicalTicker":"MOCK",
+          "displayTicker":"DEMX",
+          "quoteSymbol":"DEMX",
+          "aliases":["MOCK","DEMX"],
+          "isin":"CA00000DEMX0"
         },
         "resources": {
           "lineHistory":{"supported":true,"ready":true,"reasonCodes":[]},
@@ -2472,12 +2472,12 @@ final class FolyncPortfolioSourceTests: XCTestCase {
       "generatedAt": "2026-07-13T10:00:00.000Z",
       "resource": "marketSymbolHistory",
       "identity": {
-        "assetId":"asset_mnmd",
-        "canonicalTicker":"MNMD",
-        "displayTicker":"DFTX",
-        "quoteSymbol":"DFTX",
-        "aliases":["MNMD","DFTX"],
-        "isin":"CA60255C8850"
+        "assetId":"asset_mock",
+        "canonicalTicker":"MOCK",
+        "displayTicker":"DEMX",
+        "quoteSymbol":"DEMX",
+        "aliases":["MOCK","DEMX"],
+        "isin":"CA00000DEMX0"
       },
       "range":"1m",
       "interval":"1h",
