@@ -4430,9 +4430,9 @@ final class StockbarActivityPageTests: XCTestCase {
     /// A defaults suite of the test's own, so a kind chosen in one test is
     /// never remembered into another.
     private func ephemeralDefaults() -> UserDefaults {
-        let suite = "activity-tests-\(UUID().uuidString)"
+        let suite = TestDefaultsSuite.makeName("activity-tests-")
         guard let defaults = UserDefaults(suiteName: suite) else { return UserDefaults() }
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        addTeardownBlock { TestDefaultsSuite.remove(suite) }
         return defaults
     }
 
@@ -4504,9 +4504,9 @@ final class StockbarActivityPageTests: XCTestCase {
     }
 
     func testTheKindsAreRememberedAcrossLaunches() throws {
-        let suite = "activity-kinds-\(UUID().uuidString)"
+        let suite = TestDefaultsSuite.makeName("activity-kinds-")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { TestDefaultsSuite.remove(suite) }
         let first = StockbarActivityViewModel(router: ActivityRouterStub(), defaults: defaults, debounce: {})
         XCTAssertEqual(first.kinds, .all)
         first.kinds = StockbarActivityKinds.all.toggling(.interest)
