@@ -4,8 +4,11 @@ import XCTest
 @testable import Stockbar
 
 /// A notification centre for tests. It records what it is asked and never
-/// reaches macOS. Unchecked `Sendable`: every stored property is read and
-/// written only while holding `lock`.
+/// reaches macOS. A request added with a trigger is pending until it is
+/// removed or `deliverPending` fires it; one added with no trigger is
+/// delivered at once and never pending. A failed `add` is recorded but neither
+/// pending nor delivered. Unchecked `Sendable`: every stored property is read
+/// and written only while holding `lock`.
 final class RecordingNotificationCenter: StockbarNotificationCentering, @unchecked Sendable {
     private let lock = NSLock()
     private var _status: UNAuthorizationStatus = .notDetermined
@@ -18,6 +21,11 @@ final class RecordingNotificationCenter: StockbarNotificationCentering, @uncheck
     private var _statusReads = 0
     private var _requestedOptions: [UNAuthorizationOptions] = []
     private var _addedRequests: [UNNotificationRequest] = []
+    private var _failingIdentifiers: Set<String> = []
+    private var _pending: [UNNotificationRequest] = []
+    private var _delivered: [UNNotificationRequest] = []
+    private var _pendingReads = 0
+    private var _removedIdentifiers: [[String]] = []
 
     private func locked<Value>(_ body: () -> Value) -> Value {
         lock.lock()
@@ -58,12 +66,28 @@ final class RecordingNotificationCenter: StockbarNotificationCentering, @uncheck
         set { locked { _beforeAdd = newValue } }
     }
 
+    /// `add` throws for these identifiers; the request is still recorded.
+    var failingIdentifiers: Set<String> {
+        get { locked { _failingIdentifiers } }
+        set { locked { _failingIdentifiers = newValue } }
+    }
+
     var statusReads: Int { locked { _statusReads } }
+    var pendingReads: Int { locked { _pendingReads } }
+    /// The identifiers of each `removePendingRequests` call, in order.
+    var removedIdentifiers: [[String]] { locked { _removedIdentifiers } }
+    /// What is pending now, in the order it was added.
+    var pending: [UNNotificationRequest] { locked { _pending } }
+    /// Requests shown so far: added with no trigger, or fired by `deliverPending`.
+    var delivered: [UNNotificationRequest] { locked { _delivered } }
     var requestedOptions: [UNAuthorizationOptions] { locked { _requestedOptions } }
     var addedRequests: [UNNotificationRequest] { locked { _addedRequests } }
 
     var isUntouched: Bool {
-        locked { _statusReads == 0 && _requestedOptions.isEmpty && _addedRequests.isEmpty }
+        locked {
+            _statusReads == 0 && _requestedOptions.isEmpty && _addedRequests.isEmpty
+                && _pendingReads == 0 && _removedIdentifiers.isEmpty
+        }
     }
 
     func authorizationStatus() async -> UNAuthorizationStatus {
@@ -87,14 +111,56 @@ final class RecordingNotificationCenter: StockbarNotificationCentering, @uncheck
         await beforeAdd?(request.identifier)
         let (callback, error) = locked {
             _addedRequests.append(request)
-            return (_onAdd, _addError)
+            let error: Error? = _failingIdentifiers.contains(request.identifier) ? MadeUpNotificationError() : _addError
+            if error == nil {
+                // The system replaces a pending request with the same identifier.
+                _pending.removeAll { $0.identifier == request.identifier }
+                if request.trigger == nil {
+                    _delivered.append(request)
+                } else {
+                    _pending.append(request)
+                }
+            }
+            return (_onAdd, error)
         }
         callback?()
         if let error { throw error }
     }
+
+    func pendingRequests() async -> [UNNotificationRequest] {
+        locked {
+            _pendingReads += 1
+            return _pending
+        }
+    }
+
+    func removePendingRequests(withIdentifiers identifiers: [String]) async {
+        locked {
+            _removedIdentifiers.append(identifiers)
+            let removed = Set(identifiers)
+            _pending.removeAll { removed.contains($0.identifier) }
+        }
+    }
+
+    /// Fires pending requests, as their time arriving would: each leaves
+    /// pending and is delivered. Not a call the app makes.
+    func deliverPending(_ identifiers: Set<String>? = nil) {
+        locked {
+            let firing = _pending.filter { identifiers?.contains($0.identifier) ?? true }
+            let fired = Set(firing.map(\.identifier))
+            _pending.removeAll { fired.contains($0.identifier) }
+            _delivered.append(contentsOf: firing)
+        }
+    }
+
+    /// Puts a request in pending without recording an `add`, as one left by
+    /// an earlier run would be.
+    func seedPending(_ request: UNNotificationRequest) {
+        locked { _pending.append(request) }
+    }
 }
 
-private struct MadeUpNotificationError: Error {}
+struct MadeUpNotificationError: Error {}
 
 /// Which centre the app uses, and what the inert one answers.
 final class NotificationCenterSeamTests: XCTestCase {

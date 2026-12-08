@@ -2782,6 +2782,76 @@ final class StockbarCalendarTests: XCTestCase {
         XCTAssertEqual(eventReads.count, 4, "a change of currency or holdings, or an appearance, reads again")
     }
 
+    /// Reminders plan from the untrimmed rows; "Next up" is those rows trimmed.
+    func testSavedUpcomingRowsAreNextUpUntrimmed() async throws {
+        let saved = SavedCalendarStandIn()
+        await saved.save(F.response(folyncEvents), for: IncomeFigures.query(today: F.today))
+        await saved.save([try events("ULVR.L", earnings: "2026-11-23")])
+        let identity: @MainActor (Double, String) -> Double? = { amount, _ in amount }
+
+        let upcoming = await StockbarNextUpModel.savedUpcomingRows(folyncInputs, today: F.today, currency: "GBP",
+                                                                   convert: identity, dividends: saved, events: saved)
+        let next = await StockbarNextUpModel.read(folyncInputs, today: F.today, currency: "GBP",
+                                                  convert: identity, dividends: saved, events: saved)
+        XCTAssertEqual(next.map(\.id), ["e1#ex", "ULVR.L#earnings", "e3#pay"], "Next up unchanged")
+        XCTAssertEqual(next, CalendarFigures.nextUp(upcoming, today: F.today))
+        let fortnight = CalendarFigures.adding(days: CalendarFigures.nextUpDays, to: F.today)
+        XCTAssertTrue(upcoming.contains { $0.id == "e1#pay" && $0.day > fortnight },
+                      "ULVR's payment on 11 December, past the fourteen days, is kept")
+        XCTAssertGreaterThan(upcoming.count, next.count)
+        XCTAssertTrue(upcoming.allSatisfy { $0.day >= F.today })
+
+        // A local portfolio: the estimate's rows, untrimmed too.
+        await saved.save(try localAnswers())
+        let local = await StockbarNextUpModel.savedUpcomingRows(localInputs, today: F.today, currency: "GBP",
+                                                                convert: { [weak self] amount, currency in
+                                                                    self?.convert(amount, currency)
+                                                                }, dividends: saved, events: saved)
+        XCTAssertTrue(local.contains { $0.symbol == "ALPHA" && $0.kind == .payment && $0.day > fortnight },
+                      "ALPHA's payment on 10 December is kept")
+    }
+
+    /// The reminders' daily fetch asks for exactly what Upcoming asks for:
+    /// unforced, one call at a time, never past earnings.
+    func testTheReminderFetchAsksOnlyWhatUpcomingAsks() async {
+        let router = PolicyRouterStandIn(response: F.response(folyncEvents))
+        let provider = EventsProviderStandIn()
+        await ReminderScheduler.fetchUpcoming(folyncInputs, today: F.today, router: router, events: provider,
+                                              eventsAllowed: true)
+        var requests = await router.requests
+        XCTAssertEqual(requests, [.init(query: IncomeFigures.query(today: F.today).cacheKey, forceRefresh: false)])
+        var calls = await provider.calls
+        XCTAssertEqual(calls.map(\.symbols), [["ULVR.L"]], "the holdings' Yahoo symbols only")
+        XCTAssertEqual(calls.map(\.forceRefresh), [false])
+
+        // Another portfolio while Folync is on: nothing.
+        let other = StockbarCalendarInputs(isFolyncEnabled: true, isFolyncPortfolio: false,
+                                           holdings: localInputs.holdings, localHoldings: localInputs.localHoldings)
+        await ReminderScheduler.fetchUpcoming(other, today: F.today, router: router, events: provider,
+                                              eventsAllowed: true)
+        requests = await router.requests
+        calls = await provider.calls
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(calls.count, 1)
+
+        // Folync off: one events call for the local holdings.
+        await ReminderScheduler.fetchUpcoming(localInputs, today: F.today, router: router, events: provider,
+                                              eventsAllowed: true)
+        calls = await provider.calls
+        XCTAssertEqual(calls.last?.symbols, ["ALPHA", "BETA"])
+        XCTAssertEqual(calls.map(\.forceRefresh), [false, false])
+        requests = await router.requests
+        XCTAssertEqual(requests.count, 1, "no dividends query without Folync")
+
+        // Events cannot be had in this run: no events call.
+        await ReminderScheduler.fetchUpcoming(localInputs, today: F.today, router: router, events: provider,
+                                              eventsAllowed: false)
+        calls = await provider.calls
+        XCTAssertEqual(calls.count, 2)
+        let history = await provider.historyCalls
+        XCTAssertTrue(history.isEmpty, "never past earnings")
+    }
+
     // MARK: Requests
 
     func testCalendarAndIncomeShareOneDividendsRequest() async throws {
