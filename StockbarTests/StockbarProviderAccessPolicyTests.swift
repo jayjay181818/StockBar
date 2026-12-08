@@ -253,14 +253,14 @@ final class StockbarProviderAccessPolicyTests: XCTestCase {
     }
 
     func testEnabledFolyncHistoryRoutesSuppressOnlyRepresentedLegacyBackfills() {
-        let symbols = ["DFTX", "HELP", "AAPL", "^FTSE", "^GSPC"]
+        let symbols = ["DEMX", "HELP", "AAPL", "^FTSE", "^GSPC"]
 
         XCTAssertEqual(
             DataModel.filterFolyncRoutedHistoryBackfills(
                 from: symbols,
                 lineHistoryActive: true,
                 benchmarkDataActive: true,
-                folyncHistorySymbols: ["DFTX", "MNMD", "HELP", "CYBN"],
+                folyncHistorySymbols: ["DEMX", "MOCK", "HELP", "CYBN"],
                 folyncBenchmarkSymbols: ["^FTSE", "^GSPC"]
             ),
             ["AAPL"]
@@ -268,14 +268,14 @@ final class StockbarProviderAccessPolicyTests: XCTestCase {
     }
 
     func testDisabledFolyncHistoryRoutesPreserveLegacyBackfills() {
-        let symbols = ["DFTX", "AAPL", "^FTSE"]
+        let symbols = ["DEMX", "AAPL", "^FTSE"]
 
         XCTAssertEqual(
             DataModel.filterFolyncRoutedHistoryBackfills(
                 from: symbols,
                 lineHistoryActive: false,
                 benchmarkDataActive: false,
-                folyncHistorySymbols: ["DFTX"],
+                folyncHistorySymbols: ["DEMX"],
                 folyncBenchmarkSymbols: ["^FTSE"]
             ),
             symbols

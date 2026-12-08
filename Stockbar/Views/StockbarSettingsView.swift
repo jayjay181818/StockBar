@@ -228,6 +228,28 @@ struct StockbarSettingsView: View {
             }
         }
 
+        StockbarSettingsSection(
+            "Menu Bar Schedule",
+            footer: "When each stock's own item is shown. A holding can have its own schedule: "
+                + "use the clock beside its Menu Bar switch in Holdings. The portfolio item isn't affected."
+        ) {
+            ForEach(MenuBarScheduleMarket.allCases, id: \.self) { market in
+                let schedule = dataModel.menuBarSchedules.marketSchedule(market)
+                StockbarSettingsRow(market.title) {
+                    MenuBarMarketScheduleButton(dataModel: dataModel, market: market)
+                } detail: {
+                    TimelineView(.everyMinute) { context in
+                        Text(schedule == .always
+                             ? MenuBarScheduleText.summary(schedule, market: market)
+                             : MenuBarScheduleText.summary(schedule, market: market) + " · "
+                                + MenuBarScheduleText.status(
+                                    MenuBarSchedulePolicy.evaluate(schedule, market: market, at: context.date),
+                                    now: context.date))
+                    }
+                }
+            }
+        }
+
         StockbarSettingsSection("Portfolio Menu Bar") {
             StockbarSettingsRow("Preview") {
                 MenuBarPreview(text: dataModel.portfolioMenuBarDisplaySettings.samplePreview())

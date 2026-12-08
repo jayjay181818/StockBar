@@ -19,9 +19,9 @@ Holdings, gains, dividends, earnings dates, charts, alerts and analytics in a na
 </div>
 
 <p align="center">
-  <img src="Docs/images/overview.jpg" alt="Stockbar's Overview in dark mode: the sidebar, the total value with today's and one-week change, a portfolio value chart, a card showing what the total is made of, and the selected position" width="900">
+  <img src="Docs/images/overview.png" alt="Stockbar's Overview in dark mode: the sidebar, the total value with today's change, the day's portfolio chart, a summary, and the selected position" width="900">
   <br>
-  <sub>Overview, showing a made-up demo portfolio.</sub>
+  <sub>Overview in Stockbar 3.9.1.</sub>
 </p>
 
 ## ✨ Highlights
@@ -31,13 +31,46 @@ Holdings, gains, dividends, earnings dates, charts, alerts and analytics in a na
 | 📈 **Menu bar first** | Portfolio total and per-stock items in the menu bar, each with a chart popover. The portfolio popover shows movers for the selected period and upcoming events. |
 | 🗂️ **One window for everything** | Overview, Holdings, Activity, Alerts, Charts, Income, Calendar, Trades, Risk, Allocation, Data Health, Backups, Diagnostics and Settings in one see-through window with a floating sidebar. |
 | 💷 **Income and dates** | Dividends expected and received, and a calendar of dividend and earnings dates. |
-| 🏦 **Bring your own source** | Manual holdings and watchlists, read-only Trading 212 broker sync, or a self-hosted Folync portfolio, which Stockbar only reads. |
+| 🏦 **Bring your own source** | Manual holdings and watchlists, or read-only Trading 212 broker sync. Stockbar can also read a self-hosted Folync portfolio, a private project not yet released to the public. |
 | 🌍 **Multi-currency** | USD, GBP, EUR, JPY, CAD and AUD totals, with UK pence (GBX) handled once and correctly. |
 | 🔔 **Alerts** | Price above or below a level, or a percentage move, delivered as macOS notifications. |
 | 🧮 **Analytics** | Value at risk, Sharpe and Sortino, drawdowns, correlation, sector allocation and attribution. |
 | 🐍 **Sets itself up** | Stockbar installs its own Python for market data. Nothing needs installing first. |
 | 🔄 **Updates itself** | Stable, Testing and Experimental channels, straight from GitHub releases. Every update is signature-checked. |
 | 🔒 **Private by design** | Data stays on your Mac, credentials stay in the Keychain, and logs are redacted. |
+
+## 📸 Screenshots
+
+<p align="center">
+  <img src="Docs/images/menubar-items.png" alt="Two Stockbar items in the menu bar: a stock with its price and today's change, and the portfolio total with today's change" width="344">
+  <br><sub>A stock item and the portfolio item in the menu bar</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="32%" align="center" valign="top">
+      <img src="Docs/images/portfolio-popover.png" alt="The portfolio popover from the menu bar: total value and today's change, the day's chart with a dotted Last close line, Today, 1 week and 1 month buttons, today's movers as bars, total return and cost basis" width="260">
+      <br><sub>The portfolio popover</sub>
+      <br><br>
+      <img src="Docs/images/stock-popover.png" alt="A stock's popover: its price and today's change, a 24-hour chart against the S&P 500, market value, total P&L, 1D P&L, and units with average cost" width="260">
+      <br><sub>A stock's popover</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="Docs/images/holdings.png" alt="Holdings: net value, total gains and tracked symbols, then a table of each holding's price, value, weight, today's change, total gain and menu bar switch" width="560">
+      <br><sub>Holdings</sub>
+      <br><br>
+      <img src="Docs/images/charts.png" alt="Charts: the portfolio value over one day, with performance metrics below" width="560">
+      <br><sub>Charts</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="Docs/images/allocation.png" alt="Allocation: sector allocation as a ring chart with each sector's value, share and day change, a diversification score, and how the holdings move together" width="440">
+      <img src="Docs/images/risk.png" alt="Risk: volatility, Sharpe and Sortino ratios, the worst fall, a chart of how far below its peak the portfolio has been, value at risk and falls of more than 5%" width="440">
+      <br><sub>Allocation and Risk</sub>
+    </td>
+  </tr>
+</table>
 
 ## 🚀 Quick start
 
@@ -103,12 +136,13 @@ Stockbar looks for a new version about once a day and offers it with its release
 
 ### 📊 Menu bar
 - The portfolio item shows total value and today's change, with a popover chart (Today, 1 week, 1 month), movers for that period and Next up. With Folync, the popover's total P&L is measured against net deposits by default, or against cost basis (Settings → General → Measure P&L Against).
-- Per-stock items have their own display modes or a custom template (`{symbol} {price} {arrow}{changePct}`), plus a popover with an optional S&P 500 or FTSE 100 benchmark line.
+- Per-stock items have their own display modes or a custom template (`{symbol} {price} {arrow}{changePct}`), plus a popover with an optional S&P 500 or FTSE 100 benchmark line. A US share shows its overnight price in both, marked **Overnight**.
 - Stock items can be limited to times when an external display is connected.
+- Stock items can follow a schedule: London shares, US shares and other listings each have one, and any holding can have its own. **Market hours** follows the exchange's calendar, so weekends, holidays and half days need no setting, with a chosen time before the open and after the close. US shares can follow pre-market and after-hours, and London and US shares can stay **around the clock** until 20:00 New York on Friday, the end of US after-hours (01:00 on Saturday in the UK for most of the year). **Custom times** sets days of the week and two clock times, which may run past midnight.
 
 ### 🏦 Trading 212 and Folync
 - **Trading 212:** read-only API Key + Secret in the Keychain. Test Connection and Preview Import run before anything is linked. Auto-sync runs every 5 minutes by default. Trading is never supported or needed.
-- **Folync:** a self-hosted, authoritative portfolio source, read-only in Stockbar: transactions are added and changed in Folync itself. Optional history, candles, benchmarks and FX, and the Income, Trades and Activity pages, each with its own switch. Local holdings are kept aside and restored when you switch back.
+- **Folync:** a self-hosted, authoritative portfolio source, read-only in Stockbar: transactions are added and changed in Folync itself. Optional history, candles, benchmarks and FX, and the Income, Trades and Activity pages, each with its own switch. Local holdings are kept aside and restored when you switch back. Folync is a private project that hasn't been released to the public yet. Stockbar doesn't need it: manual holdings or a Trading 212 account, with market data from Yahoo Finance (and optionally FMP or Twelve Data), work on their own. Only the Activity and Trades pages need Folync.
 
 ### 📈 Market data and charts
 - yfinance is the primary market-data provider. Financial Modeling Prep and Twelve Data are fallbacks.
@@ -146,6 +180,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 - Trading/order execution is not supported and is never required.
 
 #### Folync Portfolio Source
+- Folync is a private project that hasn't been released to the public yet. Everything below applies only if you run a Folync server; without one, use manual holdings or Trading 212.
 - Stockbar can use a self-hosted Folync instance as the authoritative read-only source for portfolio holdings, valuation, cash, P/L, freshness, and history.
 - Setup is explicit: enter an HTTPS Folync URL and dedicated client token, test the connection, select a portfolio or `All portfolios`, preview it, then activate.
 - Folync tokens are stored in macOS Keychain. Plain HTTP is accepted only for `localhost` and `127.0.0.1` development endpoints.
@@ -175,7 +210,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 - After a relaunch, if memory-only samples are sparse, stock dropdowns request missing 1D symbol and benchmark history, then refresh the open chart when the snapshots arrive.
 - The portfolio dropdown `1D` reconstructs the current portfolio over the last 24 hours from current holdings plus available symbol snapshots/live samples, with missing symbol history fetched in the background when coverage is thin.
 - Menu bar values update from Trading 212 broker sync for linked holdings, from Folync when it is the portfolio source, and from market-data refreshes for manual/watchlist symbols.
-- Stock items can be limited to times when an external display is connected (Settings → Menu Bar → Menu Bar Visibility).
+- Stock items can be limited to times when an external display is connected (Settings → Menu Bar → Menu Bar Visibility), and to the times their schedule allows (Settings → Menu Bar → Menu Bar Schedule, or the clock beside a holding's Menu Bar switch in Holdings).
 
 #### Settings
 - Embedded Settings section in the main Stockbar window with tabs: General, Menu Bar, Appearance, Connections, Refresh, and Advanced, each a set of cards at the page's full width.
@@ -206,7 +241,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 | **yfinance** (Yahoo Finance) | Quotes, history and OHLC; the primary provider. Dividend and earnings dates, and dividends for a local or Trading 212 portfolio's Income estimate | None |
 | **Financial Modeling Prep**, **Twelve Data** | Fallback quotes and history | API key in the Keychain |
 | **Trading 212** | Read-only linked broker positions, value and P/L | API Key + Secret in the Keychain |
-| **Folync** (self-hosted) | Authoritative portfolio, read-only; optional history, candles, benchmarks and FX; dividends, transactions and trade analysis | Client token in the Keychain |
+| **Folync** (self-hosted; private, not yet public) | Authoritative portfolio, read-only; optional history, candles, benchmarks and FX; dividends, transactions and trade analysis | Client token in the Keychain |
 
 Market-data providers run in Stockbar's own Python. Trading 212 and Folync work without it.
 
@@ -292,7 +327,7 @@ Trading 212 setup is read-only until you explicitly link matched holdings. Previ
 #### Holdings
 - **Price** shows the latest display price for the position source.
 - **Value** is current price multiplied by units.
-- **Today** compares current price with previous close.
+- **Today** is Folync's own figure with a Folync portfolio, otherwise the change since the holding's last official close (see *What "today" means* in the [User Guide](Docs/UserGuide.md)).
 - **Weight** is the holding's share of the portfolio: Folync's own figure with a Folync portfolio, otherwise the holding's value as a share of the net value.
 - **Total gain** compares current price with normalized average cost.
 - The Amounts / Percent switch sets both Today and Total gain. Clicking the Instrument, Price or Weight header sorts the table.
@@ -382,7 +417,7 @@ Trading 212 setup is read-only until you explicitly link matched holdings. Previ
 #### Menu Bar Item Missing
 - The portfolio item is off until you turn on Settings → Menu Bar → **Show portfolio total in the menu bar**.
 - A full menu bar, the notch, or a menu-bar manager can hide the portfolio item. Check the manager's hidden section first.
-- Stock items also hide when **Only with an external display** is on and no external display is connected.
+- Stock items also hide when **Only with an external display** is on and no external display is connected, or outside the times their menu bar schedule allows (Settings → Menu Bar → Menu Bar Schedule; a filled clock in Holdings marks a holding with its own schedule).
 
 #### Logs
 - Diagnostics shows redacted logs. **Clear Logs** asks for confirmation and offers to export a copy first.
@@ -431,7 +466,18 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.9.0 (current) — Portfolio redesign, activity and income
+### 🆕 Version 3.9.2 (current) — Menu bar schedule
+
+- **Menu bar schedule**: choose when stock items are shown in the menu bar, for London shares, US shares and other listings, or for one holding. **Market hours** follows the exchange's calendar, with a chosen time before the open and after the close. US shares can follow pre-market and after-hours. London and US shares can stay **around the clock** until 20:00 New York on Friday. **Custom times** sets days of the week and two clock times. Every item is still shown at all times until you choose a schedule.
+- See [Changelogs/release_notes_v3.9.2.md](./Changelogs/release_notes_v3.9.2.md).
+
+### Version 3.9.1: Today from the last close, and overnight prices
+
+- **Today's change** for a local or Trading 212 portfolio runs from the last official close: the later of the New York and London closes, with each market's holidays and short days. Before New York opens, a US share shows about no change instead of the previous session's move. The Today graph's dotted line is labelled **Last close**.
+- **Overnight prices**: a US share's menu-bar item and popover show its overnight price from the 24-hour trading venues, marked **Overnight**, without changing today's change.
+- See [Changelogs/release_notes_v3.9.1.md](./Changelogs/release_notes_v3.9.1.md).
+
+### Version 3.9.0: Portfolio redesign, activity and income
 
 - The redesigned window adds Activity, Trades, Income and Calendar. The Overview and portfolio popover show upcoming dividends and earnings.
 - Switch between Today, 1 week and 1 month to see the portfolio change and each holding’s move. Folync loads multiple holdings together and reuses recently confirmed history when you return to a period.
@@ -590,6 +636,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: November 28, 2026 · Version 3.9.0</sub>
+<sub>Last updated: December 8, 2026 · Version 3.9.2</sub>
 
 </div>

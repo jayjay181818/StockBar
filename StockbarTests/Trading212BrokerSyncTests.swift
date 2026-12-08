@@ -672,10 +672,10 @@ final class Trading212BrokerSyncTests: XCTestCase {
             positions: [link]
         )
         let unrelated = makeBrokerOnlyRow(
-            instrumentId: "US:MNMD",
-            providerTicker: "MNMD_US_EQ",
-            displaySymbol: "MNMD",
-            displayName: "Definium Therapeutics",
+            instrumentId: "US:MOCK",
+            providerTicker: "MOCK_US_EQ",
+            displaySymbol: "MOCK",
+            displayName: "Demo Therapeutics",
             quantity: 50,
             averagePrice: 25,
             brokerPrice: 30,
@@ -1074,17 +1074,17 @@ final class Trading212BrokerSyncTests: XCTestCase {
     func testBrokerOnlyImportPlannerSkipsProviderTickerAlreadyLinkedUnderAlias() {
         let linkedAt = Date(timeIntervalSince1970: 100)
         let existingLink = makeLink(
-            instrumentId: "US:DFTX",
-            providerTicker: "MNMD_US_EQ",
-            manualSymbol: "DFTX",
+            instrumentId: "US:DEMX",
+            providerTicker: "MOCK_US_EQ",
+            manualSymbol: "DEMX",
             manualCurrency: "USD",
             linkedAt: linkedAt
         )
         let row = makeBrokerOnlyRow(
-            instrumentId: "US:MNMD",
-            providerTicker: "MNMD_US_EQ",
-            displaySymbol: "MNMD",
-            displayName: "Definium Therapeutics",
+            instrumentId: "US:MOCK",
+            providerTicker: "MOCK_US_EQ",
+            displaySymbol: "MOCK",
+            displayName: "Demo Therapeutics",
             quantity: 50,
             averagePrice: 25.2294,
             brokerPrice: 25,
@@ -1093,7 +1093,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
 
         let plan = Trading212BrokerOnlyImportPlanner().plan(
             existingTrades: [
-                Trade(name: "DFTX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))
+                Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))
             ],
             existingLinks: BrokerLinkStoreSnapshot(
                 schemaVersion: 1,
@@ -1106,7 +1106,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
 
         XCTAssertTrue(plan.records.isEmpty)
-        XCTAssertEqual(plan.skippedRows, ["MNMD_US_EQ: provider position already linked as DFTX"])
+        XCTAssertEqual(plan.skippedRows, ["MOCK_US_EQ: provider position already linked as DEMX"])
     }
 
     func testBrokerLinkStoreCollapsesRenamedInstrumentByProviderTicker() async throws {
@@ -1117,11 +1117,11 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let account = makeAccount()
         let first = BrokerLinkedPosition(
             brokerAccountKey: account.brokerAccountKey,
-            instrumentId: "US:DFTX",
-            displaySymbol: "DFTX",
-            displayName: "Definium Therapeutics",
-            providerTicker: "MNMD_US_EQ",
-            manualSymbol: "DFTX",
+            instrumentId: "US:DEMX",
+            displaySymbol: "DEMX",
+            displayName: "Demo Therapeutics",
+            providerTicker: "MOCK_US_EQ",
+            manualSymbol: "DEMX",
             manualQuantityAtLink: 50,
             brokerQuantityAtLink: 50,
             manualAverageCostAtLink: 25.2294,
@@ -1131,11 +1131,11 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
         let renamed = BrokerLinkedPosition(
             brokerAccountKey: account.brokerAccountKey,
-            instrumentId: "US:MNMD",
-            displaySymbol: "MNMD",
-            displayName: "Definium Therapeutics",
-            providerTicker: "MNMD_US_EQ",
-            manualSymbol: "MNMD",
+            instrumentId: "US:MOCK",
+            displaySymbol: "MOCK",
+            displayName: "Demo Therapeutics",
+            providerTicker: "MOCK_US_EQ",
+            manualSymbol: "MOCK",
             manualQuantityAtLink: 50,
             brokerQuantityAtLink: 50,
             manualAverageCostAtLink: 25.2294,
@@ -1150,8 +1150,8 @@ final class Trading212BrokerSyncTests: XCTestCase {
 
         XCTAssertEqual(snapshot.schemaVersion, 2)
         XCTAssertEqual(snapshot.positions.count, 1)
-        XCTAssertEqual(snapshot.positions[0].manualSymbol, "DFTX")
-        XCTAssertEqual(snapshot.positions[0].instrumentId, "US:MNMD")
+        XCTAssertEqual(snapshot.positions[0].manualSymbol, "DEMX")
+        XCTAssertEqual(snapshot.positions[0].instrumentId, "US:MOCK")
         XCTAssertEqual(snapshot.positions[0].linkedAt, Date(timeIntervalSince1970: 100))
         XCTAssertEqual(snapshot.positions[0].updatedAt, Date(timeIntervalSince1970: 200))
     }
@@ -1159,25 +1159,25 @@ final class Trading212BrokerSyncTests: XCTestCase {
     func testPreviewReconcilesRenamedDisplaySymbolThroughExistingProviderLink() throws {
         let linkedAt = Date(timeIntervalSince1970: 100)
         let link = makeLink(
-            instrumentId: "US:DFTX",
-            providerTicker: "MNMD_US_EQ",
-            manualSymbol: "DFTX",
+            instrumentId: "US:DEMX",
+            providerTicker: "MOCK_US_EQ",
+            manualSymbol: "DEMX",
             manualCurrency: "USD",
             linkedAt: linkedAt
         )
         let row = makeBrokerOnlyRow(
-            instrumentId: "US:MNMD",
-            providerTicker: "MNMD_US_EQ",
-            displaySymbol: "MNMD",
-            displayName: "Definium Therapeutics",
+            instrumentId: "US:MOCK",
+            providerTicker: "MOCK_US_EQ",
+            displaySymbol: "MOCK",
+            displayName: "Demo Therapeutics",
             quantity: 50,
             averagePrice: 25.2294,
             brokerPrice: 25,
             currentValue: 1_250
         )
         let holding = Trading212ManualHoldingSnapshot(
-            symbol: "DFTX",
-            displayName: "Definium Therapeutics",
+            symbol: "DEMX",
+            displayName: "Demo Therapeutics",
             quantity: 50,
             averageCost: 25.2294,
             currency: "USD",
@@ -1194,9 +1194,9 @@ final class Trading212BrokerSyncTests: XCTestCase {
             existingManualHoldings: [holding]
         )
 
-        XCTAssertEqual(reconciled.manualMatch?.symbol, "DFTX")
+        XCTAssertEqual(reconciled.manualMatch?.symbol, "DEMX")
         XCTAssertEqual(reconciled.conflictStatus, .manualHoldingMatch)
-        XCTAssertTrue(reconciled.warnings.contains("Matched existing Trading 212 provider identity to DFTX."))
+        XCTAssertTrue(reconciled.warnings.contains("Matched existing Trading 212 provider identity to DEMX."))
     }
 
     func testPreviewMatchesManualHoldingThroughKnownFolyncAlias() throws {
@@ -1204,17 +1204,17 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { TestDefaultsSuite.remove(suiteName) }
         let identityStore = InstrumentAliasStore(defaults: defaults)
-        identityStore.merge(["MNMD": "DFTX"])
+        identityStore.merge(["MOCK": "DEMX"])
 
         let row = Trading212ImportPreviewRow.make(
             account: makeAccount(),
-            position: makeRawPosition(ticker: "MNMD_US_EQ", isin: nil),
-            resolution: makeResolution(displaySymbol: "MNMD", isin: nil),
-            existingManualHoldings: [makeManualHolding(symbol: "DFTX")],
+            position: makeRawPosition(ticker: "MOCK_US_EQ", isin: nil),
+            resolution: makeResolution(displaySymbol: "MOCK", isin: nil),
+            existingManualHoldings: [makeManualHolding(symbol: "DEMX")],
             identityStore: identityStore
         )
 
-        XCTAssertEqual(row.manualMatch?.symbol, "DFTX")
+        XCTAssertEqual(row.manualMatch?.symbol, "DEMX")
         XCTAssertEqual(row.conflictStatus, .manualHoldingMatch)
     }
 
@@ -1223,51 +1223,51 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { TestDefaultsSuite.remove(suiteName) }
         let identityStore = InstrumentAliasStore(defaults: defaults)
-        identityStore.mergeISIN("CA60255C8850", displaySymbol: "DFTX")
+        identityStore.mergeISIN("CA00000DEMX0", displaySymbol: "DEMX")
 
         let row = Trading212ImportPreviewRow.make(
             account: makeAccount(),
-            position: makeRawPosition(ticker: "MNMD_US_EQ", isin: "CA60255C8850"),
-            resolution: makeResolution(displaySymbol: "MNMD", isin: "CA60255C8850"),
-            existingManualHoldings: [makeManualHolding(symbol: "DFTX")],
+            position: makeRawPosition(ticker: "MOCK_US_EQ", isin: "CA00000DEMX0"),
+            resolution: makeResolution(displaySymbol: "MOCK", isin: "CA00000DEMX0"),
+            existingManualHoldings: [makeManualHolding(symbol: "DEMX")],
             identityStore: identityStore
         )
 
-        XCTAssertEqual(row.manualMatch?.symbol, "DFTX")
+        XCTAssertEqual(row.manualMatch?.symbol, "DEMX")
         XCTAssertEqual(row.conflictStatus, .manualHoldingMatch)
     }
 
     func testAliasMigrationKeepsOneEconomicPositionAndRemapsDependentState() throws {
         let links = makeAliasDuplicateLinks()
         let alerts = [
-            AliasMigrationAlert(id: UUID(), symbol: "DFTX", alertType: "price", condition: "Above", threshold: 30, isEnabled: true, createdAt: Date(timeIntervalSince1970: 1), lastTriggered: nil),
-            AliasMigrationAlert(id: UUID(), symbol: "MNMD", alertType: "price", condition: "Above", threshold: 30, isEnabled: true, createdAt: Date(timeIntervalSince1970: 2), lastTriggered: Date(timeIntervalSince1970: 3))
+            AliasMigrationAlert(id: UUID(), symbol: "DEMX", alertType: "price", condition: "Above", threshold: 30, isEnabled: true, createdAt: Date(timeIntervalSince1970: 1), lastTriggered: nil),
+            AliasMigrationAlert(id: UUID(), symbol: "MOCK", alertType: "price", condition: "Above", threshold: 30, isEnabled: true, createdAt: Date(timeIntervalSince1970: 2), lastTriggered: Date(timeIntervalSince1970: 3))
         ]
         let trades = [
-            Trade(name: "DFTX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD", costCurrency: "USD"), showInMenuBar: false),
-            Trade(name: "MNMD", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD", costCurrency: "USD")),
+            Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD", costCurrency: "USD"), showInMenuBar: false),
+            Trade(name: "MOCK", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD", costCurrency: "USD")),
             Trade(name: "HELP", position: Position(unitSize: "113", positionAvgCost: "5.39238938", currency: "USD", costCurrency: "USD"), showInMenuBar: false),
             Trade(name: "CYBN", position: Position(unitSize: "113", positionAvgCost: "5.39238938", currency: "USD", costCurrency: "USD"))
         ]
 
         let result = InstrumentAliasRepairPlanner().plan(
             trades: trades,
-            tradingInfoBySymbol: ["DFTX": TradingInfo(), "MNMD": TradingInfo(), "HELP": TradingInfo(), "CYBN": TradingInfo()],
+            tradingInfoBySymbol: ["DEMX": TradingInfo(), "MOCK": TradingInfo(), "HELP": TradingInfo(), "CYBN": TradingInfo()],
             links: links,
-            displayOrder: ["MNMD", "DFTX", "CYBN", "HELP"],
+            displayOrder: ["MOCK", "DEMX", "CYBN", "HELP"],
             alerts: alerts
         )
 
-        XCTAssertEqual(result.repairedTrades.map(\.name), ["DFTX", "HELP"])
+        XCTAssertEqual(result.repairedTrades.map(\.name), ["DEMX", "HELP"])
         XCTAssertEqual(result.repairedTrades.map(\.position.unitSize), [50, 113])
         XCTAssertEqual(result.repairedTrades.map(\.showInMenuBar), [false, false])
         XCTAssertEqual(result.repairedLinks.schemaVersion, 2)
         XCTAssertEqual(result.repairedLinks.positions.count, 2)
-        XCTAssertEqual(Set(result.repairedLinks.positions.map(\.manualSymbol)), Set(["DFTX", "HELP"]))
-        XCTAssertEqual(result.displayOrder, ["DFTX", "HELP"])
-        XCTAssertEqual(result.aliases, ["CYBN": "HELP", "MNMD": "DFTX"])
+        XCTAssertEqual(Set(result.repairedLinks.positions.map(\.manualSymbol)), Set(["DEMX", "HELP"]))
+        XCTAssertEqual(result.displayOrder, ["DEMX", "HELP"])
+        XCTAssertEqual(result.aliases, ["CYBN": "HELP", "MOCK": "DEMX"])
         XCTAssertEqual(result.alerts.count, 1)
-        XCTAssertEqual(result.alerts[0].symbol, "DFTX")
+        XCTAssertEqual(result.alerts[0].symbol, "DEMX")
         XCTAssertEqual(result.alerts[0].lastTriggered, Date(timeIntervalSince1970: 3))
         XCTAssertTrue(result.quarantinedProviderKeys.isEmpty)
 
@@ -1282,61 +1282,61 @@ final class Trading212BrokerSyncTests: XCTestCase {
     }
 
     func testAliasMigrationQuarantinesEconomicallyDifferentPositions() {
-        let links = makeAliasDuplicateLinks().positions.filter { $0.providerTicker == "MNMD_US_EQ" }
+        let links = makeAliasDuplicateLinks().positions.filter { $0.providerTicker == "MOCK_US_EQ" }
         let snapshot = BrokerLinkStoreSnapshot(schemaVersion: 1, updatedAt: Date(), accounts: [], positions: links)
         let trades = [
-            Trade(name: "DFTX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD")),
-            Trade(name: "MNMD", position: Position(unitSize: "51", positionAvgCost: "25.2294", currency: "USD"))
+            Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD")),
+            Trade(name: "MOCK", position: Position(unitSize: "51", positionAvgCost: "25.2294", currency: "USD"))
         ]
 
         let result = InstrumentAliasRepairPlanner().plan(
             trades: trades,
             tradingInfoBySymbol: [:],
             links: snapshot,
-            displayOrder: ["DFTX", "MNMD"],
+            displayOrder: ["DEMX", "MOCK"],
             alerts: []
         )
 
         XCTAssertFalse(result.didChange)
-        XCTAssertEqual(result.repairedTrades.map(\.name), ["DFTX", "MNMD"])
+        XCTAssertEqual(result.repairedTrades.map(\.name), ["DEMX", "MOCK"])
         XCTAssertEqual(result.quarantinedProviderKeys.count, 1)
     }
 
     func testAliasMigrationUsesCachedFolyncDisplayIdentityOverEarliestLinkSymbol() {
         let earlyCanonical = makeLink(
-            instrumentId: "US:MNMD",
-            providerTicker: "MNMD_US_EQ",
-            manualSymbol: "MNMD",
+            instrumentId: "US:MOCK",
+            providerTicker: "MOCK_US_EQ",
+            manualSymbol: "MOCK",
             manualCurrency: "USD",
             linkedAt: Date(timeIntervalSince1970: 1)
         )
         let laterDisplay = makeLink(
-            instrumentId: "US:DFTX",
-            providerTicker: "MNMD_US_EQ",
-            manualSymbol: "DFTX",
+            instrumentId: "US:DEMX",
+            providerTicker: "MOCK_US_EQ",
+            manualSymbol: "DEMX",
             manualCurrency: "USD",
             linkedAt: Date(timeIntervalSince1970: 2)
         )
         let result = InstrumentAliasRepairPlanner().plan(
             trades: [
-                Trade(name: "MNMD", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD")),
-                Trade(name: "DFTX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))
+                Trade(name: "MOCK", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD")),
+                Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))
             ],
-            tradingInfoBySymbol: ["MNMD": TradingInfo(), "DFTX": TradingInfo()],
+            tradingInfoBySymbol: ["MOCK": TradingInfo(), "DEMX": TradingInfo()],
             links: BrokerLinkStoreSnapshot(
                 schemaVersion: 1,
                 updatedAt: Date(timeIntervalSince1970: 2),
                 accounts: [makeLinkedAccount(linkedAt: Date(timeIntervalSince1970: 1))],
                 positions: [earlyCanonical, laterDisplay]
             ),
-            displayOrder: ["MNMD", "DFTX"],
+            displayOrder: ["MOCK", "DEMX"],
             alerts: [],
-            preferredAliases: ["MNMD": "DFTX"]
+            preferredAliases: ["MOCK": "DEMX"]
         )
 
-        XCTAssertEqual(result.repairedTrades.map(\.name), ["DFTX"])
-        XCTAssertEqual(result.repairedLinks.positions.map(\.manualSymbol), ["DFTX"])
-        XCTAssertEqual(result.aliases, ["MNMD": "DFTX"])
+        XCTAssertEqual(result.repairedTrades.map(\.name), ["DEMX"])
+        XCTAssertEqual(result.repairedLinks.positions.map(\.manualSymbol), ["DEMX"])
+        XCTAssertEqual(result.aliases, ["MOCK": "DEMX"])
     }
 
     func testBrokerLinkStorePreservesAmbiguousProviderDuplicatesForMigrationReview() async throws {
@@ -1345,7 +1345,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
             .appendingPathComponent("broker_links.json")
         let store = BrokerLinkStore(fileURL: fileURL)
         var snapshot = makeAliasDuplicateLinks()
-        let firstGroup = snapshot.positions.filter { $0.providerTicker == "MNMD_US_EQ" }
+        let firstGroup = snapshot.positions.filter { $0.providerTicker == "MOCK_US_EQ" }
         let mismatched = BrokerLinkedPosition(
             brokerAccountKey: firstGroup[1].brokerAccountKey,
             instrumentId: firstGroup[1].instrumentId,
@@ -1376,10 +1376,10 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let bundle = AliasIdentityRecoveryBundle(
             migrationVersion: 1,
             createdAt: Date(timeIntervalSince1970: 100),
-            trades: [Trade(name: "DFTX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))],
-            tradingInfoBySymbol: ["DFTX": TradingInfo()],
+            trades: [Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))],
+            tradingInfoBySymbol: ["DEMX": TradingInfo()],
             brokerLinks: makeAliasDuplicateLinks(),
-            displayOrder: ["DFTX", "MNMD"],
+            displayOrder: ["DEMX", "MOCK"],
             alerts: []
         )
         let store = AliasIdentityRecoveryStore(rootDirectory: root)
@@ -1391,7 +1391,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         XCTAssertEqual(decoded.migrationVersion, 1)
         XCTAssertEqual(decoded.trades, bundle.trades)
         XCTAssertEqual(decoded.brokerLinks, bundle.brokerLinks)
-        XCTAssertEqual(Set(decoded.tradingInfoBySymbol.keys), ["DFTX"])
+        XCTAssertEqual(Set(decoded.tradingInfoBySymbol.keys), ["DEMX"])
     }
 
     func testAnUnreadablePendingRecoveryNamesItsFileAndCanBeSetAside() throws {
@@ -1422,10 +1422,10 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let bundle = AliasIdentityRecoveryBundle(
             migrationVersion: 1,
             createdAt: Date(timeIntervalSince1970: 100),
-            trades: [Trade(name: "DFTX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))],
-            tradingInfoBySymbol: ["DFTX": TradingInfo()],
+            trades: [Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))],
+            tradingInfoBySymbol: ["DEMX": TradingInfo()],
             brokerLinks: makeAliasDuplicateLinks(),
-            displayOrder: ["DFTX", "MNMD"],
+            displayOrder: ["DEMX", "MOCK"],
             alerts: []
         )
         let store = AliasIdentityRecoveryStore(rootDirectory: root)
@@ -1442,9 +1442,9 @@ final class Trading212BrokerSyncTests: XCTestCase {
     func testQuarantinedProviderIdentityIsExcludedFromSyncValuationAndImport() throws {
         let linkedAt = Date(timeIntervalSince1970: 100)
         let link = makeLink(
-            instrumentId: "US:MNMD",
-            providerTicker: "MNMD_US_EQ",
-            manualSymbol: "DFTX",
+            instrumentId: "US:MOCK",
+            providerTicker: "MOCK_US_EQ",
+            manualSymbol: "DEMX",
             manualCurrency: "USD",
             linkedAt: linkedAt
         )
@@ -1455,10 +1455,10 @@ final class Trading212BrokerSyncTests: XCTestCase {
             positions: [link]
         )
         let row = makeBrokerOnlyRow(
-            instrumentId: "US:MNMD",
-            providerTicker: "MNMD_US_EQ",
-            displaySymbol: "MNMD",
-            displayName: "Definium Therapeutics",
+            instrumentId: "US:MOCK",
+            providerTicker: "MOCK_US_EQ",
+            displaySymbol: "MOCK",
+            displayName: "Demo Therapeutics",
             quantity: 50,
             averagePrice: 25.2294,
             brokerPrice: 30,
@@ -1482,8 +1482,8 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let quarantine = Set([link.id])
 
         let syncPlan = Trading212BrokerSyncPlanner().plan(
-            existingTrades: [Trade(name: "DFTX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))],
-            tradingInfoBySymbol: ["DFTX": TradingInfo()],
+            existingTrades: [Trade(name: "DEMX", position: Position(unitSize: "50", positionAvgCost: "25.2294", currency: "USD"))],
+            tradingInfoBySymbol: ["DEMX": TradingInfo()],
             links: links,
             preview: preview,
             options: Trading212BrokerSyncOptions(deleteMissingLinkedHoldings: true),
@@ -1511,30 +1511,30 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { TestDefaultsSuite.remove(suiteName) }
         let store = InstrumentAliasStore(defaults: defaults)
-        store.merge(["MNMD": "DFTX"])
+        store.merge(["MOCK": "DEMX"])
         let firstDate = Date(timeIntervalSince1970: 100)
         let secondDate = Date(timeIntervalSince1970: 200)
         let stored: [String: [PriceSnapshot]] = [
-            "MNMD": [
-                PriceSnapshot(timestamp: firstDate, price: 9, previousClose: 8, symbol: "MNMD"),
-                PriceSnapshot(timestamp: secondDate, price: 10, previousClose: 9, symbol: "MNMD")
+            "MOCK": [
+                PriceSnapshot(timestamp: firstDate, price: 9, previousClose: 8, symbol: "MOCK"),
+                PriceSnapshot(timestamp: secondDate, price: 10, previousClose: 9, symbol: "MOCK")
             ],
-            "DFTX": [
-                PriceSnapshot(timestamp: secondDate, price: 11, previousClose: 10, symbol: "DFTX")
+            "DEMX": [
+                PriceSnapshot(timestamp: secondDate, price: 11, previousClose: 10, symbol: "DEMX")
             ]
         ]
 
         let combined = InstrumentAliasHistoryLookup.combinedSnapshots(
-            for: "DFTX",
-            aliases: store.aliases(for: "DFTX"),
+            for: "DEMX",
+            aliases: store.aliases(for: "DEMX"),
             storedBySymbol: stored,
             liveBySymbol: [:]
         )
 
-        XCTAssertEqual(Set(stored.keys), ["MNMD", "DFTX"])
+        XCTAssertEqual(Set(stored.keys), ["MOCK", "DEMX"])
         XCTAssertEqual(combined.map(\.timestamp), [firstDate, secondDate])
         XCTAssertEqual(combined.map(\.price), [9, 11])
-        XCTAssertEqual(combined.last?.symbol, "DFTX")
+        XCTAssertEqual(combined.last?.symbol, "DEMX")
     }
 
     func testLinkMatchedHoldingsAllowsBrokerOnlyRowsInSamePreview() async throws {
@@ -1587,7 +1587,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         Trading212Position(
             averagePricePaid: 25.2294,
             currentPrice: 25,
-            instrument: Trading212Instrument(currency: "USD", isin: isin, name: "Definium Therapeutics", ticker: ticker),
+            instrument: Trading212Instrument(currency: "USD", isin: isin, name: "Demo Therapeutics", ticker: ticker),
             quantity: 50,
             quantityAvailableForTrading: 50,
             quantityInPies: 0,
@@ -1600,11 +1600,11 @@ final class Trading212BrokerSyncTests: XCTestCase {
             identity: InstrumentIdentity(
                 instrumentId: "US:\(displaySymbol)",
                 displaySymbol: displaySymbol,
-                displayName: "Definium Therapeutics",
+                displayName: "Demo Therapeutics",
                 exchange: "US",
                 currency: "USD",
                 isin: isin,
-                providerSymbols: ["trading212": "MNMD_US_EQ"],
+                providerSymbols: ["trading212": "MOCK_US_EQ"],
                 legacySymbols: []
             ),
             confidence: .high,
@@ -1615,7 +1615,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
     private func makeManualHolding(symbol: String) -> Trading212ManualHoldingSnapshot {
         Trading212ManualHoldingSnapshot(
             symbol: symbol,
-            displayName: "Definium Therapeutics",
+            displayName: "Demo Therapeutics",
             quantity: 50,
             averageCost: 25.2294,
             currency: "USD",
@@ -1630,12 +1630,12 @@ final class Trading212BrokerSyncTests: XCTestCase {
                 brokerAccountKey: account.brokerAccountKey,
                 instrumentId: instrument,
                 displaySymbol: manual,
-                displayName: manual == "DFTX" || manual == "MNMD" ? "Definium Therapeutics" : "Cybin",
+                displayName: manual == "DEMX" || manual == "MOCK" ? "Demo Therapeutics" : "Cybin",
                 providerTicker: provider,
                 manualSymbol: manual,
-                manualQuantityAtLink: manual == "DFTX" || manual == "MNMD" ? 50 : 113,
-                brokerQuantityAtLink: manual == "DFTX" || manual == "MNMD" ? 50 : 113,
-                manualAverageCostAtLink: manual == "DFTX" || manual == "MNMD" ? 25.2294 : 5.39238938,
+                manualQuantityAtLink: manual == "DEMX" || manual == "MOCK" ? 50 : 113,
+                brokerQuantityAtLink: manual == "DEMX" || manual == "MOCK" ? 50 : 113,
+                manualAverageCostAtLink: manual == "DEMX" || manual == "MOCK" ? 25.2294 : 5.39238938,
                 manualCurrency: "USD",
                 linkedAt: Date(timeIntervalSince1970: timestamp),
                 updatedAt: Date(timeIntervalSince1970: timestamp)
@@ -1646,8 +1646,8 @@ final class Trading212BrokerSyncTests: XCTestCase {
             updatedAt: Date(timeIntervalSince1970: 4),
             accounts: [account],
             positions: [
-                link("US:DFTX", "MNMD_US_EQ", "DFTX", 1),
-                link("US:MNMD", "MNMD_US_EQ", "MNMD", 2),
+                link("US:DEMX", "MOCK_US_EQ", "DEMX", 1),
+                link("US:MOCK", "MOCK_US_EQ", "MOCK", 2),
                 link("US:HELP", "CYBN_US_EQ", "HELP", 1),
                 link("US:CYBN", "CYBN_US_EQ", "CYBN", 2)
             ]
