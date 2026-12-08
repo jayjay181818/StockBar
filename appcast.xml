@@ -7,6 +7,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.2 (392.5)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-392.5</link>
+      <pubDate>Tue, 08 Dec 2026 12:55:31 +0000</pubDate>
+      <sparkle:version>392.5</sparkle:version>
+      <sparkle:shortVersionString>3.9.2</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 392.5 of Stockbar 3.9.2. Changes since testing-392.2:
+
+- Use made-up names for a renamed share in the tests
+- Views guidance: name the sidebar's one list, and surfaces from the design file</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-392.5/Stockbar-392.5.zip" length="8927840" type="application/octet-stream" sparkle:edSignature="2rs/fF9XsfP1IuOEzj9wvwKaNi6d9MIJghs/iwANMBaX6oKgBPhnMcTvAFEw2vTJOysYe19l8UdXAzRIBvtdAA=="></enclosure>
+    </item>
+    <item>
       <title>3.9.2 (392.2)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-392.2</link>
       <pubDate>Tue, 08 Dec 2026 12:34:36 +0000</pubDate>
@@ -330,6 +344,6 @@ In the redesign's test builds, the faint highlight along the top of each card in
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: B6IOB10QLoeIeymiShCh5iweuaogQw4h9iYw3sC6cOVtqb3ZzbJs1qnHiV3YkFL675JKA35ESAc4ELuaWuUTAQ==
-length: 37048
+edSignature: x4HaBXp9b8bZP/fwbh+bhkKS1H/5wVIa0XFaVN0KHsR0aefqrw7jJ29y4dk14mk0HSzHTHIfQ+JO9qD2Wg+IDQ==
+length: 38039
 -->
