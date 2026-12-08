@@ -1,6 +1,5 @@
 import Combine
 import SwiftUI
-import UserNotifications
 import XCTest
 @testable import Stockbar
 
@@ -2542,6 +2541,7 @@ final class PriceAlertBatchTests: XCTestCase {
 final class PriceAlertFixtureServiceTests: XCTestCase {
     private var notificationCenterCalls = 0
     private var storeCalls = 0
+    private let notificationCenter = RecordingNotificationCenter()
 
     private func makeService() throws -> PriceAlertService {
         let fixture = try StockbarAcceptanceAlertsFixture.decode(Data("""
@@ -2553,7 +2553,7 @@ final class PriceAlertFixtureServiceTests: XCTestCase {
         var dependencies = PriceAlertService.Dependencies()
         dependencies.notificationCenter = { [unowned self] in
             notificationCenterCalls += 1
-            return UNUserNotificationCenter.current()
+            return notificationCenter
         }
         dependencies.coreDataStack = { [unowned self] in
             storeCalls += 1
@@ -2580,12 +2580,14 @@ final class PriceAlertFixtureServiceTests: XCTestCase {
             PriceAlertService.PriceCheck(symbol: "FAKEPC", currentPrice: 110, previousPrice: 100, currency: "USD")
         ])
         await service.refreshNotificationPermission()
+        await service.requestNotificationAuthorizationIfNeeded()
 
         XCTAssertEqual(service.alerts.map(\.id), before, "nothing added, removed or changed")
         XCTAssertFalse(try XCTUnwrap(service.alerts.first { $0.id == paused.id }).isEnabled, "still paused")
         XCTAssertNil(service.alerts[0].lastTriggered, "never fired")
         XCTAssertEqual(service.alerts[0].condition, .above)
         XCTAssertEqual(notificationCenterCalls, 0, "no notification-centre call of any kind")
+        XCTAssertTrue(notificationCenter.isUntouched, "the centre itself was never asked or posted to")
         XCTAssertEqual(storeCalls, 0, "Core Data is never touched")
         XCTAssertFalse(service.notificationsDenied)
     }
