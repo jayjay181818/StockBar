@@ -12,12 +12,13 @@ struct PriceAlertManagementView: View {
     let dataModel: DataModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingAddAlert = false
+    @State private var reminders = RemindersCardModel.live()
 
     var body: some View {
         VStack(alignment: .leading, spacing: StockbarLayout.sectionSpacing) {
             StockbarPageHeader(
                 "Alerts",
-                subtitle: "A notification when a price crosses a level or moves by a percentage."
+                subtitle: "A notification when a price crosses a level or moves by a percentage, and reminders of dividend and earnings dates."
             ) {
                 Button { showingAddAlert = true } label: {
                     Label("Add Alert", systemImage: "plus")
@@ -28,7 +29,7 @@ struct PriceAlertManagementView: View {
                 .help(alertableSymbols.isEmpty ? "Add a holding first" : "Create a price alert")
             }
 
-            if alertService.notificationsDenied {
+            if alertService.notificationsDenied || reminders.notificationsDenied {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: "bell.slash.fill")
                         .foregroundStyle(.orange)
@@ -36,7 +37,7 @@ struct PriceAlertManagementView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Notifications are turned off for Stockbar")
                             .font(.headline)
-                        Text("Alerts are still checked, but macOS will not show them. Allow notifications to be told when one is met.")
+                        Text("Alerts and reminders are still worked out, but macOS will not show them. Allow notifications to be told about them.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -81,15 +82,21 @@ struct PriceAlertManagementView: View {
                            value: shownAlerts.map(\.id))
             }
 
-            Label("Alerts are delivered as macOS notifications. Each alert triggers at most once every 15 minutes.",
+            RemindersCard(model: reminders, datesFromYahoo: !dataModel.isFolyncEnabled)
+
+            Label("Alerts and reminders are delivered as macOS notifications. Each alert triggers at most once every 15 minutes.",
                   systemImage: "info.circle")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
         .stockbarPage()
-        .task { await alertService.refreshNotificationPermission() }
+        .task {
+            reminders.refresh()
+            await alertService.refreshNotificationPermission()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            // The user may have just changed the setting.
+            // The user may have just changed the setting. Re-reading never asks.
+            reminders.refresh()
             Task { await alertService.refreshNotificationPermission() }
         }
         .sheet(isPresented: $showingAddAlert) {

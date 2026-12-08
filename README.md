@@ -34,6 +34,7 @@ Holdings, gains, dividends, earnings dates, charts, alerts and analytics in a na
 | 🏦 **Bring your own source** | Manual holdings and watchlists, or read-only Trading 212 broker sync. Stockbar can also read a self-hosted Folync portfolio, a private project not yet released to the public. |
 | 🌍 **Multi-currency** | USD, GBP, EUR, JPY, CAD and AUD totals, with UK pence (GBX) handled once and correctly. |
 | 🔔 **Alerts** | Price above or below a level, or a percentage move, delivered as macOS notifications. |
+| ⏰ **Reminders** | Optional notifications the day before a holding goes ex-dividend, when a dividend is paid and the day before earnings, from the Calendar's dates. |
 | 🧮 **Analytics** | Value at risk, Sharpe and Sortino, drawdowns, correlation, sector allocation and attribution. |
 | 🐍 **Sets itself up** | Stockbar installs its own Python for market data. Nothing needs installing first. |
 | 🔄 **Updates itself** | Stable, Testing and Experimental channels, straight from GitHub releases. Every update is signature-checked. |

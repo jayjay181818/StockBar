@@ -184,6 +184,8 @@ enum SettingsTransferKeys {
         StockbarRollingDigits.key: .bool,
         // Calendar: each holding's choice for its past EPS figures
         EarningsFiguresSettings.key: .stringDictionary,
+        // Alerts: the Reminders switches
+        StockbarReminderSettings.key: .data,
         // Trading 212 configuration (credentials travel separately)
         "trading212.enabled": .bool,
         "trading212.environment": .string,

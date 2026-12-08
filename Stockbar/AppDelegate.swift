@@ -38,6 +38,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Reminders: does nothing while every switch is off.
         reminderScheduler = ReminderScheduler.live(dataModel: dataModel)
+        ReminderScheduler.shared = reminderScheduler
         reminderScheduler?.start()
 
         // Check Python dependencies on first launch
