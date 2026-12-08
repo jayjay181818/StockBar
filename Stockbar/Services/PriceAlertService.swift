@@ -138,6 +138,9 @@ class PriceAlertService {
 
     @ObservationIgnored private let dependencies: Dependencies
 
+    /// The most recent notification post; see `sendNotification`.
+    @ObservationIgnored private var lastPost: Task<Void, Never>?
+
     /// True when macOS will not show this app's notifications, so an alert
     /// whose condition is met reaches nobody. The Alerts page says so.
     private(set) var notificationsDenied = false
@@ -465,7 +468,13 @@ class PriceAlertService {
         guard !isShowingFixture else { return }
         let center = dependencies.notificationCenter()
         let symbol = alert.symbol
-        Task { await Self.post(request, symbol: symbol, to: center) }
+        // Each post waits for the one before it, so alerts met in one price
+        // pass reach macOS in the order they fired.
+        let previous = lastPost
+        lastPost = Task {
+            await previous?.value
+            await Self.post(request, symbol: symbol, to: center)
+        }
     }
 
     /// Hands a price-alert notification to the centre. Errors are logged, never thrown.

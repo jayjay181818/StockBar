@@ -14,6 +14,7 @@ final class RecordingNotificationCenter: StockbarNotificationCentering, @uncheck
     private var _addError: Error?
     private var _onRequestAuthorization: (@Sendable () -> Void)?
     private var _onAdd: (@Sendable () -> Void)?
+    private var _beforeAdd: (@Sendable (String) async -> Void)?
     private var _statusReads = 0
     private var _requestedOptions: [UNAuthorizationOptions] = []
     private var _addedRequests: [UNNotificationRequest] = []
@@ -50,6 +51,12 @@ final class RecordingNotificationCenter: StockbarNotificationCentering, @uncheck
         get { locked { _onAdd } }
         set { locked { _onAdd = newValue } }
     }
+    /// Awaited by `add`, with the request's identifier, before the request is
+    /// recorded: lets a test hold one post back.
+    var beforeAdd: (@Sendable (String) async -> Void)? {
+        get { locked { _beforeAdd } }
+        set { locked { _beforeAdd = newValue } }
+    }
 
     var statusReads: Int { locked { _statusReads } }
     var requestedOptions: [UNAuthorizationOptions] { locked { _requestedOptions } }
@@ -77,6 +84,7 @@ final class RecordingNotificationCenter: StockbarNotificationCentering, @uncheck
     }
 
     func add(_ request: UNNotificationRequest) async throws {
+        await beforeAdd?(request.identifier)
         let (callback, error) = locked {
             _addedRequests.append(request)
             return (_onAdd, _addError)
@@ -352,5 +360,42 @@ final class PriceAlertNotificationTests: XCTestCase {
             title: "🔔 Price Alert: FAKESEAM",
             body: "Price rose above £150.00. Current: £151.25"
         )
+    }
+
+    /// Two alerts met in one price pass reach the centre in the order they
+    /// fired, even when the first post is slow.
+    func testAlertsMetInOnePassArePostedInOrder() async throws {
+        let center = RecordingNotificationCenter()
+        center.status = .authorized
+        let service = makeService(center: center)
+        let defaults = StockbarRuntimeStorage.userDefaults
+        let key = PriceAlertService.lastKnownPricesKey
+        let storedBefore = defaults.object(forKey: key)
+        let first = PriceAlert(symbol: "FAKEONE", condition: .above, threshold: 150)
+        let second = PriceAlert(symbol: "FAKETWO", condition: .above, threshold: 150)
+        let checks = ["FAKEONE", "FAKETWO"].map {
+            PriceAlertService.PriceCheck(symbol: $0, currentPrice: 151.25, previousPrice: 149, currency: "GBP")
+        }
+        service.addAlert(first)
+        service.addAlert(second)
+        defer {
+            service.removeAlert(id: first.id)
+            service.removeAlert(id: second.id)
+            service.checkAlerts(checks)  // Forgets the prices of symbols without alerts.
+            defaults.set(storedBefore, forKey: key)
+        }
+
+        // The first post is held back. Unchained, the second would arrive first.
+        let firstIdentifier = first.id.uuidString
+        center.beforeAdd = { identifier in
+            if identifier == firstIdentifier { try? await Task.sleep(for: .milliseconds(150)) }
+        }
+        let posted = expectation(description: "both notifications posted")
+        posted.expectedFulfillmentCount = 2
+        center.onAdd = { posted.fulfill() }
+        service.checkAlerts(checks)
+        await fulfillment(of: [posted], timeout: 5)
+
+        XCTAssertEqual(center.addedRequests.map(\.identifier), [first.id.uuidString, second.id.uuidString])
     }
 }
