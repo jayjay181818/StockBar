@@ -323,7 +323,19 @@ final class FolyncPortfolioSourceTests: XCTestCase {
             pollingIntervalSeconds: 60, supplemental: .disabled
         ))
         let whenOff = await coordinator.savedPortfolioHistory(range: "1d")
-        XCTAssertNil(whenOff)
+        // This failed once on CI (macOS 26, 8 December 2026) and could not be
+        // reproduced. If it fails again, the message says whether the
+        // switch-off was lost or was only seen late.
+        var diagnosis = ""
+        if whenOff != nil {
+            let mainThreadRead = settingsStore.load().isEnabled
+            let otherThreadRead = await Task.detached { settingsStore.load().isEnabled }.value
+            let askedAgain = await coordinator.savedPortfolioHistory(range: "1d") != nil
+            diagnosis = "Folync was switched off, but saved history was returned. Afterwards isEnabled reads "
+                + "\(mainThreadRead) on the main thread and \(otherThreadRead) on another; asking again "
+                + (askedAgain ? "still returns history." : "returns none.")
+        }
+        XCTAssertNil(whenOff, diagnosis)
     }
 
     /// The Performance tab's portfolio charts say Folync couldn't be reached,
