@@ -437,6 +437,9 @@ class PriceAlertService {
         }
     }
 
+    /// The category of every price-alert notification; a click on one opens Alerts.
+    static let categoryIdentifier = StockbarNotificationRouting.priceAlertCategory
+
     /// The notification a met alert posts.
     static func notificationRequest(for alert: PriceAlert, currentPrice: Double, currency: String) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
@@ -454,7 +457,7 @@ class PriceAlertService {
 
         content.body = message
         content.sound = .default
-        content.categoryIdentifier = "PRICE_ALERT"
+        content.categoryIdentifier = categoryIdentifier
 
         return UNNotificationRequest(
             identifier: alert.id.uuidString,
