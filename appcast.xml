@@ -7,57 +7,47 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
-      <title>3.9.2 (391.9)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-391.9</link>
-      <pubDate>Tue, 08 Dec 2026 10:30:55 +0000</pubDate>
-      <sparkle:version>391.9</sparkle:version>
+      <title>3.9.2 (392)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.2</link>
+      <pubDate>Tue, 08 Dec 2026 10:32:45 +0000</pubDate>
+      <sparkle:version>392</sparkle:version>
       <sparkle:shortVersionString>3.9.2</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
       <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 391.9 of Stockbar 3.9.2. Changes since testing-391.7:
+      <description sparkle:format="markdown"># StockBar v3.9.2 Release Notes
 
-- Prepare Stockbar 3.9.2 for Stable</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-391.9/Stockbar-391.9.zip" length="8925278" type="application/octet-stream" sparkle:edSignature="0J1Fx+MlPJ0ljVvwqqV/zrX1zti/L+WqTRq+cPkBUes8s6SNRaHuB4nfNllCb4EYo4grbqT7UKtSc0YyVy1BCA=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.1 (391.7)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-391.7</link>
-      <pubDate>Tue, 08 Dec 2026 10:19:09 +0000</pubDate>
-      <sparkle:version>391.7</sparkle:version>
-      <sparkle:shortVersionString>3.9.1</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 391.7 of Stockbar 3.9.1. Changes since testing-391.4:
+**Status:** Implemented  
+**Date:** 2026-12-08
 
-- Cap menu bar schedule margins at a day
-- Schedule when each stock's menu bar item is shown</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-391.7/Stockbar-391.7.zip" length="8925278" type="application/octet-stream" sparkle:edSignature="JhYnjaPvfdddRf6/6mPP+Ejfd/eBG7xVok9Fw1cPNfbWXjILtsYJ/KYCXmNwBhURsF8X1MR188MRFqO6tDZNDw=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.1 (391.4)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-391.4</link>
-      <pubDate>Tue, 01 Dec 2026 19:48:24 +0000</pubDate>
-      <sparkle:version>391.4</sparkle:version>
-      <sparkle:shortVersionString>3.9.1</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 391.4 of Stockbar 3.9.1. Changes since testing-391.2:
+Each stock's menu-bar item can now follow a schedule, so a London share's item needn't stay in the menu bar for hours after London has closed. Nothing changes until you choose one: every item is still shown at all times by default.
 
-- Say Folync is private, and show the menu-bar items and a stock popover</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-391.4/Stockbar-391.4.zip" length="8818713" type="application/octet-stream" sparkle:edSignature="Ee4FUDpRWFGCedm+U/4VffhaHlNPRgaC0d0EdolW9YM6LVgJHiYiP5E3eSPk/HssVWyvYBZGpyjdxuYW+79+CA=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.1 (391.2)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-391.2</link>
-      <pubDate>Tue, 01 Dec 2026 19:07:59 +0000</pubDate>
-      <sparkle:version>391.2</sparkle:version>
-      <sparkle:shortVersionString>3.9.1</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 391.2 of Stockbar 3.9.1. Changes since v3.9.1:
+## After updating
 
-- Show Stockbar 3.9.1 in the README's screenshots</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-391.2/Stockbar-391.2.zip" length="8818713" type="application/octet-stream" sparkle:edSignature="2aO5c2Od8ohZrAX2DFZUobEkxwQsHaavfwK06lhhKJ/GiPOFOrWrVF0Yxe2ZV7+uVVodsyxZgtwouMZg0OfqAA=="></enclosure>
+- **Nothing moves on its own.** Every market starts on **Always**, so the menu bar looks as it did before.
+- The portfolio item isn't scheduled. A stock whose item is hidden keeps updating, and its alerts still fire.
+- Settings export and import include the schedules.
+- This version arrives through the updater. As before, allow Keychain access once after the update.
+
+## Menu bar schedule
+
+Settings → Menu Bar → **Menu Bar Schedule** has one row each for London shares, US shares and other listings. Click **Edit…** on a row to choose:
+
+| Schedule | Shows the item |
+|---|---|
+| **Always** | At all times (the default) |
+| **Market hours** | While its exchange trades, from a chosen time before the open until a chosen time after the close (London and US shares) |
+| **Custom times** | On chosen days of the week, between two clock times |
+
+- **Market hours follow the exchange's calendar.** London's session is 08:00–16:30 and New York's 09:30–16:00, local time. Weekends, holidays and half days come from the calendars Stockbar carries for 2026 to 2028; outside those years an item is shown at all times. The time before the open and after the close can each be none, 15 or 30 minutes, or 1, 2, 4 or 6 hours.
+- **Choose the session.** Market hours follow the regular session unless you choose another:
+  - US shares can follow **Pre-market and after-hours**, 04:00–20:00 New York.
+  - London and US shares can follow **Around the clock**. It runs from 20:00 New York on the evening before each New York trading day until 20:00 on it, so from Sunday evening until Friday 20:00 New York, when US after-hours end. In the UK that is 01:00 on Saturday for most of the year, or midnight in the weeks when only one of the UK and US has changed its clocks.
+  - A London share on Around the clock follows New York's calendar, so it stays until the US week ends.
+- **Custom times** shows an item on the days you tick, between two times. The times are in the time zone the Mac was in when you first chose Custom times, which is named under them. An end at or before the start runs past midnight. For example, 07:30 to 01:00 on weekdays keeps Friday's item until 01:00 on Saturday.
+- **Give one holding its own schedule.** Click the clock beside a holding's **Menu Bar** switch in Holdings. A filled clock marks a holding with its own schedule.
+- **Which market a holding follows.** A London listing follows London shares and a plain US ticker follows US shares. Anything else follows Other listings, which offer Always and Custom times. So does a holding whose exchange time zone is known but isn't London's or New York's.
+- **See what's shown.** Each row in Settings says whether its items are shown now and when that changes, for example "Shown now; hides Sat 01:00". Data Health's Menu Bar tile counts the items shown now and says when others are hidden by their schedule.
+- **No polling.** Stockbar works out when the next item appears or disappears and wakes once at that time. It also checks after the Mac wakes and when its clock or time zone changes.</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.2/Stockbar-3.9.2.zip" length="8925276" type="application/octet-stream" sparkle:edSignature="ZHZvafTds0VHgXqN9hwU/mJgiEaaHQfCloDnVOgg9BjaSWWxCzCgY6g7wABn+bR5BDw1uppbGLRrK+toJPg4CQ=="></enclosure>
     </item>
     <item>
       <title>3.9.1 (391)</title>
@@ -325,54 +315,8 @@ In the redesign's test builds, the faint highlight along the top of each card in
 - **Benchmark.** The timed comparison for the latest pull requests of the redesign is still owed. `EXPERIMENTAL_LOG.md` records each pull request of this release, 134 to 168, with its tests, review and known issues.</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.0/Stockbar-3.9.0.zip" length="8747710" type="application/octet-stream" sparkle:edSignature="M19Ul9Z+tBbhalTgKBgjq1jEJavlbYSImXbbmcBqMx4TuVUJWOgWk1DuXaSC/EoBj+cmKxYFD7WPxq/ey5/tCg=="></enclosure>
     </item>
-    <item>
-      <title>3.8.2 (382)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.8.2</link>
-      <pubDate>Wed, 18 Nov 2026 15:40:24 +0000</pubDate>
-      <sparkle:version>382</sparkle:version>
-      <sparkle:shortVersionString>3.8.2</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown"># StockBar v3.8.2 Release Notes
-
-**Status:** Implemented  
-**Date:** 2026-11-18
-
-With Folync as the portfolio source, the portfolio chart now appears at once, without waiting for Folync. When Folync doesn't answer, Stockbar now says so rather than asking for more stored history.
-
-## After updating
-
-- Nothing needs doing. Each chart period is saved the first time it loads after the update, so open **1 Week** and **1 Month** once and they show at once from then on.
-- Local and Trading 212 portfolios are not affected.
-- This version arrives through the updater. As before, allow Keychain access once after the update.
-
-## The portfolio chart appears at once with Folync
-
-The portfolio popover and the Overview used to leave the chart empty until Folync answered. Each time, Stockbar asks Folync whether the history for that period has changed.
-
-- Stockbar now saves the history from Folync's last answer for each period, and draws it straight away, marked **Checking Folync**.
-- When Folync answers, the chart and its label update. If nothing has changed, Folync answers with a short "not modified", and the same chart stays.
-- A saved chart is drawn only if Folync answered or confirmed it in the last day. An older one waits for Folync, as before.
-- Period P&amp;L is not shown from a saved chart until Folync confirms it.
-
-## When Folync can't be reached
-
-If Folync doesn't answer, for example because the machine it runs on has stopped responding:
-
-- **A period with a saved chart** keeps it, marked **Folync · stale cache**. The Overview's period change says **No current history from Folync**, where it used to say Folync marked the period partial.
-- **A period with nothing saved** now says **Couldn't reach Folync** in the popover and the Overview, and next to the Overview's period change. It used to say there was not enough stored history, which pointed at the wrong cause.
-- Stockbar counts as "couldn't reach" any request that got no answer at all, such as a timeout, a lost connection or a failed secure connection, and a 502, 503 or 504 from the server in front of Folync. If Folync answers with any other error, or with data Stockbar can't use, the chart still says the history is unavailable.
-- **The log** gets one line when a period's history starts failing, with the reason, such as `timeout` or `http-503`, and one when it works again. The line names the period and the reason only, no address, token or amounts.
-
-## For developers
-
-- `FolyncSupplementalCoordinator.savedPortfolioHistory(range:maximumAge:now:)` reads the history saved from Folync's last full answer for a range, from disk, with no request or Keychain read. It is used only if Folync confirmed it, by a full answer or a 304, within `maximumAge` (one day). A 304 doesn't rewrite the file, so confirmations are kept in memory.
-- `routePortfolioHistory` returns the new `FolyncRoutedPortfolioResult.unreachable` when the request fails with nothing usable saved and no HTTP response arrived (`FolyncRefreshSchedule.failureCategory` is `timeout`, `offline`, `unreachable` or `network-&lt;code&gt;`) or the response was 502, 503 or 504. Otherwise it returns `.unavailable`, as before. A usable saved history still comes back as `.folync(_, status: .stale)`, and `allowLegacyFallback` still returns `.legacy`.
-- `PortfolioMenuChartViewModel.folyncUnreachable` and `folyncStale` drive the popover's and the Overview's wording.
-- Not changed: the local day chart still reads stored history on the main thread, which takes about 30 ms.</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.8.2/Stockbar-3.8.2.zip" length="7222604" type="application/octet-stream" sparkle:edSignature="MQTG5BadTPBLGlzi4x98lcRPs055aPKEvzc7F4nS6GezN5aS42ACUHDCc6nnCBD9Nn4ECq3rmp+4JBdLaIMmCQ=="></enclosure>
-    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: nIcZkeyibojxuE11fM33yuQzOuxrUPlCYMuisjR8adw8BJutVzGSrr9d1lAdgpfyMV08gBKy67Qa6LaDs2bMDQ==
-length: 39933
+edSignature: J5krtg6DZ3rL6Tf5TKVMtPTxwXU5eUyh3utSE/xlETSWpNerJxHMgih24D7eX2LEjEb3uT9u/M1SDnSaQEoXCA==
+length: 36139
 -->
