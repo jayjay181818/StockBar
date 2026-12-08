@@ -1703,7 +1703,10 @@ private struct StockbarRollingDigitsSetting: ViewModifier {
 /// ends its body with `stockbarGlassEffectsSetting()`; the menu-bar popovers
 /// do not, so macOS's own popover backing and their surfaces are unchanged.
 enum StockbarGlassEffects {
-    static let key = "appearance.glassEffects"
+    /// No dot in the name: defaults cannot be observed under a key with one,
+    /// and the window would not follow the switch until something else
+    /// redrew it.
+    static let key = "appearanceGlassEffects"
     static let defaultValue = true
 }
 

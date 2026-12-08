@@ -1121,7 +1121,9 @@ final class GlassEffectsSettingTests: XCTestCase {
 
     func testTheSwitchIsOnTheSettingsExportList() {
         XCTAssertEqual(SettingsTransferKeys.settingsKeys[StockbarGlassEffects.key], .bool)
-        XCTAssertEqual(StockbarGlassEffects.key, "appearance.glassEffects")
+        XCTAssertEqual(StockbarGlassEffects.key, "appearanceGlassEffects")
+        // A key with a dot cannot be observed, so the window would not follow the switch.
+        XCTAssertFalse(StockbarGlassEffects.key.contains("."))
         XCTAssertTrue(StockbarGlassEffects.defaultValue)
     }
 
