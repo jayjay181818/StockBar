@@ -7,6 +7,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.3 (393.25)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.25</link>
+      <pubDate>Tue, 08 Dec 2026 22:48:47 +0000</pubDate>
+      <sparkle:version>393.25</sparkle:version>
+      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 393.25 of Stockbar 3.9.3. Changes since testing-393.22:
+
+- Wait for the portfolio's source, and never hand a reminder over twice
+- Schedule reminders and fetch their data once a day</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.25/Stockbar-393.25.zip" length="8972354" type="application/octet-stream" sparkle:edSignature="08pdCTu0Io7v6hOh+UVD16tVpsdif5eFGYlFotsON2qsMApk9SfRoVfRaV/FwPbG9p1GYquN7PYFoxMe7Tz1Dg=="></enclosure>
+    </item>
+    <item>
       <title>3.9.3 (393.22)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.22</link>
       <pubDate>Tue, 08 Dec 2026 22:43:46 +0000</pubDate>
@@ -245,6 +259,6 @@ At 09:13 on a Monday in the UK, Stockbar used to show each US share's Friday mov
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: oMG4uFuHSVbH//CK0QX7U0tjaeoDwBvMfE3Vil9EKwuC6t2jnycAJdPKHpi2aXn+5hm3rvEDiadqqD7wLGOzAg==
-length: 19595
+edSignature: egZ8DhoV1K+xBZ++1CqgEVu94ms1+trU8ZTMhaRefPSQ4PCzYlozX43r9umHfSKAZO0V2c432bAfne8HS5xrBA==
+length: 20584
 -->
