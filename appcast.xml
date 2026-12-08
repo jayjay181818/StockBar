@@ -7,6 +7,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.2 (392.2)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-392.2</link>
+      <pubDate>Tue, 08 Dec 2026 12:34:36 +0000</pubDate>
+      <sparkle:version>392.2</sparkle:version>
+      <sparkle:shortVersionString>3.9.2</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 392.2 of Stockbar 3.9.2. Changes since v3.9.2:
+
+- Keep the chart line off the popover's "Last close" label</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-392.2/Stockbar-392.2.zip" length="8927837" type="application/octet-stream" sparkle:edSignature="0n9Qb+bz3YAaj/5nAmn2DkZ2zZLlrEjjTKIkPvEtm5xuZug1+n95Re5b6rbrfEYZzxk6nKWuN8bKGRwBwaReAQ=="></enclosure>
+    </item>
+    <item>
       <title>3.9.2 (392)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.2</link>
       <pubDate>Tue, 08 Dec 2026 10:32:45 +0000</pubDate>
@@ -317,6 +330,6 @@ In the redesign's test builds, the faint highlight along the top of each card in
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: J5krtg6DZ3rL6Tf5TKVMtPTxwXU5eUyh3utSE/xlETSWpNerJxHMgih24D7eX2LEjEb3uT9u/M1SDnSaQEoXCA==
-length: 36139
+edSignature: B6IOB10QLoeIeymiShCh5iweuaogQw4h9iYw3sC6cOVtqb3ZzbJs1qnHiV3YkFL675JKA35ESAc4ELuaWuUTAQ==
+length: 37048
 -->
