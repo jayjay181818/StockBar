@@ -190,7 +190,9 @@ final class FolyncPortfolioSourceTests: XCTestCase {
     @MainActor
     func testPortfolioMenuShowsSavedFolyncHistoryWhileTheRequestRuns() async throws {
         let suiteName = TestDefaultsSuite.makeName("FolyncMenuSavedHistory-")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        // In memory: the test switches Folync off at the end and checks it at
+        // once, which cfprefsd once answered with the old setting on CI.
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
         defer { TestDefaultsSuite.remove(suiteName) }
         let cacheDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(suiteName)
         defer { try? FileManager.default.removeItem(at: cacheDirectory) }

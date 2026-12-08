@@ -818,36 +818,6 @@ private final class TransferSide {
     }
 }
 
-/// `UserDefaults` kept in a dictionary, so a test reads back exactly what was
-/// last written. The typed getters and setters (`bool`, `string`,
-/// `set(_:forKey:)` with an `Int`, and so on) go through these overrides.
-/// Like the real thing, it accepts only property-list values.
-private final class InMemoryTestDefaults: UserDefaults {
-    private let lock = NSLock()
-    private var values: [String: Any] = [:]
-
-    override func object(forKey defaultName: String) -> Any? {
-        lock.withLock { values[defaultName] }
-    }
-
-    override func set(_ value: Any?, forKey defaultName: String) {
-        guard let value else { return removeObject(forKey: defaultName) }
-        precondition(
-            PropertyListSerialization.propertyList(value, isValidFor: .binary),
-            "UserDefaults accepts only property-list values; \(defaultName) is \(type(of: value))"
-        )
-        lock.withLock { values[defaultName] = value }
-    }
-
-    override func removeObject(forKey defaultName: String) {
-        lock.withLock { _ = values.removeValue(forKey: defaultName) }
-    }
-
-    override func dictionaryRepresentation() -> [String: Any] {
-        lock.withLock { values }
-    }
-}
-
 /// Lets a `@Sendable` closure hand out one `UserDefaults` object, which is
 /// safe to use from any thread but is not marked `Sendable`.
 private struct SharedTestDefaults: @unchecked Sendable {
