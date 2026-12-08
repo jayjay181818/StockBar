@@ -18,7 +18,7 @@ struct PriceAlertManagementView: View {
         VStack(alignment: .leading, spacing: StockbarLayout.sectionSpacing) {
             StockbarPageHeader(
                 "Alerts",
-                subtitle: "A notification when a price crosses a level, and reminders of dividend and earnings dates."
+                subtitle: "A notification when a price crosses a level or moves by a percentage, and reminders of dividend and earnings dates."
             ) {
                 Button { showingAddAlert = true } label: {
                     Label("Add Alert", systemImage: "plus")
