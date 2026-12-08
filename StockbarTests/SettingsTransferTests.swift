@@ -1053,6 +1053,12 @@ final class GlassEffectsSettingTests: XCTestCase {
         let strongPanel = try XCTUnwrap(drawnPanel(store: defaults, accessibility: strong, glassAvailable: true))
         XCTAssertEqual(strongPanel.kind, .solid)
         XCTAssertTrue(strongPanel.strongText)
+
+        // As in the app, with no override: solid whatever this Mac's own settings are.
+        let systemCard = try XCTUnwrap(drawnCard(store: defaults, scheme: .light, accessibility: nil))
+        XCTAssertEqual(systemCard.drawnOpacity, 1, accuracy: 0.001)
+        XCTAssertNil(systemCard.highlight)
+        XCTAssertEqual(drawnPanel(store: defaults, accessibility: nil, glassAvailable: true)?.kind, .solid)
     }
 
     func testGlassOnOrNeverSetLeavesTheWindowAsItIs() throws {
@@ -1132,7 +1138,7 @@ final class GlassEffectsSettingTests: XCTestCase {
     /// The card a probe sits on, under a root reading `store` the way the
     /// main window does, or under no such root when `store` is nil.
     private func drawnCard(store: UserDefaults?, scheme: ColorScheme,
-                           accessibility: StockbarSurfaceAccessibility) -> StockbarSurfaceStyle? {
+                           accessibility: StockbarSurfaceAccessibility?) -> StockbarSurfaceStyle? {
         let seen = SurfaceSeen()
         let card = SurfaceProbe(seen: seen)
             .stockbarCard()
@@ -1146,7 +1152,7 @@ final class GlassEffectsSettingTests: XCTestCase {
         return seen.value
     }
 
-    private func drawnPanel(store: UserDefaults?, accessibility: StockbarSurfaceAccessibility,
+    private func drawnPanel(store: UserDefaults?, accessibility: StockbarSurfaceAccessibility?,
                             glassAvailable: Bool) -> StockbarShellPanelStyle? {
         let seen = GlassPanelSeen()
         let panel = GlassPanelProbe(seen: seen)

@@ -58,7 +58,7 @@ struct StockbarMainView: View {
         // The window's minimum, 1060 by 680, is set by its controller.
         .preferredColorScheme(appearanceMode == "light" ? .light : appearanceMode == "dark" ? .dark : nil)
         .stockbarRollingDigitsSetting()
-        // The main window only: the menu-bar popovers keep their glass.
+        // The main window only: macOS draws the menu-bar popovers' backing.
         .stockbarGlassEffectsSetting()
     }
 
