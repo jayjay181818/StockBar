@@ -180,7 +180,7 @@ final class MenuBarFormattingServiceTests: XCTestCase {
 
     func testMenuBarVisibilityPolicy_PersistsExternalDisplayRequirement() {
         let suiteName = TestDefaultsSuite.makeName("MenuBarVisibilityPolicyTests.")
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let defaults = InMemoryTestDefaults(suiteName: suiteName)!
         TestDefaultsSuite.remove(suiteName)
 
         XCTAssertFalse(MenuBarVisibilityPolicy.loadRequireExternalDisplay(defaults: defaults))

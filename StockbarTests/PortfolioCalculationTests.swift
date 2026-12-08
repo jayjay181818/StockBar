@@ -3521,9 +3521,9 @@ final class HoldingsWeightAndTextTests: XCTestCase {
     func testTheSwitchIsOneRememberedChoiceForBothColumns() throws {
         XCTAssertEqual(HoldingsGainDisplayMode.allCases.map(\.title), ["Amounts", "Percent"])
         XCTAssertEqual(HoldingsGainDisplayMode.defaultValue, .amounts)
-        let suiteName = "HoldingsWeightAndTextTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let suiteName = TestDefaultsSuite.makeName("HoldingsWeightAndTextTests.")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
+        defer { TestDefaultsSuite.remove(suiteName) }
         XCTAssertEqual(HoldingsGainDisplayMode.stored(in: defaults), .amounts, "amounts until chosen otherwise")
         defaults.set(HoldingsGainDisplayMode.percent.rawValue, forKey: HoldingsGainDisplayMode.storageKey)
         XCTAssertEqual(HoldingsGainDisplayMode.stored(in: defaults), .percent)

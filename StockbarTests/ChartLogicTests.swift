@@ -499,10 +499,9 @@ final class ChartAuditFixTests: XCTestCase {
     // MARK: Remembered choices
 
     private func scratchDefaults() throws -> UserDefaults {
-        // Stored under the test defaults folder, not ~/Library/Preferences,
-        // where each run used to leave a file behind.
+        // In memory: a test here replaces a remembered choice and reads it back.
         let name = TestDefaultsSuite.makeName("ChartAuditFixTests.")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: name))
         addTeardownBlock { TestDefaultsSuite.remove(name) }
         return defaults
     }

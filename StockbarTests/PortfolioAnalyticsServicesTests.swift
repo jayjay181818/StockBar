@@ -2332,9 +2332,9 @@ final class StockbarCalendarTests: XCTestCase {
     // MARK: Earnings figures: each holding's choice (invented figures)
 
     func testEarningsFiguresChoicesAreStoredOnlyAwayFromAsGivenAndReadBack() throws {
-        let suite = "EarningsFiguresSettingsTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let suite = TestDefaultsSuite.makeName("EarningsFiguresSettingsTests-")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
+        defer { TestDefaultsSuite.remove(suite) }
 
         let settings = EarningsFiguresSettings(defaults: defaults)
         XCTAssertEqual(settings.choice(for: "ALPHA"), .asGiven, "the default is As given")

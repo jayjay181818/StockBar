@@ -998,7 +998,7 @@ final class StockbarAcceptanceHoldingsFixtureTests: XCTestCase {
         XCTAssertEqual(mode.intValue & 0o777, 0o600)
         try FileManager.default.removeItem(at: source)
 
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
         let folync = FolyncSettingsStore(defaults: defaults)
         folync.save(FolyncStoredSettings(isEnabled: true, baseURL: "http://127.0.0.1:9", scopeID: "all",
                                          pollingIntervalSeconds: 60))
@@ -1084,12 +1084,12 @@ final class StockbarMainWindowShellTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "StockbarMainWindowShellTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
+        suiteName = TestDefaultsSuite.makeName("StockbarMainWindowShellTests-")
+        defaults = InMemoryTestDefaults(suiteName: suiteName)
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        TestDefaultsSuite.remove(suiteName)
         defaults = nil
         super.tearDown()
     }

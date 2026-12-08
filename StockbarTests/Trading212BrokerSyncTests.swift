@@ -898,7 +898,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
     func testLegacyThirtySecondSyncIntervalIsMigratedToNewDefault() {
         // Given an install still carrying the old 30s default
         let suiteName = TestDefaultsSuite.makeName("Trading212SyncSettingsTests.")
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let defaults = InMemoryTestDefaults(suiteName: suiteName)!
         TestDefaultsSuite.remove(suiteName)
         defaults.set(30, forKey: "trading212.syncIntervalSeconds")
 
@@ -926,7 +926,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
     func testSyncIntervalDefaultMigrationRunsOnlyOnce() {
         // Given an install migrated off the legacy default
         let suiteName = TestDefaultsSuite.makeName("Trading212SyncSettingsTests.")
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let defaults = InMemoryTestDefaults(suiteName: suiteName)!
         TestDefaultsSuite.remove(suiteName)
         defaults.set(30, forKey: "trading212.syncIntervalSeconds")
         _ = Trading212SettingsStore(defaults: defaults)
@@ -2632,8 +2632,8 @@ final class Trading212BrokerStub: URLProtocol {
 }
 
 /// A Trading 212 account set up as the app sets one up, kept apart from the user's: its
-/// settings in a defaults suite of its own, its credentials (made up) in a Keychain service
-/// of its own, its links in a temporary file, and its broker `Trading212BrokerStub`.
+/// settings in memory (`InMemoryTestDefaults`), its credentials (made up) in a Keychain
+/// service of its own, its links in a temporary file, and its broker `Trading212BrokerStub`.
 /// `cleanUp()` removes all of them.
 @MainActor
 final class FakeTrading212Account {
@@ -2651,8 +2651,8 @@ final class FakeTrading212Account {
     private static let apiKey = "fake-key-for-tests"
 
     init(enabled: Bool = true, storesCredentials: Bool = true) throws {
-        suite = "FakeTrading212Account.\(UUID().uuidString)"
-        settings = Trading212SettingsStore(defaults: UserDefaults(suiteName: suite)!)
+        suite = TestDefaultsSuite.makeName("FakeTrading212Account.")
+        settings = Trading212SettingsStore(defaults: InMemoryTestDefaults(suiteName: suite)!)
         var stored = settings.load()
         stored.isEnabled = enabled
         settings.save(stored)
@@ -2745,7 +2745,7 @@ final class FakeTrading212Account {
 
     func cleanUp() {
         StockbarRuntimeStorage.userDefaults.set(storedPreferredCurrency, forKey: "preferredCurrency")
-        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        TestDefaultsSuite.remove(suite)
         for environment in [Trading212Environment.live, .demo] {
             try? credentials.delete(environment: environment)
         }

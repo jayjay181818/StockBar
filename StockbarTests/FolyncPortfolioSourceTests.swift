@@ -725,7 +725,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
 
     func testSupplementalFallbackPrecedenceForDisabledAndUnsupportedRoutes() async throws {
         let suiteName = TestDefaultsSuite.makeName("FolyncFallbackTests-")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
         defer { TestDefaultsSuite.remove(suiteName) }
         let cacheDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("folync-fallback-\(UUID().uuidString)", isDirectory: true)
@@ -2295,7 +2295,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
 
     private func makeIsolatedSessionEnvironment(storedToken: String = "test-token") throws -> IsolatedSessionEnvironment {
         let suiteName = TestDefaultsSuite.makeName("FolyncSessionTests-")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
         let cacheDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent(suiteName, isDirectory: true)
         let supplementalCacheDirectory = FileManager.default.temporaryDirectory
@@ -2669,7 +2669,7 @@ extension FolyncPortfolioSourceTests {
         providerPolicy: StockbarProviderAccessPolicy = testProviderPolicy
     ) throws -> LedgerHarness {
         let suiteName = TestDefaultsSuite.makeName("FolyncLedger-")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
         addTeardownBlock { TestDefaultsSuite.remove(suiteName) }
         let cacheDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("folync-ledger-\(UUID().uuidString)", isDirectory: true)

@@ -354,11 +354,14 @@ final class HistoricalStoreCompactionTests: XCTestCase {
 
     func testUKScaleRepairGivesUpAfterAFewLaunches() async throws {
         let suite = TestDefaultsSuite.makeName("UKScaleRepair-")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        // In memory, and shared with the actor: each launch replaces the
+        // attempts count and the next reads it back. The object is locked and
+        // the test reads it only between awaits, so `nonisolated(unsafe)` only
+        // satisfies Swift 6's region checks; a second handle would see nothing.
+        nonisolated(unsafe) let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
         defer { TestDefaultsSuite.remove(suite) }
         try await service.savePriceSnapshots([price("TEST.L", daysAgo: 1, hour: 9, price: 8.6)])
-        // A second handle on the same suite: the actor keeps its own.
-        let repair = UKPriceSnapshotScaleMigrationService(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        let repair = UKPriceSnapshotScaleMigrationService(defaults: defaults)
 
         for attempt in 1...UKPriceSnapshotScaleMigrationService.maxAttempts {
             XCTAssertEqual(defaults.integer(forKey: "priceSnapshots.uk-scale-repair.version"), 0, "before attempt \(attempt)")

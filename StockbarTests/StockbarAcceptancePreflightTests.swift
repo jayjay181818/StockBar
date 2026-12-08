@@ -258,7 +258,7 @@ final class StockbarAcceptanceSeededSettingsTests: XCTestCase {
 
     func testAdoptingTwiceIsHarmless() throws {
         let runtime = try bootstrap(baseURL: "http://127.0.0.1:49152")
-        let defaults = try suite(runtime)
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: XCTUnwrap(runtime.defaultsSuiteName)))
         XCTAssertTrue(try StockbarAcceptancePreflight.adoptSeededSettingsIfPresent(runtime: runtime, defaults: defaults))
         // The app changes a setting after launch; a second adoption must not undo it.
         FolyncSettingsStore(defaults: defaults).setEnabled(false)
