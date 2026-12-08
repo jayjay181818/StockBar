@@ -48,6 +48,9 @@ final class RemindersCardModel {
     private(set) var settings: StockbarReminderSettings
     /// The permission as last read; nil until the first read.
     private(set) var authorizationStatus: UNAuthorizationStatus?
+    /// True while macOS's prompt is up, so the card does not offer to ask
+    /// again behind it.
+    private(set) var isAsking = false
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let center: any StockbarNotificationCentering
@@ -75,7 +78,7 @@ final class RemindersCardModel {
 
     /// A switch is on but macOS has never been asked (the settings came by
     /// import, or the prompt was dismissed). The card offers to ask.
-    var needsPermission: Bool { settings.anyOn && authorizationStatus == .notDetermined }
+    var needsPermission: Bool { settings.anyOn && authorizationStatus == .notDetermined && !isAsking }
 
     /// A switch is on but notifications are turned off for Stockbar.
     var notificationsDenied: Bool { settings.anyOn && authorizationStatus == .denied }
@@ -124,6 +127,10 @@ final class RemindersCardModel {
     }
 
     private func ask() async {
+        isAsking = true
+        // Cleared after the status is read again, so the card never shows the
+        // status from before the answer.
+        defer { isAsking = false }
         do {
             _ = try await center.requestAuthorization(options: [.alert, .sound])
         } catch {
@@ -159,8 +166,9 @@ enum RemindersCardText {
 /// notifications of the Calendar's dividend and earnings dates.
 struct RemindersCard: View {
     let model: RemindersCardModel
-    /// False for a local or Trading 212 portfolio, whose dates come from Yahoo.
-    let isFolyncPortfolio: Bool
+    /// True with Folync off: a local or Trading 212 portfolio, whose dates
+    /// come from Yahoo. With Folync on, its dates are Folync's.
+    let datesFromYahoo: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -205,7 +213,7 @@ struct RemindersCard: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(RemindersCardText.caption)
-                if !isFolyncPortfolio {
+                if datesFromYahoo {
                     Text(RemindersCardText.yahooCaption)
                 }
             }

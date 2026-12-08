@@ -3,6 +3,41 @@ import Foundation
 import XCTest
 @testable import Stockbar
 
+/// The recording centre, but each permission request stays open until
+/// `answer()`, as macOS's prompt does until it is answered. Unchecked
+/// `Sendable`: `held` is read and written only while holding `lock`.
+private final class HeldPromptCenter: StockbarNotificationCentering, @unchecked Sendable {
+    let recorder = RecordingNotificationCenter()
+    private let lock = NSLock()
+    private var held: CheckedContinuation<Void, Never>?
+
+    var isHolding: Bool { lock.withLock { held != nil } }
+
+    func answer() {
+        let waiting = lock.withLock {
+            let waiting = held
+            held = nil
+            return waiting
+        }
+        waiting?.resume()
+    }
+
+    func authorizationStatus() async -> UNAuthorizationStatus { await recorder.authorizationStatus() }
+
+    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool {
+        await withCheckedContinuation { continuation in lock.withLock { held = continuation } }
+        return try await recorder.requestAuthorization(options: options)
+    }
+
+    func add(_ request: UNNotificationRequest) async throws { try await recorder.add(request) }
+
+    func pendingRequests() async -> [UNNotificationRequest] { await recorder.pendingRequests() }
+
+    func removePendingRequests(withIdentifiers identifiers: [String]) async {
+        await recorder.removePendingRequests(withIdentifiers: identifiers)
+    }
+}
+
 /// `RemindersCardModel` on the recording centre and in-memory defaults. Never
 /// the system centre: only a switch turned on or the button may ask.
 @MainActor
@@ -129,6 +164,33 @@ final class RemindersCardModelTests: XCTestCase {
         XCTAssertEqual(center.requestedOptions, [[.alert, .sound]])
         XCTAssertEqual(saved, StockbarReminderSettings(exDividend: true, payment: true))
         XCTAssertEqual(changes, 2)
+    }
+
+    func testTheButtonIsNotOfferedWhileThePromptIsUp() async {
+        let held = HeldPromptCenter()
+        let model = RemindersCardModel(defaults: defaults, center: held, onChange: { [weak self] in
+            self?.changes += 1
+        })
+        await model.refresh().value
+        XCTAssertEqual(model.authorizationStatus, .notDetermined)
+
+        let task = model.set(.payment, isOn: true)
+        while !held.isHolding { await Task.yield() }
+
+        XCTAssertTrue(model.isAsking)
+        XCTAssertFalse(model.needsPermission, "No second offer behind macOS's prompt")
+        XCTAssertEqual(changes, 0, "The scheduler is told once the prompt is answered")
+
+        let recorder = held.recorder
+        recorder.onRequestAuthorization = { recorder.status = .authorized }
+        held.answer()
+        await task.value
+
+        XCTAssertFalse(model.isAsking)
+        XCTAssertFalse(model.needsPermission)
+        XCTAssertEqual(model.authorizationStatus, .authorized)
+        XCTAssertEqual(recorder.requestedOptions, [[.alert, .sound]])
+        XCTAssertEqual(changes, 1)
     }
 
     // MARK: Turning a switch off

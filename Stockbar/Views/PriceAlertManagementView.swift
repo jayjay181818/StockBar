@@ -82,7 +82,7 @@ struct PriceAlertManagementView: View {
                            value: shownAlerts.map(\.id))
             }
 
-            RemindersCard(model: reminders, isFolyncPortfolio: dataModel.isFolyncPortfolioActive)
+            RemindersCard(model: reminders, datesFromYahoo: !dataModel.isFolyncEnabled)
 
             Label("Alerts and reminders are delivered as macOS notifications. Each alert triggers at most once every 15 minutes.",
                   systemImage: "info.circle")
