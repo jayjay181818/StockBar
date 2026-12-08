@@ -138,7 +138,7 @@ final class MenuBarScheduleTests: XCTestCase {
     func testSettingsRoundTripThroughDefaultsAndUnreadableDataFallsBack() throws {
         let suiteName = TestDefaultsSuite.makeName("MenuBarSchedule-")
         defer { TestDefaultsSuite.remove(suiteName) }
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
 
         XCTAssertEqual(MenuBarScheduleSettings.load(defaults: defaults), MenuBarScheduleSettings())
 
