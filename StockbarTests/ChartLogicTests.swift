@@ -229,6 +229,55 @@ final class MenuChartSeriesAlignmentTests: XCTestCase {
     }
 }
 
+/// The "Last close" label on the portfolio popover's chart, which the line
+/// used to run straight through when the day ended near the close.
+final class MenuChartReferenceLabelTests: XCTestCase {
+    private let chart = CGSize(width: 300, height: 100)
+    private let label = CGSize(width: 50, height: 13)
+
+    private func flat(at y: CGFloat, from start: CGFloat = 0, to end: CGFloat = 300) -> [CGPoint] {
+        stride(from: start, through: end, by: 10).map { CGPoint(x: $0, y: y) }
+    }
+
+    private func frame(lineY: CGFloat, avoiding lines: [[CGPoint]]) -> CGRect {
+        MenuPopoverLineChart.referenceLabelFrame(labelSize: label, lineY: lineY, in: chart, avoiding: lines)
+    }
+
+    func testTheLabelStaysAboveTheRightEndWhenTheLineIsElsewhere() {
+        XCTAssertEqual(frame(lineY: 80, avoiding: [flat(at: 10)]), CGRect(x: 248, y: 64, width: 50, height: 13))
+        // High in the chart, it goes below the reference line instead.
+        XCTAssertEqual(frame(lineY: 20, avoiding: [flat(at: 90)]), CGRect(x: 248, y: 23, width: 50, height: 13))
+    }
+
+    func testTheLabelMovesBelowWhenTheLineRunsWhereItWouldBe() {
+        XCTAssertEqual(frame(lineY: 80, avoiding: [flat(at: 70)]), CGRect(x: 248, y: 83, width: 50, height: 13))
+    }
+
+    func testTheLabelMovesToTheLeftWhenTheLineFillsBothPlacesOnTheRight() {
+        // Steady in the morning, then swinging across the close in the afternoon.
+        let line = flat(at: 40, to: 150) + stride(from: 160, through: 300, by: 10).map {
+            CGPoint(x: $0, y: Int($0 / 10) % 2 == 0 ? 68 : 94)
+        }
+        XCTAssertEqual(frame(lineY: 80, avoiding: [line]), CGRect(x: 2, y: 64, width: 50, height: 13))
+    }
+
+    func testABenchmarkLineIsAvoidedToo() {
+        XCTAssertEqual(frame(lineY: 80, avoiding: [flat(at: 10), flat(at: 70)]),
+                       CGRect(x: 248, y: 83, width: 50, height: 13))
+    }
+
+    func testTheLabelStaysInsideTheChart() {
+        // Near the top there is no room above, and near the bottom none below.
+        XCTAssertEqual(frame(lineY: 5, avoiding: [flat(at: 8)]).minY, 8)
+        XCTAssertEqual(frame(lineY: 99, avoiding: []), CGRect(x: 248, y: 83, width: 50, height: 13))
+        // With no clear place anywhere, it still lands beside the line, inside the chart.
+        let everywhere = stride(from: 0, through: 300, by: 5).map { CGPoint(x: $0, y: Int($0 / 5) % 2 == 0 ? 0 : 100) }
+        let crowded = frame(lineY: 50, avoiding: [everywhere])
+        XCTAssertTrue(CGRect(origin: .zero, size: chart).contains(crowded))
+        XCTAssertEqual(crowded.maxY, 47)
+    }
+}
+
 final class MenuPopoverCurveTests: XCTestCase {
     /// A day of prices a pixel apart, a night with none, then the next day:
     /// the shape that drew a hook either side of the night.
