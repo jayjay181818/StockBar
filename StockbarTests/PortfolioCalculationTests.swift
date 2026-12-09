@@ -60,8 +60,8 @@ class PortfolioCalculationTests: XCTestCase {
         let inPence = Position(unitSize: "10", positionAvgCost: "7900", currency: "USD", costCurrency: "GBp")
         XCTAssertEqual(inPence.averageCost(for: "AAPL", inQuoteCurrency: "USD", converter: currencyConverter), 100, accuracy: 0.001)
         // A UK share costed in pence and quoted in pounds is only normalised, once.
-        let ukPence = Position(unitSize: "10", positionAvgCost: "486", currency: "GBP", costCurrency: "GBX")
-        XCTAssertEqual(ukPence.averageCost(for: "AV.L", inQuoteCurrency: "GBP", converter: currencyConverter), 4.86, accuracy: 0.0001)
+        let ukPence = Position(unitSize: "10", positionAvgCost: "400", currency: "GBP", costCurrency: "GBX")
+        XCTAssertEqual(ukPence.averageCost(for: "AV.L", inQuoteCurrency: "GBP", converter: currencyConverter), 4.00, accuracy: 0.0001)
         // No stated cost currency: used as entered.
         let unstated = Position(unitSize: "10", positionAvgCost: "79", currency: "USD")
         XCTAssertEqual(unstated.averageCost(for: "AAPL", inQuoteCurrency: "USD", converter: currencyConverter), 79, accuracy: 0.001)
@@ -431,16 +431,16 @@ class PortfolioCalculationTests: XCTestCase {
     func testTrading212BrokerSummaryUsesAccountValueIncludingCash() {
         // Given
         trades = [
-            makeRealTimeTrade(symbol: "MU", units: "150", avgCost: "76.79", currentPrice: 700, previousClose: 690)
+            makeRealTimeTrade(symbol: "MU", units: "150", avgCost: "80.00", currentPrice: 700, previousClose: 690)
         ]
         let snapshot = Trading212BrokerValuationSnapshot(
             accountKey: "Trading212|live|stocksAndSharesISA|label|credential|account",
             currency: "GBP",
-            accountValue: 171_344.61,
-            investmentsValue: 171_343.22,
-            cashValue: 1.39,
-            totalUnrealizedProfitLoss: 80_277.20,
-            totalCost: 91_066.02,
+            accountValue: 200_250.00,
+            investmentsValue: 200_000.00,
+            cashValue: 250.00,
+            totalUnrealizedProfitLoss: 50_000.00,
+            totalCost: 150_000.00,
             positionsByManualSymbol: [:],
             updatedAt: Date()
         )
@@ -458,33 +458,33 @@ class PortfolioCalculationTests: XCTestCase {
         )
 
         // Then
-        XCTAssertEqual(netValue.amount, 171_344.61, accuracy: 0.01)
-        XCTAssertEqual(summary.totalValue, 171_344.61, accuracy: 0.01)
-        XCTAssertEqual(summary.totalGain, 80_277.20, accuracy: 0.01)
-        XCTAssertEqual(summary.totalCost, 91_066.02, accuracy: 0.01)
+        XCTAssertEqual(netValue.amount, 200_250.00, accuracy: 0.01)
+        XCTAssertEqual(summary.totalValue, 200_250.00, accuracy: 0.01)
+        XCTAssertEqual(summary.totalGain, 50_000.00, accuracy: 0.01)
+        XCTAssertEqual(summary.totalCost, 150_000.00, accuracy: 0.01)
         XCTAssertEqual(summary.valuationSource, .brokerProvided)
     }
 
     func testTrading212BrokerSummaryDoesNotRevalueUsdHoldingsThroughLocalFxWhenBrokerGbpValuesExist() {
         // Given: local MU valuation would be 105,000 USD * 0.79 = 82,950 GBP.
         trades = [
-            makeRealTimeTrade(symbol: "MU", units: "150", avgCost: "76.79", currentPrice: 700, previousClose: 690)
+            makeRealTimeTrade(symbol: "MU", units: "150", avgCost: "80.00", currentPrice: 700, previousClose: 690)
         ]
         let snapshot = Trading212BrokerValuationSnapshot(
             accountKey: "Trading212|live|stocksAndSharesISA|label|credential|account",
             currency: "GBP",
-            accountValue: 171_344.61,
-            investmentsValue: 171_343.22,
-            cashValue: 1.39,
-            totalUnrealizedProfitLoss: 80_277.20,
-            totalCost: 91_066.02,
+            accountValue: 200_250.00,
+            investmentsValue: 200_000.00,
+            cashValue: 250.00,
+            totalUnrealizedProfitLoss: 50_000.00,
+            totalCost: 150_000.00,
             positionsByManualSymbol: [
                 "MU": Trading212BrokerPositionValuation(
                     manualSymbol: "MU",
                     instrumentId: "US:MU",
-                    brokerCurrentValue: 114_987,
-                    brokerTotalCost: 11_518.50,
-                    brokerUnrealizedProfitLoss: 103_468.50,
+                    brokerCurrentValue: 120_000,
+                    brokerTotalCost: 12_000.00,
+                    brokerUnrealizedProfitLoss: 108_000.00,
                     fxImpact: nil,
                     currency: "GBP",
                     updatedAt: Date()
@@ -501,7 +501,7 @@ class PortfolioCalculationTests: XCTestCase {
         )
 
         // Then
-        XCTAssertEqual(summary.totalValue, 171_344.61, accuracy: 0.01)
+        XCTAssertEqual(summary.totalValue, 200_250.00, accuracy: 0.01)
         XCTAssertNotEqual(summary.totalValue, 82_950.0, accuracy: 0.01)
     }
 
@@ -602,16 +602,16 @@ class PortfolioCalculationTests: XCTestCase {
         let trade = makeRealTimeTrade(
             symbol: "MU",
             units: "150",
-            avgCost: "76.79",
+            avgCost: "80.00",
             currentPrice: 700,
             previousClose: 690
         )
         let valuation = Trading212BrokerPositionValuation(
             manualSymbol: "MU",
             instrumentId: "US:MU",
-            brokerCurrentValue: 114_987,
-            brokerTotalCost: 11_518.50,
-            brokerUnrealizedProfitLoss: 103_468.50,
+            brokerCurrentValue: 120_000,
+            brokerTotalCost: 12_000.00,
+            brokerUnrealizedProfitLoss: 108_000.00,
             fxImpact: nil,
             currency: "GBP",
             updatedAt: Date()
@@ -621,8 +621,8 @@ class PortfolioCalculationTests: XCTestCase {
 
         // $10 a share on 150 shares is $1,500, shown in the row's currency: £1,185 at 0.79.
         XCTAssertEqual(summary.dayAmount, 1185.0, accuracy: 0.01)
-        XCTAssertEqual(summary.totalAmount, 103_468.50, accuracy: 0.01)
-        XCTAssertEqual(summary.totalPercent, 898.28, accuracy: 0.01)
+        XCTAssertEqual(summary.totalAmount, 108_000.00, accuracy: 0.01)
+        XCTAssertEqual(summary.totalPercent, 900.00, accuracy: 0.01)
         XCTAssertEqual(summary.currency, "GBP")
     }
 
@@ -764,17 +764,17 @@ class PortfolioCalculationTests: XCTestCase {
 
     func testPortfolioMenuPerformanceResolverUsesFolyncDayMetricsInsteadOfChartChange() {
         let summary = DisplayPortfolioSummary(
-            totalValue: 142_141.33,
-            totalGain: 88_334.78,
-            totalGainPct: 164.17,
-            dayGain: -11_023.97,
-            dayGainPct: -7.1974,
-            totalCost: 53_805.39,
+            totalValue: 138_000.00,
+            totalGain: 88_000.00,
+            totalGainPct: 176.00,
+            dayGain: -12_000.00,
+            dayGainPct: -8.0,
+            totalCost: 50_000.00,
             ownedPositionCount: 13,
             currency: "GBP",
             valuationSource: .folyncProvided
         )
-        let misleadingChartChange = PortfolioMenuRangeChange(value: 23_897.70, percent: 20.29)
+        let misleadingChartChange = PortfolioMenuRangeChange(value: 23_000.00, percent: 20.00)
 
         let resolved = PortfolioMenuPerformanceResolver.resolve(
             summary: summary,
@@ -782,18 +782,18 @@ class PortfolioCalculationTests: XCTestCase {
             chartChange: misleadingChartChange
         )
 
-        XCTAssertEqual(resolved?.value ?? .nan, -11_023.97, accuracy: 0.001)
-        XCTAssertEqual(resolved?.percent ?? .nan, -7.1974, accuracy: 0.0001)
+        XCTAssertEqual(resolved?.value ?? .nan, -12_000.00, accuracy: 0.001)
+        XCTAssertEqual(resolved?.percent ?? .nan, -8.0, accuracy: 0.0001)
     }
 
     func testPortfolioMenuDayReferenceResolverUsesTheSameFolyncDayMetrics() {
         let summary = DisplayPortfolioSummary(
-            totalValue: 142_141.33,
-            totalGain: 88_334.78,
-            totalGainPct: 164.17,
-            dayGain: -11_023.97,
-            dayGainPct: -7.1974,
-            totalCost: 53_805.39,
+            totalValue: 138_000.00,
+            totalGain: 88_000.00,
+            totalGainPct: 176.00,
+            dayGain: -12_000.00,
+            dayGainPct: -8.0,
+            totalCost: 50_000.00,
             ownedPositionCount: 13,
             currency: "GBP",
             valuationSource: .folyncProvided
@@ -806,22 +806,22 @@ class PortfolioCalculationTests: XCTestCase {
         let displayedChange = PortfolioMenuPerformanceResolver.resolve(
             summary: summary,
             range: .day,
-            chartChange: PortfolioMenuRangeChange(value: 23_897.70, percent: 20.29)
+            chartChange: PortfolioMenuRangeChange(value: 23_000.00, percent: 20.00)
         )
 
-        XCTAssertEqual(reference?.referenceValue ?? .nan, 153_165.30, accuracy: 0.001)
-        XCTAssertEqual(reference?.currentValue ?? .nan, 142_141.33, accuracy: 0.001)
+        XCTAssertEqual(reference?.referenceValue ?? .nan, 150_000.00, accuracy: 0.001)
+        XCTAssertEqual(reference?.currentValue ?? .nan, 138_000.00, accuracy: 0.001)
         XCTAssertEqual(reference?.change, displayedChange)
     }
 
     func testPortfolioMenuDayReferenceResolverRejectsMissingOrImpossibleFolyncMetrics() {
         let missingMetrics = DisplayPortfolioSummary(
-            totalValue: 142_141.33,
-            totalGain: 88_334.78,
-            totalGainPct: 164.17,
+            totalValue: 138_000.00,
+            totalGain: 88_000.00,
+            totalGainPct: 176.00,
             dayGain: .nan,
             dayGainPct: .nan,
-            totalCost: 53_805.39,
+            totalCost: 50_000.00,
             ownedPositionCount: 13,
             currency: "GBP",
             valuationSource: .folyncProvided
@@ -891,12 +891,12 @@ class PortfolioCalculationTests: XCTestCase {
 
     func testPortfolioMenuPerformanceResolverDoesNotInventFolyncDayFallback() {
         let summary = DisplayPortfolioSummary(
-            totalValue: 142_141.33,
-            totalGain: 88_334.78,
-            totalGainPct: 164.17,
+            totalValue: 138_000.00,
+            totalGain: 88_000.00,
+            totalGainPct: 176.00,
             dayGain: .nan,
             dayGainPct: .nan,
-            totalCost: 53_805.39,
+            totalCost: 50_000.00,
             ownedPositionCount: 13,
             currency: "GBP",
             valuationSource: .folyncProvided
@@ -905,7 +905,7 @@ class PortfolioCalculationTests: XCTestCase {
         let resolved = PortfolioMenuPerformanceResolver.resolve(
             summary: summary,
             range: .day,
-            chartChange: PortfolioMenuRangeChange(value: 23_897.70, percent: 20.29)
+            chartChange: PortfolioMenuRangeChange(value: 23_000.00, percent: 20.00)
         )
 
         XCTAssertNil(resolved)
@@ -913,12 +913,12 @@ class PortfolioCalculationTests: XCTestCase {
 
     func testPortfolioMenuPerformanceResolverScopesFolyncAuthorityToDayRange() {
         let summary = DisplayPortfolioSummary(
-            totalValue: 142_141.33,
-            totalGain: 88_334.78,
-            totalGainPct: 164.17,
-            dayGain: -11_023.97,
-            dayGainPct: -7.1974,
-            totalCost: 53_805.39,
+            totalValue: 138_000.00,
+            totalGain: 88_000.00,
+            totalGainPct: 176.00,
+            dayGain: -12_000.00,
+            dayGainPct: -8.0,
+            totalCost: 50_000.00,
             ownedPositionCount: 13,
             currency: "GBP",
             valuationSource: .folyncProvided
@@ -1633,7 +1633,7 @@ class PortfolioCalculationTests: XCTestCase {
         )
         let stock = Trade(
             name: "MU",
-            position: Position(unitSize: "150", positionAvgCost: "76.79", currency: "USD", costCurrency: "USD")
+            position: Position(unitSize: "150", positionAvgCost: "80.00", currency: "USD", costCurrency: "USD")
         )
 
         let csv = PortfolioManager.exportToCSV(trades: [
@@ -1642,7 +1642,7 @@ class PortfolioCalculationTests: XCTestCase {
         ])
 
         XCTAssertFalse(csv.contains("^GSPC"))
-        XCTAssertTrue(csv.contains("MU,150.0,76.79,USD"))
+        XCTAssertTrue(csv.contains("MU,150.0,80.0,USD"))
     }
 
     func testPortfolioCSVImportRejectsBenchmarkRows() {
@@ -1665,7 +1665,7 @@ class PortfolioCalculationTests: XCTestCase {
           "name": "MU",
           "position": {
             "_unitSize": "150",
-            "positionAvgCostString": "76.79",
+            "positionAvgCostString": "80.00",
             "currency": "USD"
           },
           "isWatchlistOnly": false
@@ -3599,18 +3599,18 @@ final class HoldingsWeightAndTextTests: XCTestCase {
     func testARowReadsAsOneSentenceInEitherMode() {
         func sentence(_ mode: HoldingsGainDisplayMode, weight: Double? = 25.5) -> String {
             HoldingsText.rowSentence(HoldingsText.RowFigures(
-                symbol: "VUSA", name: "Vanguard fund", isWatchlist: false, price: "£84.12", value: "£21,480.60",
+                symbol: "VUSA", name: "Vanguard fund", isWatchlist: false, price: "£80.00", value: "£20,000.00",
                 weight: weight,
                 today: HoldingsText.gain(amount: 89.84, percent: 0.42, currency: "GBP", mode: mode), todaySign: 89.84,
                 totalGain: HoldingsText.gain(amount: -64.1, percent: -2.5, currency: "GBP", mode: mode), totalSign: -64.1
             ))
         }
         XCTAssertEqual(sentence(.amounts),
-                       "VUSA, Vanguard fund, price £84.12, value £21,480.60, weight 25.5%, today a gain of +£89.84, total gain a loss of -£64.10.")
+                       "VUSA, Vanguard fund, price £80.00, value £20,000.00, weight 25.5%, today a gain of +£89.84, total gain a loss of -£64.10.")
         XCTAssertEqual(sentence(.percent),
-                       "VUSA, Vanguard fund, price £84.12, value £21,480.60, weight 25.5%, today a gain of +0.42%, total gain a loss of -2.50%.")
+                       "VUSA, Vanguard fund, price £80.00, value £20,000.00, weight 25.5%, today a gain of +0.42%, total gain a loss of -2.50%.")
         XCTAssertEqual(sentence(.amounts, weight: nil),
-                       "VUSA, Vanguard fund, price £84.12, value £21,480.60, weight not known, today a gain of +£89.84, total gain a loss of -£64.10.")
+                       "VUSA, Vanguard fund, price £80.00, value £20,000.00, weight not known, today a gain of +£89.84, total gain a loss of -£64.10.")
         XCTAssertEqual(HoldingsText.rowSentence(HoldingsText.RowFigures(symbol: "TSLA", name: "TSLA", isWatchlist: true, price: "$338.20", value: "–",
                                                 weight: nil, today: "–", todaySign: 0, totalGain: "–", totalSign: 0)),
                        "TSLA, watchlist only, price $338.20.")

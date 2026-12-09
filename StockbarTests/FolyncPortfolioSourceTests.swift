@@ -1271,12 +1271,12 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         )
         var holdings = try XCTUnwrap(object["holdings"] as? [[String: Any]])
         holdings[0]["currency"] = "USD"
-        holdings[0]["averageCost"] = 76.794867
+        holdings[0]["averageCost"] = 80.123456
         holdings[0]["averageCostCurrency"] = "USD"
         holdings[0]["averageCostSource"] = "broker_position"
         holdings[0]["valueCurrency"] = "GBP"
-        holdings[0]["currentPrice"] = 978.41
-        holdings[0]["costValue"] = 8_863.55
+        holdings[0]["currentPrice"] = 900.00
+        holdings[0]["costValue"] = 6_400.00
         object["holdings"] = holdings
 
         let snapshot = try FolyncPortfolioDecoder().decodeSnapshot(
@@ -1287,10 +1287,10 @@ final class FolyncPortfolioSourceTests: XCTestCase {
 
         XCTAssertEqual(holding.resolvedAverageCostCurrency, "USD")
         XCTAssertEqual(holding.resolvedValueCurrency, "GBP")
-        XCTAssertEqual(trade.trade.position.positionAvgCost, 76.794867, accuracy: 0.000001)
+        XCTAssertEqual(trade.trade.position.positionAvgCost, 80.123456, accuracy: 0.000001)
         XCTAssertEqual(trade.trade.position.currency, "USD")
         XCTAssertEqual(trade.trade.position.costCurrency, "USD")
-        XCTAssertEqual(trade.realTimeInfo.currentPrice, 978.41, accuracy: 0.000001)
+        XCTAssertEqual(trade.realTimeInfo.currentPrice, 900.00, accuracy: 0.000001)
         XCTAssertEqual(trade.realTimeInfo.currency, "USD")
     }
 
@@ -3858,7 +3858,7 @@ final class StockbarTradesPageTests: XCTestCase {
 
     private static func lotJSON(
         id: String, ticker: String = "NVDA", status: String = "Open", openDate: String = "2025-02-11",
-        cost: Double = 7420, gain: Double? = 5540.35, returnPct: Double? = 74.66, alpha: Double? = 53.4,
+        cost: Double = 10_000, gain: Double? = 7_466.00, returnPct: Double? = 74.66, alpha: Double? = 53.4,
         index: String = "S&P 500", days: Int = 646, valuationQuality: String = "complete"
     ) -> String {
         let identity = identity.replacingOccurrences(of: "NVDA", with: ticker)
@@ -4216,8 +4216,8 @@ final class StockbarTradesPageTests: XCTestCase {
     }
 
     func testGainReturnAndComparisonCarrySignAndColour() {
-        let gain = Text.signedAmount(5540.35, currency: "GBP")
-        XCTAssertEqual(gain.text, "+£5,540.35")
+        let gain = Text.signedAmount(7_466.00, currency: "GBP")
+        XCTAssertEqual(gain.text, "+£7,466.00")
         XCTAssertEqual(gain.tone, .gain)
         let loss = Text.signedAmount(-64.1, currency: "GBP")
         XCTAssertEqual(loss.text, "-£64.10")
@@ -4279,13 +4279,13 @@ final class StockbarTradesPageTests: XCTestCase {
     func testEachRowReadsAsOneSentence() throws {
         let nvda = try Self.lot(Self.lotJSON(id: "lot-1"))
         XCTAssertEqual(Text.rowSentence(nvda, locale: britain),
-                       "NVDA, open, opened 11 Feb 2025, held 646 days, cost £7,420.00, gain +£5,540.35, "
+                       "NVDA, open, opened 11 Feb 2025, held 646 days, cost £10,000.00, gain +£7,466.00, "
                        + "return +74.7 percent, 53.4 points ahead of the S&P 500.")
         let vusa = try Self.lot(Self.lotJSON(id: "lot-2", ticker: "VUSA", status: "Partial", openDate: "2026-10-14",
-                                             cost: 504.72, gain: nil, returnPct: nil, alpha: nil, days: 1,
+                                             cost: 500.00, gain: nil, returnPct: nil, alpha: nil, days: 1,
                                              valuationQuality: "partial"))
         XCTAssertEqual(Text.rowSentence(vusa, locale: britain),
-                       "VUSA, partial, opened 14 Oct 2026, held 1 day, cost £504.72, gain not given, "
+                       "VUSA, partial, opened 14 Oct 2026, held 1 day, cost £500.00, gain not given, "
                        + "return not given, no comparison with the S&P 500, value partial.")
     }
 
@@ -4382,8 +4382,8 @@ final class StockbarActivityPageTests: XCTestCase {
 
     private func transaction(
         _ id: String = "tx-1", date: String = "2026-11-12", action: String = "buy", ticker: String? = "MSFT",
-        quantity: Double = 4, price: Double = 412.30, priceCurrency: String? = "USD", gross: Double = 1_649.20,
-        commission: Double = 0, tax: Double = 0, currency: String = "USD", amount: Double? = 1_318.60,
+        quantity: Double = 4, price: Double = 400.00, priceCurrency: String? = "USD", gross: Double = 1_600.00,
+        commission: Double = 0, tax: Double = 0, currency: String = "USD", amount: Double? = 1_280.00,
         quality: FolyncFinancialQuality = .complete, reasons: [String] = [],
         adjusted: Bool? = nil, adjustedReason: String? = nil
     ) -> FolyncTransaction {
@@ -4602,23 +4602,23 @@ final class StockbarActivityPageTests: XCTestCase {
     // MARK: Detail
 
     func testTheDetailLineWithAndWithoutEachFigure() {
-        XCTAssertEqual(StockbarActivityFormat.detail(transaction()), "4 shares at $412.30")
+        XCTAssertEqual(StockbarActivityFormat.detail(transaction()), "4 shares at $400.00")
         XCTAssertEqual(StockbarActivityFormat.detail(transaction(quantity: 1, price: 84.1234, priceCurrency: "GBP")),
                        "1 share at £84.1234", "the price as Folync gives it, to four decimals")
         XCTAssertEqual(StockbarActivityFormat.detail(transaction(quantity: 140, price: 29.3, priceCurrency: "GBX")),
                        "140 shares at 29.3p")
         XCTAssertEqual(StockbarActivityFormat.detail(transaction(quantity: 300, price: 0)), "300 shares")
-        XCTAssertEqual(StockbarActivityFormat.detail(transaction(quantity: 0, price: 412.3)), "at $412.30")
+        XCTAssertEqual(StockbarActivityFormat.detail(transaction(quantity: 0, price: 400)), "at $400.00")
         XCTAssertEqual(StockbarActivityFormat.detail(transaction(commission: 1.5, tax: 0.25)),
-                       "4 shares at $412.30 · commission $1.50 · tax $0.25")
-        XCTAssertEqual(StockbarActivityFormat.detail(transaction(commission: 0, tax: 0.25)), "4 shares at $412.30 · tax $0.25")
+                       "4 shares at $400.00 · commission $1.50 · tax $0.25")
+        XCTAssertEqual(StockbarActivityFormat.detail(transaction(commission: 0, tax: 0.25)), "4 shares at $400.00 · tax $0.25")
         XCTAssertEqual(StockbarActivityFormat.detail(cash("d", action: "deposit")), "–", "a deposit has no quantity or price")
         XCTAssertEqual(StockbarActivityFormat.detail(cash("i", action: "interest", amount: nil, currency: "USD", gross: 1.84)),
                        "$1.84", "cash in another currency shows its own amount")
         XCTAssertEqual(StockbarActivityFormat.detail(transaction(quantity: 40, price: 30, priceCurrency: "USD",
                                                                  adjusted: true, adjustedReason: "4-for-1 split")),
                        "40 shares at $30.00 · adjusted: 4-for-1 split")
-        XCTAssertEqual(StockbarActivityFormat.detail(transaction(quantity: 2.5)), "2.5 shares at $412.30")
+        XCTAssertEqual(StockbarActivityFormat.detail(transaction(quantity: 2.5)), "2.5 shares at $400.00")
     }
 
     func testAnActionThisBuildDoesNotKnowIsShownByItsRawName() {
@@ -4636,9 +4636,9 @@ final class StockbarActivityPageTests: XCTestCase {
 
     func testEachRowReadsAsOneSentence() {
         XCTAssertEqual(StockbarActivityFormat.accessibilityLabel(transaction(), name: "Microsoft", locale: britishEnglish),
-                       "12 November, bought 4 Microsoft shares at $412.30, £1,318.60 out")
+                       "12 November, bought 4 Microsoft shares at $400.00, £1,280.00 out")
         XCTAssertEqual(StockbarActivityFormat.accessibilityLabel(transaction(commission: 1), locale: britishEnglish),
-                       "12 November, bought 4 MSFT shares at $412.30, commission $1.00, £1,318.60 out")
+                       "12 November, bought 4 MSFT shares at $400.00, commission $1.00, £1,280.00 out")
         XCTAssertEqual(StockbarActivityFormat.accessibilityLabel(
             transaction(date: "2026-11-04", action: "dividend", ticker: "SHEL", quantity: 140, price: 29.3,
                         priceCurrency: "GBX", currency: "GBP", amount: 41.02, quality: .partial), locale: britishEnglish),
@@ -4654,7 +4654,7 @@ final class StockbarActivityPageTests: XCTestCase {
         XCTAssertEqual(StockbarActivityFormat.spokenName("Microsoft · Demo portfolio"), "Microsoft")
         XCTAssertNil(StockbarActivityFormat.spokenName(""), "no name: the ticker is read")
         XCTAssertEqual(StockbarActivityFormat.row(transaction(), name: "Microsoft", locale: britishEnglish).accessibilityLabel,
-                       "12 November, bought 4 Microsoft shares at $412.30, £1,318.60 out")
+                       "12 November, bought 4 Microsoft shares at $400.00, £1,280.00 out")
     }
 
     // MARK: Load rule

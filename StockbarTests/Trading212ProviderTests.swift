@@ -195,7 +195,7 @@ final class Trading212ResolverTests: XCTestCase {
         // Given: Trading 212 position data with London/currency hints.
         let resolver = InstrumentResolver()
         let position = Trading212Position(
-            averagePricePaid: 4.86,
+            averagePricePaid: 4.00,
             currentPrice: 6.20,
             instrument: Trading212Instrument(currency: "GBP", isin: "GB0002162385", name: "Aviva", ticker: "AV_GB_EQ"),
             quantity: 500,
@@ -205,8 +205,8 @@ final class Trading212ResolverTests: XCTestCase {
                 currency: "GBP",
                 currentValue: 3100,
                 fxImpact: 0,
-                totalCost: 2430,
-                unrealizedProfitLoss: 670
+                totalCost: 2000,
+                unrealizedProfitLoss: 1100
             )
         )
         let metadata = Trading212InstrumentMetadata(
@@ -332,7 +332,7 @@ final class Trading212PreviewTests: XCTestCase {
             apiAccountId: 123456789
         )
         let position = Trading212Position(
-            averagePricePaid: 4.86,
+            averagePricePaid: 4.00,
             currentPrice: 6.20,
             instrument: Trading212Instrument(currency: "GBP", isin: nil, name: "Aviva", ticker: "AV_GB_EQ"),
             quantity: 500,
@@ -342,8 +342,8 @@ final class Trading212PreviewTests: XCTestCase {
                 currency: "GBP",
                 currentValue: 3100,
                 fxImpact: 0,
-                totalCost: 2430,
-                unrealizedProfitLoss: 670
+                totalCost: 2000,
+                unrealizedProfitLoss: 1100
             )
         )
 
@@ -352,7 +352,7 @@ final class Trading212PreviewTests: XCTestCase {
             symbol: "AV.L",
             displayName: "Aviva",
             quantity: 500,
-            averageCost: 4.86,
+            averageCost: 4.00,
             currency: "GBP",
             isWatchlistOnly: false
         )
@@ -384,8 +384,8 @@ final class Trading212PreviewTests: XCTestCase {
             apiAccountId: 123456789
         )
         let position = Trading212Position(
-            averagePricePaid: 46.47,
-            currentPrice: 29.07,
+            averagePricePaid: 40.00,
+            currentPrice: 25.00,
             instrument: Trading212Instrument(currency: "USD", isin: "US4330001060", name: "Hims & Hers Health", ticker: "OAC_US_EQ"),
             quantity: 50,
             quantityAvailableForTrading: 50,
@@ -405,7 +405,7 @@ final class Trading212PreviewTests: XCTestCase {
             symbol: "HIMS",
             displayName: "Hims & Hers Health",
             quantity: 50,
-            averageCost: 46.47,
+            averageCost: 40.00,
             currency: "USD",
             isWatchlistOnly: false
         )
@@ -481,8 +481,8 @@ final class Trading212PreviewTests: XCTestCase {
             apiAccountId: 123456789
         )
         let position = Trading212Position(
-            averagePricePaid: 486.28,
-            currentPrice: 619.80,
+            averagePricePaid: 400.00,
+            currentPrice: 600.00,
             instrument: Trading212Instrument(currency: "GBX", isin: "GB0002162385", name: "Aviva", ticker: "AVl_EQ"),
             quantity: 500,
             quantityAvailableForTrading: 500,
@@ -493,7 +493,7 @@ final class Trading212PreviewTests: XCTestCase {
             symbol: "AV.L",
             displayName: "Aviva",
             quantity: 490,
-            averageCost: 486.28,
+            averageCost: 400.00,
             currency: "GBX",
             isWatchlistOnly: false
         )
@@ -654,25 +654,25 @@ final class Trading212BrokerLinkStoreTests: XCTestCase {
             apiAccountId: 123456789
         )
         let position = Trading212Position(
-            averagePricePaid: 486.28,
-            currentPrice: 619.80,
+            averagePricePaid: 400.00,
+            currentPrice: 600.00,
             instrument: Trading212Instrument(currency: "GBX", isin: "GB0002162385", name: "Aviva", ticker: "AVl_EQ"),
             quantity: brokerQuantity,
             quantityAvailableForTrading: brokerQuantity,
             quantityInPies: 0,
             walletImpact: Trading212PositionWalletImpact(
                 currency: "GBP",
-                currentValue: 3099,
+                currentValue: 3000,
                 fxImpact: 0,
-                totalCost: 2431.40,
-                unrealizedProfitLoss: 667.60
+                totalCost: 2000.00,
+                unrealizedProfitLoss: 1000.00
             )
         )
         let manualHolding = Trading212ManualHoldingSnapshot(
             symbol: "AV.L",
             displayName: "Aviva",
             quantity: manualQuantity,
-            averageCost: 486.28,
+            averageCost: 400.00,
             currency: "GBX",
             isWatchlistOnly: false
         )
