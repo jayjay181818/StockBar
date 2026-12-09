@@ -76,30 +76,30 @@ final class MenuBarFormattingServiceTests: XCTestCase {
 
     func testMenuPriceChangeCalculatorUsesRollingDayBaselineWhenHistoryExists() {
         let summary = MenuPriceChangeCalculator.rollingDaySummary(
-            currentPrice: 8.02,
-            previousClose: 8.72,
-            units: 275,
-            historicalPrices: [5.77, 6.10, 8.02],
+            currentPrice: 8.00,
+            previousClose: 10.00,
+            units: 200,
+            historicalPrices: [6.40, 7.00, 8.00],
             symbol: "ATAI"
         )
 
-        XCTAssertEqual(summary.change, 2.25, accuracy: 0.0001)
-        XCTAssertEqual(summary.percent, 38.9948, accuracy: 0.0001)
-        XCTAssertEqual(summary.positionPnL, 618.75, accuracy: 0.0001)
+        XCTAssertEqual(summary.change, 1.60, accuracy: 0.0001)
+        XCTAssertEqual(summary.percent, 25.0, accuracy: 0.0001)
+        XCTAssertEqual(summary.positionPnL, 320.00, accuracy: 0.0001)
     }
 
     func testMenuPriceChangeCalculatorFallsBackToPreviousCloseWithoutHistory() {
         let summary = MenuPriceChangeCalculator.rollingDaySummary(
-            currentPrice: 8.02,
-            previousClose: 8.72,
-            units: 275,
+            currentPrice: 8.00,
+            previousClose: 10.00,
+            units: 200,
             historicalPrices: [],
             symbol: "ATAI"
         )
 
-        XCTAssertEqual(summary.change, -0.70, accuracy: 0.0001)
-        XCTAssertEqual(summary.percent, -8.0275, accuracy: 0.0001)
-        XCTAssertEqual(summary.positionPnL, -192.50, accuracy: 0.0001)
+        XCTAssertEqual(summary.change, -2.00, accuracy: 0.0001)
+        XCTAssertEqual(summary.percent, -20.0, accuracy: 0.0001)
+        XCTAssertEqual(summary.positionPnL, -400.00, accuracy: 0.0001)
     }
 
     func testMenuPriceChangeCalculatorNormalizesLegacyUKPenceHistory() {
@@ -928,7 +928,7 @@ final class MenuBarFormattingServiceTests: XCTestCase {
 final class MenuPopoverUnitsFormattingTests: XCTestCase {
     func testUnitsDisplayPreservesFractionalShares() {
         let locale = Locale(identifier: "en_GB")
-        XCTAssertEqual(MenuPopoverFormatter.units(80.89145668, locale: locale), "80.89145668")
+        XCTAssertEqual(MenuPopoverFormatter.units(80.12345678, locale: locale), "80.12345678")
         XCTAssertEqual(MenuPopoverFormatter.units(1_250, locale: locale), "1,250")
         XCTAssertEqual(MenuPopoverFormatter.editableUnits(1_250.5, locale: locale), "1250.5")
     }

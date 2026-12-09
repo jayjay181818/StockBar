@@ -316,7 +316,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
         let existingTrade = Trade(
             name: "AV.L",
-            position: Position(unitSize: "500", positionAvgCost: "486.26", currency: "GBX", costCurrency: "GBX")
+            position: Position(unitSize: "500", positionAvgCost: "400.00", currency: "GBX", costCurrency: "GBX")
         )
         let preview = makePreview(
             instrumentId: "LSE:AV",
@@ -368,30 +368,30 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
         let existingTrade = Trade(
             name: "AV.L",
-            position: Position(unitSize: "500", positionAvgCost: "4.8626", currency: "GBP", costCurrency: "GBP")
+            position: Position(unitSize: "500", positionAvgCost: "4.00", currency: "GBP", costCurrency: "GBP")
         )
         let row = makePreview(
             instrumentId: "LSE:AV",
             providerTicker: "AVI_EQ",
             manualSymbol: "AV.L",
             quantity: 500,
-            averagePrice: 486.28,
-            brokerPrice: 619.80,
-            currentValue: 3_099.00
+            averagePrice: 400.02,
+            brokerPrice: 600.00,
+            currentValue: 3_000.00
         ).rows[0]
         let preview = makePreview(
             rows: [row],
             accountSummary: Trading212AccountSummary(
-                cash: Trading212Cash(availableToTrade: 1.39, inPies: nil, reservedForOrders: nil),
+                cash: Trading212Cash(availableToTrade: 250.00, inPies: nil, reservedForOrders: nil),
                 currency: "GBP",
                 id: 123,
                 investments: Trading212Investments(
-                    currentValue: 171_343.22,
+                    currentValue: 200_000.00,
                     realizedProfitLoss: nil,
-                    totalCost: 91_066.02,
-                    unrealizedProfitLoss: 80_277.20
+                    totalCost: 150_000.00,
+                    unrealizedProfitLoss: 50_000.00
                 ),
-                totalValue: 171_344.61
+                totalValue: 200_250.00
             )
         )
 
@@ -405,13 +405,13 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
 
         let valuation = try XCTUnwrap(plan.valuationSnapshot)
-        XCTAssertEqual(valuation.accountValue, 171_344.61, accuracy: 0.01)
-        XCTAssertEqual(valuation.investmentsValue ?? .nan, 171_343.22, accuracy: 0.01)
-        XCTAssertEqual(valuation.cashValue ?? .nan, 1.39, accuracy: 0.01)
-        XCTAssertEqual(valuation.totalUnrealizedProfitLoss ?? .nan, 80_277.20, accuracy: 0.01)
-        XCTAssertEqual(valuation.totalCost ?? .nan, 91_066.02, accuracy: 0.01)
+        XCTAssertEqual(valuation.accountValue, 200_250.00, accuracy: 0.01)
+        XCTAssertEqual(valuation.investmentsValue ?? .nan, 200_000.00, accuracy: 0.01)
+        XCTAssertEqual(valuation.cashValue ?? .nan, 250.00, accuracy: 0.01)
+        XCTAssertEqual(valuation.totalUnrealizedProfitLoss ?? .nan, 50_000.00, accuracy: 0.01)
+        XCTAssertEqual(valuation.totalCost ?? .nan, 150_000.00, accuracy: 0.01)
         let position = try XCTUnwrap(valuation.position(for: "AV.L"))
-        XCTAssertEqual(position.brokerCurrentValue, 3_099.00, accuracy: 0.01)
+        XCTAssertEqual(position.brokerCurrentValue, 3_000.00, accuracy: 0.01)
         XCTAssertEqual(position.brokerUnrealizedProfitLoss ?? .nan, 150, accuracy: 0.01)
         XCTAssertEqual(position.currency, "GBP")
     }
@@ -439,14 +439,14 @@ final class Trading212BrokerSyncTests: XCTestCase {
             positions: [missing, held]
         )
         let trades = ["AV.L", "SSE.L"].map {
-            Trade(name: $0, position: Position(unitSize: "500", positionAvgCost: "486.26", currency: "GBX", costCurrency: "GBX"))
+            Trade(name: $0, position: Position(unitSize: "500", positionAvgCost: "400.00", currency: "GBX", costCurrency: "GBX"))
         }
         let preview = makePreview(
             instrumentId: "LSE:SSE",
             providerTicker: "SSEl_EQ",
             manualSymbol: "SSE.L",
             quantity: 500,
-            averagePrice: 486.26,
+            averagePrice: 400.00,
             brokerPrice: 620,
             currentValue: 3_100
         )
@@ -477,16 +477,16 @@ final class Trading212BrokerSyncTests: XCTestCase {
             schemaVersion: 1, updatedAt: linkedAt, accounts: [makeLinkedAccount(linkedAt: linkedAt)], positions: [renamed, held]
         )
         let trades = [("AV.L", "300"), ("SSE.L", "500")].map {
-            Trade(name: $0.0, position: Position(unitSize: $0.1, positionAvgCost: "486.26", currency: "GBX", costCurrency: "GBX"))
+            Trade(name: $0.0, position: Position(unitSize: $0.1, positionAvgCost: "400.00", currency: "GBX", costCurrency: "GBX"))
         }
         let heldRow = makePreview(
             instrumentId: "LSE:SSE", providerTicker: "SSEl_EQ", manualSymbol: "SSE.L",
-            quantity: 500, averagePrice: 486.26, brokerPrice: 620, currentValue: 3_100
+            quantity: 500, averagePrice: 400.00, brokerPrice: 620, currentValue: 3_100
         ).rows[0]
         // The broker now reports the same 300 shares under a new ticker.
         let newTicker = makeBrokerOnlyRow(
             instrumentId: "LSE:AVV", providerTicker: "AVVl_EQ", displaySymbol: "AVV", displayName: "Aviva",
-            quantity: 300, averagePrice: 486.26, brokerPrice: 620, currentValue: 1_860
+            quantity: 300, averagePrice: 400.00, brokerPrice: 620, currentValue: 1_860
         )
 
         let plan = Trading212BrokerSyncPlanner().plan(
@@ -511,11 +511,11 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let snapshot = BrokerLinkStoreSnapshot(
             schemaVersion: 2, updatedAt: linkedAt, accounts: [makeLinkedAccount(linkedAt: linkedAt)], positions: [renamed]
         )
-        let trades = [Trade(name: "AV.L", position: Position(unitSize: "300", positionAvgCost: "486.26", currency: "GBX", costCurrency: "GBX"))]
+        let trades = [Trade(name: "AV.L", position: Position(unitSize: "300", positionAvgCost: "400.00", currency: "GBX", costCurrency: "GBX"))]
         // Same instrument under a new ticker, and more shares than before.
         var newTicker = makeBrokerOnlyRow(
             instrumentId: "LSE:AVV", providerTicker: "AVVl_EQ", displaySymbol: "AVV", displayName: "Aviva",
-            quantity: 450, averagePrice: 486.26, brokerPrice: 620, currentValue: 2_790
+            quantity: 450, averagePrice: 400.00, brokerPrice: 620, currentValue: 2_790
         )
         newTicker.isin = " gb00bpqy8m80 "
 
@@ -552,7 +552,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let store = BrokerLinkStore(fileURL: fileURL)
         var row = makeBrokerOnlyRow(
             instrumentId: "LSE:AV", providerTicker: "AVI_EQ", displaySymbol: "AV", displayName: "Aviva",
-            quantity: 500, averagePrice: 486.26, brokerPrice: 620, currentValue: 3_100
+            quantity: 500, averagePrice: 400.00, brokerPrice: 620, currentValue: 3_100
         )
         row.isin = "GB00BPQY8M80"
 
@@ -639,7 +639,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
         let existingTrade = Trade(
             name: "AV.L",
-            position: Position(unitSize: "500", positionAvgCost: "486.26", currency: "GBX", costCurrency: "GBX")
+            position: Position(unitSize: "500", positionAvgCost: "400.00", currency: "GBX", costCurrency: "GBX")
         )
 
         let plan = Trading212BrokerSyncPlanner().plan(
@@ -683,7 +683,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
 
         let plan = Trading212BrokerSyncPlanner().plan(
-            existingTrades: [Trade(name: "AV.L", position: Position(unitSize: "500", positionAvgCost: "486.26", currency: "GBX"))],
+            existingTrades: [Trade(name: "AV.L", position: Position(unitSize: "500", positionAvgCost: "400.00", currency: "GBX"))],
             tradingInfoBySymbol: [:],
             links: snapshot,
             preview: makePreview(rows: [unrelated]),
@@ -713,8 +713,8 @@ final class Trading212BrokerSyncTests: XCTestCase {
 
         let plan = Trading212BrokerSyncPlanner().plan(
             existingTrades: [
-                Trade(name: "AV.L", position: Position(unitSize: "500", positionAvgCost: "486.26")),
-                Trade(name: "GOOGL", position: Position(unitSize: "10", positionAvgCost: "171.25"))
+                Trade(name: "AV.L", position: Position(unitSize: "500", positionAvgCost: "400.00")),
+                Trade(name: "GOOGL", position: Position(unitSize: "10", positionAvgCost: "150.00"))
             ],
             tradingInfoBySymbol: [:],
             links: snapshot,
@@ -751,11 +751,11 @@ final class Trading212BrokerSyncTests: XCTestCase {
             displaySymbol: "OAC",
             displayName: "Oscar Health",
             quantity: 50,
-            averagePrice: 46.47,
-            brokerProvidedPrice: 29.07,
-            currentValue: 1_065.62,
-            totalCost: 1_710.90,
-            unrealizedProfitLoss: -645.28,
+            averagePrice: 40.00,
+            brokerProvidedPrice: 25.00,
+            currentValue: 1_000.00,
+            totalCost: 1_600.00,
+            unrealizedProfitLoss: -600.00,
             fxImpact: nil,
             mappingConfidence: .medium,
             manualMatch: nil,
@@ -767,7 +767,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
 
         let plan = Trading212BrokerSyncPlanner().plan(
             existingTrades: [
-                Trade(name: "HIMS", position: Position(unitSize: "50", positionAvgCost: "46.47", currency: "USD"))
+                Trade(name: "HIMS", position: Position(unitSize: "50", positionAvgCost: "40.00", currency: "USD"))
             ],
             tradingInfoBySymbol: ["HIMS": TradingInfo()],
             links: snapshot,
@@ -801,16 +801,16 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
         let existingTrade = Trade(
             name: "TW.L",
-            position: Position(unitSize: "10000", positionAvgCost: "109.03", currency: "GBP", costCurrency: "GBP")
+            position: Position(unitSize: "10000", positionAvgCost: "120.12", currency: "GBP", costCurrency: "GBP")
         )
         let preview = makePreview(
             instrumentId: "LSE:TW",
             providerTicker: "TWI_EQ",
             manualSymbol: "TW.L",
             quantity: 10000,
-            averagePrice: 109.02634,
-            brokerPrice: 82.82,
-            currentValue: 8282.0
+            averagePrice: 120.12345,
+            brokerPrice: 80.00,
+            currentValue: 8000.0
         )
 
         let plan = Trading212BrokerSyncPlanner().plan(
@@ -823,16 +823,16 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
 
         let update = try XCTUnwrap(plan.tradeUpdates.first)
-        XCTAssertEqual(update.trade.position.positionAvgCostString, "1.0902634")
+        XCTAssertEqual(update.trade.position.positionAvgCostString, "1.2012345")
         XCTAssertEqual(update.trade.position.costCurrency, "GBP")
-        XCTAssertEqual(update.tradingInfo.currentPrice, 0.8282, accuracy: 0.000001)
+        XCTAssertEqual(update.tradingInfo.currentPrice, 0.80, accuracy: 0.000001)
 
         let service = PortfolioCalculationService(currencyConverter: CurrencyConverter(refreshOnInit: false, loadHistoryOnInit: false))
         let gains = service.calculateNetGains(
             trades: [RealTimeTrade(trade: update.trade, realTimeInfo: update.tradingInfo)],
             preferredCurrency: "GBP"
         )
-        XCTAssertEqual(gains.amount, -2620.634, accuracy: 0.01)
+        XCTAssertEqual(gains.amount, -4012.345, accuracy: 0.01)
     }
 
     /// A linked holding is priced by the broker during the session and by
@@ -1019,10 +1019,10 @@ final class Trading212BrokerSyncTests: XCTestCase {
             providerTicker: "COPGl_EQ",
             displaySymbol: "COPG",
             displayName: "Global X Copper Miners",
-            quantity: 80.89145669,
-            averagePrice: 4_940.8,
-            brokerPrice: 4_893.6,
-            currentValue: 3_958.50
+            quantity: 80.12345678,
+            averagePrice: 4_500.5,
+            brokerPrice: 5_000.0,
+            currentValue: 4_006.17
         )
 
         let plan = Trading212BrokerOnlyImportPlanner().plan(
@@ -1036,11 +1036,11 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let record = try XCTUnwrap(plan.records.first)
         XCTAssertEqual(record.manualSymbol, "COPG.L")
         XCTAssertEqual(record.trade.name, "COPG.L")
-        XCTAssertEqual(record.trade.position.unitSizeString, "80.89145669")
-        XCTAssertEqual(record.trade.position.positionAvgCostString, "49.408")
+        XCTAssertEqual(record.trade.position.unitSizeString, "80.12345678")
+        XCTAssertEqual(record.trade.position.positionAvgCostString, "45.005")
         XCTAssertEqual(record.trade.position.currency, "GBP")
         XCTAssertEqual(record.trade.position.costCurrency, "GBP")
-        XCTAssertEqual(record.tradingInfo.currentPrice, 48.936, accuracy: 0.0001)
+        XCTAssertEqual(record.tradingInfo.currentPrice, 50.0, accuracy: 0.0001)
         XCTAssertEqual(record.tradingInfo.currency, "GBP")
         XCTAssertEqual(record.linkedPosition.instrumentId, "LSE:COPG")
         XCTAssertEqual(record.linkedPosition.providerTicker, "COPGl_EQ")
@@ -1061,7 +1061,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
 
         let plan = Trading212BrokerOnlyImportPlanner().plan(
             existingTrades: [
-                Trade(name: "HIMS", position: Position(unitSize: "50", positionAvgCost: "46.47", currency: "USD"))
+                Trade(name: "HIMS", position: Position(unitSize: "50", positionAvgCost: "40.00", currency: "USD"))
             ],
             preview: makePreview(rows: [row]),
             importedAt: Date(timeIntervalSince1970: 300)
@@ -1473,8 +1473,8 @@ final class Trading212BrokerSyncTests: XCTestCase {
                 investments: Trading212Investments(
                     currentValue: 1_500,
                     realizedProfitLoss: nil,
-                    totalCost: 1_261.47,
-                    unrealizedProfitLoss: 238.53
+                    totalCost: 1_025.00,
+                    unrealizedProfitLoss: 475.00
                 ),
                 totalValue: 1_500
             )
@@ -1547,7 +1547,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
             providerTicker: "AVI_EQ",
             manualSymbol: "AV.L",
             quantity: 500,
-            averagePrice: 486.26,
+            averagePrice: 400.00,
             brokerPrice: 620,
             currentValue: 3_100
         ).rows[0]
@@ -1670,7 +1670,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
             manualSymbol: manualSymbol,
             manualQuantityAtLink: 500,
             brokerQuantityAtLink: 500,
-            manualAverageCostAtLink: 486.26,
+            manualAverageCostAtLink: 400.00,
             manualCurrency: manualCurrency,
             linkedAt: linkedAt,
             updatedAt: linkedAt
