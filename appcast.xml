@@ -7,6 +7,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.3 (393.43)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.43</link>
+      <pubDate>Wed, 09 Dec 2026 00:30:30 +0000</pubDate>
+      <sparkle:version>393.43</sparkle:version>
+      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 393.43 of Stockbar 3.9.3. Changes since testing-393.38:
+
+- Use the same price in the rest of the Activity model's doc comments
+- Match the Activity model's doc comments to the test examples
+- Use round figures in the broker and portfolio test fixtures</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.43/Stockbar-393.43.zip" length="9004668" type="application/octet-stream" sparkle:edSignature="eRaYTweCUInijy5qie6gKS3JTDEBRstCJFmDcUnZYX/rkgib+zM/BUjpQA7t9tZCo6LVpLMVpJmohx48u6MpBA=="></enclosure>
+    </item>
+    <item>
       <title>3.9.3 (393.38)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.38</link>
       <pubDate>Wed, 09 Dec 2026 00:24:39 +0000</pubDate>
@@ -130,19 +145,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 
 - Tidy the sector table and use made-up data in the alias tests</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.11/Stockbar-393.11.zip" length="8927941" type="application/octet-stream" sparkle:edSignature="5Fh2fZpi8HTaCc1qJCn/AXp8isCAgJg42S58fGork8k9cUgg9ORJxKObYjlCoH10Uh7yAIxydDZlEx3ItUs5Cw=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.3 (393.9)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.9</link>
-      <pubDate>Tue, 08 Dec 2026 20:21:33 +0000</pubDate>
-      <sparkle:version>393.9</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.9 of Stockbar 3.9.3. Changes since testing-393.7:
-
-- Stop four tests replacing a runtime setting before they read it</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.9/Stockbar-393.9.zip" length="8927936" type="application/octet-stream" sparkle:edSignature="rj9RzZd7gW+gcjcK9wpXcx7Yjane4fupg6JxuXTxHBbSp25eJtsZCtylJURCNasPSlu/cfwePTso0RJkcIyUDw=="></enclosure>
     </item>
     <item>
       <title>3.9.3 (393)</title>
@@ -275,6 +277,6 @@ At 09:13 on a Monday in the UK, Stockbar used to show each US share's Friday mov
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: aQO84jWVPZHLXSJ26nvjzVJifSydCRF9U7jLE8WaJ4qEitmttNKKq7XPttP7WYP/yJbJSjZ/TniipjyAoaD1AQ==
-length: 21754
+edSignature: AAYop9hXUdCRaHVfny9Cl/vC+TJtEunNdg6yFPjMNHOFHe6wP6VrOYUctRzG2qGAQ9AK8xjsHBFJEl+XvA14BA==
+length: 21890
 -->
