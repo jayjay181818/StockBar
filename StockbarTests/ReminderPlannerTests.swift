@@ -64,6 +64,7 @@ final class ReminderPlannerTests: XCTestCase {
 
     func testOnlyEstimatedDatesAreSkipped() throws {
         let today = try day("2026-12-08")
+        // A Sunday: ex-dividend and earnings remind on the Friday before.
         let later = try day("2026-12-20")
         let end = try day("2026-12-24")
         var rows: [CalendarRow] = []
@@ -83,7 +84,7 @@ final class ReminderPlannerTests: XCTestCase {
         for kind in [CalendarEventKind.exDividend, .payment, .earnings] {
             let ids = Set(planned.filter { $0.kind == kind }.map(\.id))
             XCTAssertEqual(ids, Set(["none", "upcoming", "declared"].map {
-                "reminder.\(kind)-\($0).\(kind == .payment ? "2026-12-20" : "2026-12-19")"
+                "reminder.\(kind)-\($0).\(kind == .payment ? "2026-12-20" : "2026-12-18")"
             }), "\(kind)")
         }
     }
@@ -92,17 +93,76 @@ final class ReminderPlannerTests: XCTestCase {
 
     func testDayBeforeCrossesMonthYearAndLeapDay() throws {
         let cases: [(today: String, event: String, kind: CalendarEventKind, fire: String)] = [
+            // Saturday 1 May: the Friday before, across the month end.
             ("2027-04-20", "2027-05-01", .exDividend, "2027-04-30"),
+            // Monday 3 May: back over the weekend and the month end.
+            ("2027-04-20", "2027-05-03", .earnings, "2027-04-30"),
+            // Friday 1 January: the Thursday before, across the year end.
             ("2026-12-20", "2027-01-01", .earnings, "2026-12-31"),
+            // Monday 1 January 2029: the Friday before, across the year end over a weekend.
+            ("2028-12-20", "2029-01-01", .exDividend, "2028-12-29"),
+            // Wednesday 1 March 2028: Tuesday 29 February.
             ("2028-02-20", "2028-03-01", .exDividend, "2028-02-29"),
-            ("2027-02-20", "2027-03-01", .earnings, "2027-02-28"),
-            // A Monday's reminder arrives on the Sunday: weekends count.
-            ("2027-01-01", "2027-01-11", .exDividend, "2027-01-10")
+            // Monday 1 March 2032: back over Sunday 29 February to Friday 27 February.
+            ("2032-02-20", "2032-03-01", .earnings, "2032-02-27"),
+            // Monday 1 March 2027, no leap day: Friday 26 February.
+            ("2027-02-20", "2027-03-01", .earnings, "2027-02-26"),
+            // A Monday's reminder arrives on the Friday: never on the weekend.
+            ("2027-01-01", "2027-01-11", .exDividend, "2027-01-08")
         ]
         for item in cases {
             let planned = plan([row("r", item.kind, try day(item.event))], today: try day(item.today))
             XCTAssertEqual(planned.map(\.fireDay), [try day(item.fire)], "\(item.event)")
             XCTAssertEqual(planned.first?.id, "reminder.r.\(item.fire)")
+        }
+    }
+
+    /// 0 is Monday, 6 Sunday: the fire day is always Monday to Friday.
+    func testExDividendAndEarningsRemindOnTheLastWeekdayBefore() throws {
+        let today = try day("2026-12-08")
+        let cases: [(event: String, weekday: Int, fire: String)] = [
+            ("2026-12-14", 0, "2026-12-11"),  // Monday: the Friday before.
+            ("2026-12-15", 1, "2026-12-14"),  // Tuesday: Monday.
+            ("2026-12-16", 2, "2026-12-15"),  // Wednesday: Tuesday.
+            ("2026-12-17", 3, "2026-12-16"),  // Thursday: Wednesday.
+            ("2026-12-18", 4, "2026-12-17"),  // Friday: Thursday.
+            ("2026-12-19", 5, "2026-12-18"),  // Saturday: the Friday before.
+            ("2026-12-20", 6, "2026-12-18")   // Sunday: the Friday before.
+        ]
+        for kind in [CalendarEventKind.exDividend, .earnings] {
+            for item in cases {
+                let event = try day(item.event)
+                XCTAssertEqual(CalendarFigures.weekdayIndex(event), item.weekday, item.event)
+                let planned = plan([row("r", kind, event)], today: today)
+                XCTAssertEqual(planned.map(\.fireDay), [try day(item.fire)], "\(kind) \(item.event)")
+                XCTAssertEqual(planned.first?.id, "reminder.r.\(item.fire)")
+                XCTAssertLessThan(CalendarFigures.weekdayIndex(try day(item.fire)), 5, "a weekday")
+            }
+        }
+    }
+
+    func testAPaymentRemindsOnItsOwnDayAtTheWeekendToo() throws {
+        let today = try day("2026-12-08")
+        // Saturday, Sunday and Monday.
+        for text in ["2026-12-19", "2026-12-20", "2026-12-14"] {
+            let planned = plan([row("p", .payment, try day(text))], today: today)
+            XCTAssertEqual(planned.map(\.fireDay), [try day(text)], text)
+            XCTAssertEqual(planned.first?.id, "reminder.p.\(text)")
+        }
+    }
+
+    /// The Friday before a Monday has passed at the weekend: no reminder, and
+    /// none on the weekend instead.
+    func testNoFallbackWhenTheWeekdayBeforeHasPassed() throws {
+        let monday = try day("2026-12-14")
+        for kind in [CalendarEventKind.exDividend, .earnings] {
+            let rows = [row("r", kind, monday)]
+            XCTAssertEqual(plan(rows, today: try day("2026-12-12")), [], "Saturday: \(kind)")
+            XCTAssertEqual(plan(rows, today: try day("2026-12-13")), [], "Sunday: \(kind)")
+
+            let friday = plan(rows, today: try day("2026-12-11"))
+            XCTAssertEqual(friday.map(\.id), ["reminder.r.2026-12-11"], "Friday: due today, \(kind)")
+            XCTAssertEqual(friday.map(\.fireDay), [try day("2026-12-11")])
         }
     }
 
@@ -137,27 +197,64 @@ final class ReminderPlannerTests: XCTestCase {
         ])
     }
 
+    func testTheWindowIsMeasuredOnTheRemindersDay() throws {
+        // Tuesday: day 45 is Friday 22 January.
+        let tuesday = try day("2026-12-08")
+        XCTAssertEqual(CalendarFigures.adding(days: 45, to: tuesday), try day("2027-01-22"))
+        let kept = plan([
+            row("ex-sat-46", .exDividend, try day("2027-01-23")),
+            row("earn-sun-47", .earnings, try day("2027-01-24")),
+            row("ex-mon-48", .exDividend, try day("2027-01-25"))
+        ], today: tuesday)
+        XCTAssertEqual(kept.map(\.id), ["reminder.ex-sat-46.2027-01-22", "reminder.earn-sun-47.2027-01-22",
+                                         "reminder.ex-mon-48.2027-01-22"], "each Friday is day 45")
+
+        // Thursday: day 46 is Monday 25 January.
+        let thursday = try day("2026-12-10")
+        XCTAssertEqual(CalendarFigures.adding(days: 46, to: thursday), try day("2027-01-25"))
+        let planned = plan([
+            // Its reminder is Monday, day 46.
+            row("earn-tue-47", .earnings, try day("2027-01-26")),
+            // On day 46 itself, but its reminder is Friday, day 43.
+            row("ex-mon-46", .exDividend, try day("2027-01-25"))
+        ], today: thursday)
+        XCTAssertEqual(planned.map(\.id), ["reminder.ex-mon-46.2027-01-22"])
+    }
+
     // MARK: Order and limit
 
     func testMoreThanTheLimitKeepsTheSoonestInOrder() throws {
         let today = try day("2026-12-08")
         var rows: [CalendarRow] = []
+        // (fire day, event day, id) of every reminder the rows give.
+        var all: [(fire: FolyncLedgerDay, event: FolyncLedgerDay, id: String)] = []
+        // Days back from the event to its reminder, Monday to Sunday.
+        let daysBack = [3, 1, 1, 1, 1, 1, 2]
         for offset in 0..<30 {
             let date = CalendarFigures.adding(days: offset, to: today)
             rows.append(row("pay-\(offset)", .payment, date, symbol: "ZZB"))
-            // The day before's reminder falls on the same day as the payment above.
-            rows.append(row("ex-\(offset)", .exDividend, date.next, symbol: "ZZA"))
+            all.append((date, date, "pay-\(offset)"))
+            // Tuesday to Friday, the reminder falls on the same day as the
+            // payment above; Saturday, Sunday and Monday, on the Friday before.
+            let event = date.next
+            rows.append(row("ex-\(offset)", .exDividend, event, symbol: "ZZA"))
+            let fire = CalendarFigures.adding(days: -daysBack[CalendarFigures.weekdayIndex(event)], to: event)
+            all.append((fire, event, "ex-\(offset)"))
         }
         let planned = plan(rows.reversed(), today: today)
         XCTAssertEqual(planned.count, ReminderPlanner.limit)
-        var expected: [String] = []
-        for offset in 0..<24 {
-            let fire = CalendarFigures.adding(days: offset, to: today).string
-            // Same fire day: by the rows' Calendar order, the earlier event first.
-            expected.append("reminder.pay-\(offset).\(fire)")
-            expected.append("reminder.ex-\(offset).\(fire)")
-        }
-        XCTAssertEqual(planned.map(\.id), expected)
+        // Soonest fire day first; on one fire day, by the rows' Calendar order,
+        // the earlier event first.
+        let expected = all.sorted { lhs, rhs in
+            lhs.fire != rhs.fire ? lhs.fire < rhs.fire : lhs.event < rhs.event
+        }.prefix(ReminderPlanner.limit).map { "reminder.\($0.id).\($0.fire.string)" }
+        XCTAssertEqual(planned.map(\.id), Array(expected))
+        // The first Friday, 11 December: its payment, then the ex-dividend
+        // dates on Saturday, Sunday and Monday.
+        XCTAssertEqual(Array(planned.map(\.id)[6..<10]), [
+            "reminder.pay-3.2026-12-11", "reminder.ex-3.2026-12-11",
+            "reminder.ex-4.2026-12-11", "reminder.ex-5.2026-12-11"
+        ])
     }
 
     func testOnOneFireDayRowsFollowTheCalendarOrder() throws {
@@ -170,6 +267,18 @@ final class ReminderPlannerTests: XCTestCase {
         ]
         XCTAssertEqual(plan(rows, today: today).map(\.id),
                        ["reminder.x1.2026-12-09", "reminder.e1.2026-12-09", "reminder.e2.2026-12-09"])
+
+        // Friday 11 December is the reminder's day for Saturday, Sunday and
+        // Monday alike: the earlier event first.
+        let weekend = [
+            row("mon", .exDividend, try day("2026-12-14"), symbol: "ZZA"),
+            row("sun", .earnings, try day("2026-12-13"), symbol: "ZZB"),
+            row("sat", .exDividend, try day("2026-12-12"), symbol: "ZZC"),
+            row("fri", .payment, try day("2026-12-11"), symbol: "ZZD")
+        ]
+        XCTAssertEqual(plan(weekend, today: today).map(\.id),
+                       ["reminder.fri.2026-12-11", "reminder.sat.2026-12-11",
+                        "reminder.sun.2026-12-11", "reminder.mon.2026-12-11"])
     }
 
     // MARK: Ids
@@ -194,9 +303,13 @@ final class ReminderPlannerTests: XCTestCase {
 
     func testFireComponentsAreNineLocalWithNoZoneOnClockChangeDays() throws {
         let cases: [(today: String, event: String, kind: CalendarEventKind, fire: String, zone: String)] = [
+            // Clocks change on a Sunday, so only a payment's reminder falls on one.
             ("2027-03-20", "2027-03-28", .payment, "2027-03-28", "Europe/London"),
-            ("2027-10-20", "2027-11-01", .earnings, "2027-10-31", "Europe/London"),
-            ("2027-03-01", "2027-03-15", .exDividend, "2027-03-14", "America/New_York")
+            ("2027-10-20", "2027-10-31", .payment, "2027-10-31", "Europe/London"),
+            ("2027-03-01", "2027-03-14", .payment, "2027-03-14", "America/New_York"),
+            // A Monday's reminder is on the Friday before the change.
+            ("2027-10-20", "2027-11-01", .earnings, "2027-10-29", "Europe/London"),
+            ("2027-03-01", "2027-03-15", .exDividend, "2027-03-12", "America/New_York")
         ]
         for item in cases {
             let reminder = try XCTUnwrap(plan([row("r", item.kind, try day(item.event))], today: try day(item.today)).first)
@@ -235,6 +348,7 @@ final class ReminderPlannerTests: XCTestCase {
         let planned = plan(rows, today: today)
         XCTAssertEqual(planned.map(\.title), [
             "ZZA.L goes ex-dividend tomorrow",
+            // Saturday: the reminder is on Friday, the day before.
             "ZZB goes ex-dividend tomorrow",
             "ZZC pays a dividend today",
             "ZZD reports earnings tomorrow"
@@ -247,6 +361,46 @@ final class ReminderPlannerTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testTitlesSayTomorrowOnlyWhenTheEventIsTheNextDay() throws {
+        let today = try day("2026-12-08")
+        let cases: [(event: String, ex: String, earnings: String)] = [
+            ("2026-12-15", "ZZA goes ex-dividend tomorrow", "ZZA reports earnings tomorrow"),       // Tuesday
+            ("2026-12-18", "ZZA goes ex-dividend tomorrow", "ZZA reports earnings tomorrow"),       // Friday
+            // Saturday's reminder is on Friday, the day before.
+            ("2026-12-19", "ZZA goes ex-dividend tomorrow", "ZZA reports earnings tomorrow"),
+            ("2026-12-20", "ZZA goes ex-dividend on Sunday", "ZZA reports earnings on Sunday"),     // from Friday
+            ("2026-12-14", "ZZA goes ex-dividend on Monday", "ZZA reports earnings on Monday")      // from Friday
+        ]
+        for item in cases {
+            let event = try day(item.event)
+            XCTAssertEqual(plan([row("x", .exDividend, event)], today: today).map(\.title), [item.ex])
+            XCTAssertEqual(plan([row("e", .earnings, event)], today: today).map(\.title), [item.earnings])
+        }
+        // A payment is always today, whatever the day of the week.
+        for text in ["2026-12-14", "2026-12-19", "2026-12-20"] {
+            XCTAssertEqual(plan([row("p", .payment, try day(text))], today: today).map(\.title),
+                           ["ZZA pays a dividend today"])
+        }
+        // Asked directly, the title follows the same rule.
+        XCTAssertEqual(ReminderPlanner.title(for: row("s", .earnings, try day("2026-12-19")), locale: locale),
+                       "ZZA reports earnings tomorrow")
+    }
+
+    func testTheWeekdayInATitleFollowsTheLocale() throws {
+        let french = Locale(identifier: "fr_FR")
+        let monday = try day("2026-12-14")
+        let expected = monday.formattingDate.formatted(
+            Date.FormatStyle(locale: french, calendar: IncomeFigures.utcCalendar,
+                             timeZone: IncomeFigures.utcCalendar.timeZone).weekday(.wide))
+        XCTAssertNotEqual(expected, "Monday")
+        XCTAssertEqual(ReminderPlanner.weekday(monday, locale: french), expected)
+        let planned = ReminderPlanner.plan(rows: [row("x", .exDividend, monday)], settings: allOn,
+                                           today: try day("2026-12-08"), locale: french)
+        XCTAssertEqual(planned.map(\.title), ["ZZA goes ex-dividend on \(expected)"])
+        // The words around it stay English, as every title is.
+        XCTAssertEqual(ReminderPlanner.weekday(monday, locale: locale), "Monday")
     }
 
     func testPayDayIsWrittenAsTheCalendarWritesADay() throws {

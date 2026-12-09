@@ -24,9 +24,14 @@ struct PlannedReminder: Identifiable, Equatable, Sendable {
 
 /// Turns the Calendar's upcoming rows into the reminders that should exist.
 ///
-/// - An ex-dividend date: the day before. A payment: on the day. Earnings:
-///   the day before. "The day before" is the calendar day before, weekends
-///   included.
+/// - An ex-dividend date: the day before. A payment: on the day, whatever
+///   day of the week. Earnings: the day before. "The day before" is the last
+///   weekday (Monday to Friday) before the event's day, so a date on a Monday,
+///   a Saturday or a Sunday reminds on the Friday before. The weekend is
+///   Saturday and Sunday by the fixed UTC Gregorian calendar, whatever the
+///   Mac's locale; public holidays are not considered. There is no fallback:
+///   when that weekday has passed (today is the weekend and the event is on
+///   Monday), the event gets no reminder.
 /// - Only a date marked "Estimated" is skipped (an earnings range carries that
 ///   pill); a date with no pill, "Upcoming" or "Declared" counts.
 /// - A reminder is kept when it falls from today to `daysAhead` days ahead,
@@ -39,7 +44,7 @@ enum ReminderPlanner {
     static let limit = 48
 
     /// `locale` writes an ex-dividend reminder's pay day, as the Calendar's
-    /// list writes a day ("11 Dec").
+    /// list writes a day ("11 Dec"), and the event's weekday in a title.
     static func plan(rows: [CalendarRow], settings: StockbarReminderSettings,
                      today: FolyncLedgerDay, locale: Locale = .current) -> [PlannedReminder] {
         guard settings.anyOn else { return [] }
@@ -53,7 +58,8 @@ enum ReminderPlanner {
             let id = "reminder.\(row.id).\(fireDay.string)"
             guard seen.insert(id).inserted else { continue }
             let reminder = PlannedReminder(id: id, kind: row.kind, symbol: row.symbol, fireDay: fireDay,
-                                           title: title(for: row), body: body(for: row, locale: locale))
+                                           title: title(for: row, locale: locale),
+                                           body: body(for: row, locale: locale))
             planned.append((reminder, row))
         }
         planned.sort { lhs, rhs in
@@ -74,19 +80,36 @@ enum ReminderPlanner {
     /// The day the reminder arrives.
     static func fireDay(for row: CalendarRow) -> FolyncLedgerDay {
         switch row.kind {
-        case .exDividend, .earnings: CalendarFigures.adding(days: -1, to: row.day)
+        case .exDividend, .earnings: lastWeekday(before: row.day)
         case .payment: row.day
         }
     }
 
+    /// The last day before `day` that is Monday to Friday, by the fixed UTC
+    /// Gregorian calendar.
+    static func lastWeekday(before day: FolyncLedgerDay) -> FolyncLedgerDay {
+        var candidate = CalendarFigures.adding(days: -1, to: day)
+        // 5 and 6 are Saturday and Sunday.
+        while CalendarFigures.weekdayIndex(candidate) >= 5 {
+            candidate = CalendarFigures.adding(days: -1, to: candidate)
+        }
+        return candidate
+    }
+
     // MARK: Words
 
-    static func title(for row: CalendarRow) -> String {
+    static func title(for row: CalendarRow, locale: Locale = .current) -> String {
         switch row.kind {
-        case .exDividend: "\(row.symbol) goes ex-dividend tomorrow"
+        case .exDividend: "\(row.symbol) goes ex-dividend \(whenAfterReminder(row, locale: locale))"
         case .payment: "\(row.symbol) pays a dividend today"
-        case .earnings: "\(row.symbol) reports earnings tomorrow"
+        case .earnings: "\(row.symbol) reports earnings \(whenAfterReminder(row, locale: locale))"
         }
+    }
+
+    /// "tomorrow" when the event is the day after the reminder, otherwise
+    /// "on" and the event's weekday in `locale` ("on Monday").
+    private static func whenAfterReminder(_ row: CalendarRow, locale: Locale) -> String {
+        fireDay(for: row).next == row.day ? "tomorrow" : "on \(weekday(row.day, locale: locale))"
     }
 
     static func body(for row: CalendarRow, locale: Locale = .current) -> String {
@@ -100,5 +123,13 @@ enum ReminderPlanner {
         day.formattingDate.formatted(Date.FormatStyle(locale: locale, calendar: IncomeFigures.utcCalendar,
                                                       timeZone: IncomeFigures.utcCalendar.timeZone)
             .day().month(.abbreviated))
+    }
+
+    /// "Monday": the day of the week written out in full, with the same
+    /// calendar and time zone as `dayMonth`.
+    static func weekday(_ day: FolyncLedgerDay, locale: Locale = .current) -> String {
+        day.formattingDate.formatted(Date.FormatStyle(locale: locale, calendar: IncomeFigures.utcCalendar,
+                                                      timeZone: IncomeFigures.utcCalendar.timeZone)
+            .weekday(.wide))
     }
 }
