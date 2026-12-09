@@ -190,7 +190,7 @@ struct StockbarActivityRow: Identifiable, Equatable {
     let actionTitle: String
     /// The holding's ticker, or "–".
     let ticker: String
-    /// "4 shares at $412.30 · commission $1.00", or "–".
+    /// "4 shares at $400.00 · commission $1.00", or "–".
     let detail: String
     /// "−£1,280.00", "+£41.02", "£0.00", or "–" when Folync does not give it.
     let amount: String
@@ -332,7 +332,7 @@ enum StockbarActivityFormat {
 
     // MARK: Detail
 
-    /// "4 shares at $412.30", then commission and tax when present and not
+    /// "4 shares at $400.00", then commission and tax when present and not
     /// zero, then the adjustment Folync names. Quantity and price are in the
     /// transaction's own currency, as Folync gives them; a zero quantity or
     /// price is a transaction without one (a deposit), not a figure to show.
@@ -357,7 +357,7 @@ enum StockbarActivityFormat {
         return parts.isEmpty ? unknownFigure : parts.joined(separator: " · ")
     }
 
-    /// "4 shares at $412.30", "4 shares", "at $412.30", or nil.
+    /// "4 shares at $400.00", "4 shares", "at $400.00", or nil.
     static func quantityAndPrice(_ transaction: FolyncTransaction) -> String? {
         let hasQuantity = transaction.quantity.isFinite && transaction.quantity != 0
         let hasPrice = transaction.price.isFinite && transaction.price != 0
