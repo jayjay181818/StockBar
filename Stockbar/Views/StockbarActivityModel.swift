@@ -192,7 +192,7 @@ struct StockbarActivityRow: Identifiable, Equatable {
     let ticker: String
     /// "4 shares at $412.30 · commission $1.00", or "–".
     let detail: String
-    /// "−£1,318.60", "+£41.02", "£0.00", or "–" when Folync does not give it.
+    /// "−£1,280.00", "+£41.02", "£0.00", or "–" when Folync does not give it.
     let amount: String
     /// The value to colour by: positive for money in, negative for money out,
     /// nil (neutral) otherwise.
@@ -445,7 +445,7 @@ enum StockbarActivityFormat {
 
     // MARK: VoiceOver
 
-    /// One sentence: "12 November, bought 4 Microsoft shares at $412.30, £1,318.60 out".
+    /// One sentence: "12 November, bought 4 Microsoft shares at $400.00, £1,280.00 out".
     /// `name` is the holding's name when Stockbar already knows it; otherwise
     /// the ticker is read.
     static func accessibilityLabel(_ transaction: FolyncTransaction, name: String? = nil, locale: Locale = .current) -> String {
@@ -495,7 +495,7 @@ enum StockbarActivityFormat {
         return quantityAndPrice(transaction) == nil ? parts : Array(parts.dropFirst())
     }
 
-    /// "£1,318.60 out", "£41.02 in", "£0.00", "amount not given"; then
+    /// "£1,280.00 out", "£41.02 in", "£0.00", "amount not given"; then
     /// "partial" or "unavailable" as Folync marks it.
     static func spokenAmount(_ transaction: FolyncTransaction) -> String {
         var text: String
