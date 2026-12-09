@@ -34,7 +34,7 @@ Holdings, gains, dividends, earnings dates, charts, alerts and analytics in a na
 | 🏦 **Bring your own source** | Manual holdings and watchlists, or read-only Trading 212 broker sync. Stockbar can also read a self-hosted Folync portfolio, a private project not yet released to the public. |
 | 🌍 **Multi-currency** | USD, GBP, EUR, JPY, CAD and AUD totals, with UK pence (GBX) handled once and correctly. |
 | 🔔 **Alerts** | Price above or below a level, or a percentage move, delivered as macOS notifications. |
-| ⏰ **Reminders** | Optional notifications the day before a holding goes ex-dividend, when a dividend is paid and the day before earnings, from the Calendar's dates. |
+| ⏰ **Reminders** | Optional notifications on the weekday before a holding goes ex-dividend or reports earnings, and when a dividend is paid, from the Calendar's dates. |
 | 🧮 **Analytics** | Value at risk, Sharpe and Sortino, drawdowns, correlation, sector allocation and attribution. |
 | 🐍 **Sets itself up** | Stockbar installs its own Python for market data. Nothing needs installing first. |
 | 🔄 **Updates itself** | Stable, Testing and Experimental channels, straight from GitHub releases. Every update is signature-checked. |
@@ -125,7 +125,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 ## 🧭 Features
 
 ### 💼 Portfolio and holdings
-- A see-through window with a grouped sidebar in a floating panel: **Portfolio** (Overview, Holdings, Activity, Alerts), **Analysis** (Charts, Income, Calendar, Trades, Risk, Allocation) and **System** (Data Health, Backups, Diagnostics, Settings). The footer shows the portfolio source, the last update and a Refresh button. Reduce Transparency makes the window solid.
+- A see-through window with a grouped sidebar in a floating panel: **Portfolio** (Overview, Holdings, Activity, Alerts), **Analysis** (Charts, Income, Calendar, Trades, Risk, Allocation) and **System** (Data Health, Backups, Diagnostics, Settings). The footer shows the portfolio source, the last update and a Refresh button. Reduce Transparency, or **Glass effects** turned off in Settings → Appearance, makes the window solid.
 - The Overview shows the total, today's and the period's change over 1D to All, and with Folync what the total is made of: net deposits, unrealised and realised gains, and income, interest and fees.
 - The Holdings table has search, summary tiles, a Weight column and an Edit mode. The **Amounts / Percent** switch beside the search field shows **Today** and **Total gain** as amounts or percentages.
 - Manual holdings, watchlist-only symbols and broker-linked holdings can coexist.
@@ -467,7 +467,14 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.9.3 (current) — Last close label and Python packages
+### 🆕 Version 3.9.4 (current) — Reminders and Glass effects
+
+- **Reminders**: optional notifications for dividend and earnings dates on the Calendar, from a new card on the Alerts page. Ex-dividend and earnings reminders arrive on the last weekday before the date, payments on the day, at 09:00.
+- Price alerts and reminders are shown while Stockbar is in front, and a click opens Alerts or Calendar.
+- **Glass effects** in Settings → Appearance turns the see-through window off. In light mode the solid window is light grey.
+- See [Changelogs/release_notes_v3.9.4.md](./Changelogs/release_notes_v3.9.4.md).
+
+### Version 3.9.3: Last close label and Python packages
 
 - The portfolio popover's chart no longer draws over its **Last close** label: the label moves to a clear place beside the dotted line.
 - Stockbar's own Python environment installs newer supporting packages when it is set up or rebuilt, including certifi's list of trusted certificates.
@@ -643,6 +650,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: December 8, 2026 · Version 3.9.3</sub>
+<sub>Last updated: December 9, 2026 · Version 3.9.4</sub>
 
 </div>
