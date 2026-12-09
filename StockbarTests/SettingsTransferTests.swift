@@ -1061,6 +1061,29 @@ final class GlassEffectsSettingTests: XCTestCase {
         XCTAssertEqual(drawnPanel(store: defaults, accessibility: nil, glassAvailable: true)?.kind, .solid)
     }
 
+    /// The solid window is light grey in light mode, so the white solid cards
+    /// stand out from it; dark mode and Increase Contrast keep the system's
+    /// window colour.
+    func testTheSolidWindowIsLightGreyInLightModeOnly() throws {
+        let plain = StockbarSurfaceAccessibility(reduceTransparency: true)
+        let strong = StockbarSurfaceAccessibility(increasedContrast: true, reduceTransparency: true)
+        let system = Color(nsColor: .windowBackgroundColor)
+        let grey = StockbarWindowBackground.solidLightFill
+
+        XCTAssertEqual(StockbarWindowBackground.solidFill(scheme: .light, accessibility: plain), grey)
+        XCTAssertEqual(StockbarWindowBackground.solidFill(scheme: .dark, accessibility: plain), system)
+        XCTAssertEqual(StockbarWindowBackground.solidFill(scheme: .light, accessibility: strong), system)
+        XCTAssertEqual(StockbarWindowBackground.solidFill(scheme: .dark, accessibility: strong), system)
+
+        // Opaque, and darker than white but still a light grey.
+        let drawn = try XCTUnwrap(NSColor(grey).usingColorSpace(.sRGB))
+        XCTAssertEqual(drawn.alphaComponent, 1, accuracy: 0.001)
+        XCTAssertEqual(drawn.redComponent, drawn.greenComponent, accuracy: 0.001)
+        XCTAssertEqual(drawn.redComponent, drawn.blueComponent, accuracy: 0.001)
+        XCTAssertGreaterThan(drawn.redComponent, 0.9)
+        XCTAssertLessThan(drawn.redComponent, 0.96)
+    }
+
     func testGlassOnOrNeverSetLeavesTheWindowAsItIs() throws {
         let suiteName = TestDefaultsSuite.makeName("GlassEffects-")
         let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))

@@ -689,7 +689,7 @@ struct StockbarWindowBackground: View {
     var body: some View {
         StockbarShellAccessibilityReader { scheme, accessibility, _ in
             if accessibility.reduceTransparency {
-                Color(nsColor: .windowBackgroundColor)
+                Self.solidFill(scheme: scheme, accessibility: accessibility)
             } else {
                 ZStack {
                     StockbarWindowBacking()
@@ -697,6 +697,21 @@ struct StockbarWindowBackground: View {
                 }
             }
         }
+    }
+
+    /// The light grey of the solid window in light mode.
+    static let solidLightFill = Color(.sRGB, white: 0.937, opacity: 1)
+
+    /// The solid window, drawn with Glass effects off or Reduce Transparency
+    /// on. In light mode it is light grey: the system's window colour is
+    /// white there, the same white as a solid card, and a page of white
+    /// cards on a white window reads as one flat sheet. Dark mode and
+    /// Increase Contrast keep the system's colour, which adapts to both.
+    static func solidFill(scheme: ColorScheme, accessibility: StockbarSurfaceAccessibility) -> Color {
+        if scheme == .light, !accessibility.increasedContrast {
+            return solidLightFill
+        }
+        return Color(nsColor: .windowBackgroundColor)
     }
 }
 
