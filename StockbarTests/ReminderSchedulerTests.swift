@@ -333,6 +333,59 @@ final class ReminderSchedulerTests: XCTestCase {
         XCTAssertTrue(ledger.isEmpty)
     }
 
+    // MARK: The last weekday before
+
+    /// A copy that scheduled a Monday event's reminder for the Sunday under the
+    /// old rule loses it on the first reconcile after the update, and gains the
+    /// Friday's.
+    func testAnOldSundayReminderIsReplacedByTheFridayOne() async throws {
+        clock.now = at("2027-01-07T08:00:00Z")  // Thursday.
+        rows = [row("ex", .exDividend, "2027-01-11", symbol: "ZZEX"),  // Monday.
+                row("earn", .earnings, "2027-01-11", symbol: "ZZERN")]
+        let oldIDs = ["reminder.ex.2027-01-10", "reminder.earn.2027-01-10"]
+        for id in oldIDs { center.seedPending(request(id)) }
+        try seedLedger(Dictionary(uniqueKeysWithValues: oldIDs.map { ($0, "2027-01-10") }))
+        turnOn()
+        await makeScheduler().reconcile()
+
+        let newIDs = ["reminder.ex.2027-01-08", "reminder.earn.2027-01-08"]
+        XCTAssertEqual(planned(today: "2027-01-07").map(\.id), newIDs)
+        XCTAssertEqual(center.removedIdentifiers.map(Set.init), [Set(oldIDs)])
+        XCTAssertEqual(addedIDs, newIDs)
+        XCTAssertEqual(pendingIDs, Set(newIDs))
+        XCTAssertEqual(ledger, ["reminder.ex.2027-01-08": "2027-01-08", "reminder.earn.2027-01-08": "2027-01-08"])
+        for request in center.addedRequests {
+            let trigger = try XCTUnwrap(request.trigger as? UNCalendarNotificationTrigger)
+            XCTAssertEqual(trigger.dateComponents.day, 8, "Friday at 09:00")
+        }
+    }
+
+    /// The Friday's reminder for a Monday event is the only one: nothing
+    /// follows it over the weekend.
+    func testAFridayReminderIsNotFollowedByAnotherAtTheWeekend() async throws {
+        clock.now = at("2027-01-08T10:00:00Z")  // Friday, after 09:00.
+        rows = [row("ex", .exDividend, "2027-01-11", symbol: "ZZEX"),  // Monday.
+                row("earn", .earnings, "2027-01-11", symbol: "ZZERN")]
+        turnOn()
+        let scheduler = makeScheduler()
+        await scheduler.reconcile()
+
+        let ids = ["reminder.ex.2027-01-08", "reminder.earn.2027-01-08"]
+        XCTAssertEqual(addedIDs, ids)
+        XCTAssertTrue(center.addedRequests.allSatisfy { $0.trigger == nil }, "handed over at once")
+        XCTAssertEqual(center.delivered.map(\.identifier), ids)
+
+        for moment in ["2027-01-09T08:00:00Z", "2027-01-09T10:00:00Z",   // Saturday.
+                       "2027-01-10T08:00:00Z", "2027-01-10T10:00:00Z"] {  // Sunday.
+            clock.now = at(moment)
+            await scheduler.reconcile()
+            XCTAssertEqual(addedIDs, ids, "nothing more: \(moment)")
+            XCTAssertTrue(center.pending.isEmpty, moment)
+        }
+        XCTAssertTrue(planned(today: "2027-01-09").isEmpty)
+        XCTAssertTrue(planned(today: "2027-01-10").isEmpty)
+    }
+
     // MARK: Permission
 
     func testWithoutPermissionNothingIsAddedStaleRequestsStillGoAndNothingIsAsked() async throws {
