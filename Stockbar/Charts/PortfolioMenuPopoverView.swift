@@ -22,6 +22,7 @@ enum PortfolioMenuPerformanceResolver {
         range: MenuChartTimeRange,
         chartChange: PortfolioMenuRangeChange?
     ) -> PortfolioMenuRangeChange? {
+        guard !summary.isIncomplete else { return nil }
         guard range == .day else {
             return chartChange
         }
@@ -336,7 +337,16 @@ final class PortfolioMenuChartViewModel: ObservableObject {
         let range: MenuChartTimeRange
         let currency: String
         let source: PortfolioValuationSource
+        let endpoint: String?
+        let scopeID: String?
     }
+
+    private var loadContext: LoadContext {
+        let settings = valuationSource == .folyncProvided ? folyncSettingsStore.load() : nil
+        return LoadContext(range: selectedTimeRange, currency: preferredCurrency, source: valuationSource,
+                           endpoint: settings?.baseURL, scopeID: settings?.scopeID)
+    }
+
     private var shownContext: LoadContext?
 
     // Capture values: RealTimeTrade instances can be edited in place.
@@ -423,7 +433,9 @@ final class PortfolioMenuChartViewModel: ObservableObject {
         self.positionInputs = positions
         self.preferredCurrency = preferredCurrency
         self.valuationSource = valuationSource
-        if changed { loadChartData() }
+        if changed || (isActive && shownContext != nil && shownContext != loadContext) {
+            loadChartData()
+        }
     }
 
     func setTimeRange(_ range: MenuChartTimeRange) {
@@ -445,6 +457,7 @@ final class PortfolioMenuChartViewModel: ObservableObject {
 
     private func scheduleChartLoad() {
         guard isActive else { return }
+        clearChartIfNeeded(for: loadContext)
         if !isLoading { isLoading = true }
         historyTask?.cancel()
         reloadCoalescer.schedule { [weak self] in self?.performChartLoad() }
@@ -456,26 +469,17 @@ final class PortfolioMenuChartViewModel: ObservableObject {
         requiresFreshHistory = false
         loadGeneration &+= 1
         isLoading = true
-        let context = LoadContext(range: selectedTimeRange, currency: preferredCurrency, source: valuationSource)
-        observedSpan = nil
-        if context != shownContext {
-            chartData = []
-            hasRangeCoverage = false
-            coverageLabel = ""
-            folyncUnreachable = false
-            folyncStale = false
-            shownContext = nil
-        }
+        let context = loadContext
+        clearChartIfNeeded(for: context)
         if valuationSource == .folyncProvided || selectedTimeRange != .day {
             let range = selectedTimeRange
             let value = currentValue
             let currency = preferredCurrency
             let source = valuationSource
-            let scopeID = folyncSettingsStore.load().scopeID
             let revision = historicalDataManager.folyncSupplementalConfigurationRevision
             historyTask = Task { [weak self] in
                 guard let self, !Task.isCancelled else { return }
-                if source == .folyncProvided {
+                if source == .folyncProvided, let scopeID = context.scopeID {
                     // Show the history saved last time while Folync is asked for
                     // a newer one, so the chart does not wait on the network.
                     if chartData.isEmpty,
@@ -485,6 +489,7 @@ final class PortfolioMenuChartViewModel: ObservableObject {
                        let points = PortfolioMenuChartDataBuilder.providerPoints(
                            saved, scopeID: scopeID, currency: currency, range: range
                        ) {
+                        shownContext = context
                         chartData = points
                         loadedRange = range
                         coverageLabel = "Checking Folync · \(saved.coverage.pointCount) observations · \(saved.interval)"
@@ -495,6 +500,7 @@ final class PortfolioMenuChartViewModel: ObservableObject {
                         range: range.chartTimeRange.folyncRange, confirmedSince: confirmedSince
                     )
                     guard !Task.isCancelled, revision == historicalDataManager.folyncSupplementalConfigurationRevision else { return }
+                    observedSpan = nil
                     switch result {
                     case .folync(let history, let status):
                         guard let points = PortfolioMenuChartDataBuilder.providerPoints(
@@ -547,7 +553,7 @@ final class PortfolioMenuChartViewModel: ObservableObject {
             for: selectedTimeRange.chartTimeRange,
             currentTrades: currentTrades,
             preferredCurrency: preferredCurrency,
-            allowSyntheticPositionHistory: valuationSource != .folyncProvided
+            allowSyntheticPositionHistory: valuationSource != .brokerProvided && valuationSource != .folyncProvided
         )
         chartData = PortfolioMenuChartDataBuilder.prepareChartPoints(
             storedPoints: storedPoints,
@@ -556,6 +562,18 @@ final class PortfolioMenuChartViewModel: ObservableObject {
         )
         hasRangeCoverage = PortfolioMenuChartDataBuilder.coversRange(chartData, range: selectedTimeRange)
         markLoaded(context)
+    }
+
+    private func clearChartIfNeeded(for context: LoadContext) {
+        guard let shownContext, shownContext != context else { return }
+        self.shownContext = nil
+        loadedRange = nil
+        observedSpan = nil
+        chartData = []
+        hasRangeCoverage = false
+        coverageLabel = ""
+        folyncUnreachable = false
+        folyncStale = false
     }
 
     private func markLoaded(_ context: LoadContext) {
@@ -602,7 +620,7 @@ struct PortfolioMenuPopoverView: View {
         )
         self._viewModel = StateObject(
             wrappedValue: PortfolioMenuChartViewModel(
-                currentValue: summary.totalValue,
+                currentValue: summary.chartValue,
                 currentTrades: dataModel.realTimeTrades,
                 preferredCurrency: summary.currency,
                 valuationSource: summary.valuationSource,
@@ -786,7 +804,7 @@ struct PortfolioMenuPopoverView: View {
     private func refreshChartModel() {
         summaryCache.beginPass()
         viewModel.update(
-            currentValue: summary.totalValue,
+            currentValue: summary.chartValue,
             currentTrades: dataModel.realTimeTrades,
             preferredCurrency: summary.currency,
             valuationSource: summary.valuationSource
@@ -818,7 +836,8 @@ struct PortfolioMenuFigures: Equatable {
          basis gainBasis: PortfolioGainBasis, observedSpan: Range<Date>? = nil) {
         currency = summary.currency
         let count = summary.ownedPositionCount
-        header = "\(summary.currency), \(count == 1 ? "1 position" : "\(count) positions")"
+        header = summary.isIncomplete ? "\(summary.currency) · Partial value" :
+            "\(summary.currency), \(count == 1 ? "1 position" : "\(count) positions")"
         total = MenuPopoverFormatter.currencyExact(summary.totalValue, currency: summary.currency)
         if let change, change.value.isFinite {
             let shown = HoldingsCurrencyFormatter.displayedSign(of: change.value, currency: summary.currency)
@@ -871,7 +890,7 @@ struct PortfolioMenuFigures: Equatable {
     /// from, for the dotted line on the Today graph; nil on other ranges and
     /// whenever the day's change is not known.
     static func lastClose(summary: DisplayPortfolioSummary, range: MenuChartTimeRange) -> Double? {
-        guard range == .day, summary.totalValue.isFinite, summary.dayGain.isFinite,
+        guard range == .day, !summary.isIncomplete, summary.totalValue.isFinite, summary.dayGain.isFinite,
               summary.dayGain != 0, summary.dayGainPct.isFinite else { return nil }
         let close = summary.totalValue - summary.dayGain
         return close.isFinite && close > 0 ? close : nil

@@ -16,6 +16,21 @@ struct DisplayPortfolioSummary {
     let dayGainPct: Double
     let totalCost: Double
     let ownedPositionCount: Int
+    /// Owned rows omitted from a local valuation because a price or rate is missing.
+    let unvaluedPositionCount: Int
+    var isIncomplete: Bool { unvaluedPositionCount > 0 || !totalValue.isFinite }
+    var chartValue: Double { isIncomplete ? .nan : totalValue }
+    var canRecordValue: Bool {
+        !isIncomplete && totalValue > 0 && !currency.isEmpty
+            && (ownedPositionCount > 0 || valuationSource == .brokerProvided || valuationSource == .folyncProvided)
+    }
+
+    var coverageNotice: String? {
+        guard isIncomplete else { return nil }
+        if unvaluedPositionCount == 0 { return "Portfolio value unavailable. Check prices and exchange rates." }
+        let omitted = unvaluedPositionCount == 1 ? "1 holding" : "\(unvaluedPositionCount) holdings"
+        return "Missing price or exchange rate for \(omitted). Figures cover only valued holdings. Chart history is paused."
+    }
     let currency: String
     let valuationSource: PortfolioValuationSource
     /// Money paid into the account less money taken out, in `currency`, when
@@ -32,7 +47,8 @@ struct DisplayPortfolioSummary {
         ownedPositionCount: Int,
         currency: String,
         valuationSource: PortfolioValuationSource = .localCalculationFallback,
-        netDeposits: Double? = nil
+        netDeposits: Double? = nil,
+        unvaluedPositionCount: Int = 0
     ) {
         self.totalValue = totalValue
         self.totalGain = totalGain
@@ -41,6 +57,7 @@ struct DisplayPortfolioSummary {
         self.dayGainPct = dayGainPct
         self.totalCost = totalCost
         self.ownedPositionCount = ownedPositionCount
+        self.unvaluedPositionCount = unvaluedPositionCount
         self.currency = currency
         self.valuationSource = valuationSource
         self.netDeposits = netDeposits
@@ -291,74 +308,10 @@ class PortfolioCalculationService {
             return (convertedGain, preferredCurrency)
         }
 
-        logger.post(.debug, "Calculating net gains in \(preferredCurrency)")
-        var totalGainsUSD = 0.0
-        
-        for realTimeTradeItem in trades {
-            // Skip watchlist-only stocks from portfolio calculations
-            guard !realTimeTradeItem.trade.isWatchlistOnly else {
-                logger.post(.debug, "Skipping watchlist stock \(realTimeTradeItem.trade.name) from net gains calculation")
-                continue
-            }
-            
-            // Ensure price is valid before calculation
-            let currentPrice = realTimeTradeItem.realTimeInfo.getCurrentDisplayPrice()
-            guard currentPrice.isFinite,
-                  currentPrice > 0 else {
-                logger.post(.debug, "Skipping net gain calculation for \(realTimeTradeItem.trade.name) due to invalid price.")
-                continue
-            }
-            
-            // Get normalized average cost (handles GBX to GBP conversion automatically)
-            let adjustedCost = realTimeTradeItem.trade.position.averageCost(
-                for: realTimeTradeItem.trade.name,
-                inQuoteCurrency: realTimeTradeItem.realTimeInfo.currency,
-                converter: currencyConverter
-            )
-            guard !adjustedCost.isNaN, adjustedCost > 0 else {
-                logger.post(.debug, "Skipping net gain calculation for \(realTimeTradeItem.trade.name) due to invalid cost.")
-                continue
-            }
-            
-            let units = realTimeTradeItem.trade.position.unitSize
-            let currency = realTimeTradeItem.realTimeInfo.currency
-            let symbol = realTimeTradeItem.trade.name
-            
-            logger.post(.debug, "Using normalized cost for \(symbol): \(adjustedCost) (from \(realTimeTradeItem.trade.position.positionAvgCostString) \(realTimeTradeItem.trade.position.costCurrency ?? "auto-detected"))")
-            
-            // Calculate gains in the stock's currency (currentPrice and adjustedCost are now in same currency)
-            let rawGains = (currentPrice - adjustedCost) * units
-            
-            // Convert to USD for aggregation
-            var gainsInUSD = rawGains
-            if let knownCurrency = currency {
-                if knownCurrency == "GBP" {
-                    gainsInUSD = currencyConverter.convert(amount: rawGains, from: "GBP", to: "USD")
-                } else if knownCurrency != "USD" {
-                    gainsInUSD = currencyConverter.convert(amount: rawGains, from: knownCurrency, to: "USD")
-                }
-            } else {
-                logger.post(.warning, "Currency unknown for \(realTimeTradeItem.trade.name), assuming USD for gain calculation.")
-            }
-            
-            logger.post(.debug, "Gain calculation for \(symbol): currentPrice=\(currentPrice), adjustedCost=\(adjustedCost), units=\(units), currency=\(currency ?? "nil"), rawGains=\(rawGains), gainsInUSD=\(gainsInUSD)")
-            guard gainsInUSD.isFinite else { continue } // no exchange rate for this currency
-            totalGainsUSD += gainsInUSD
-        }
-        
-        // Convert final total to preferred currency
-        var finalAmount = totalGainsUSD
-        if preferredCurrency == "GBX" || preferredCurrency == "GBp" {
-            let gbpAmount = currencyConverter.convert(amount: totalGainsUSD, from: "USD", to: "GBP")
-            finalAmount = gbpAmount * 100.0
-        } else if preferredCurrency != "USD" {
-            finalAmount = currencyConverter.convert(amount: totalGainsUSD, from: "USD", to: preferredCurrency)
-        }
-        
-        logger.post(.debug, "Net gains calculated: \(finalAmount) \(preferredCurrency)")
-        return (finalAmount, preferredCurrency)
+        let summary = localSummary(trades: trades, preferredCurrency: preferredCurrency, dayAt: nil)
+        return (summary.totalGain, preferredCurrency)
     }
-    
+
     /// Calculates the total portfolio value (market value) in the preferred currency
     func calculateNetValue(
         trades: [RealTimeTrade],
@@ -375,59 +328,8 @@ class PortfolioCalculationService {
             return (convertedValue, preferredCurrency)
         }
 
-        logger.post(.debug, "Calculating net value in \(preferredCurrency)")
-        var totalValueUSD = 0.0
-        
-        for realTimeTradeItem in trades {
-            // Skip watchlist-only stocks from portfolio calculations
-            guard !realTimeTradeItem.trade.isWatchlistOnly else {
-                logger.post(.debug, "Skipping watchlist stock \(realTimeTradeItem.trade.name) from net value calculation")
-                continue
-            }
-            
-            // Ensure price is valid before calculation
-            let currentPrice = realTimeTradeItem.realTimeInfo.getCurrentDisplayPrice()
-            guard currentPrice.isFinite,
-                  currentPrice > 0 else {
-                logger.post(.debug, "Skipping net value calculation for \(realTimeTradeItem.trade.name) due to invalid price.")
-                continue
-            }
-            
-            let units = realTimeTradeItem.trade.position.unitSize
-            let currency = realTimeTradeItem.realTimeInfo.currency
-            let symbol = realTimeTradeItem.trade.name
-            
-            // Calculate market value in the stock's currency
-            let marketValueInStockCurrency = currentPrice * units
-            
-            // Convert to USD for aggregation
-            var marketValueInUSD = marketValueInStockCurrency
-            if let knownCurrency = currency {
-                if knownCurrency == "GBP" {
-                    marketValueInUSD = currencyConverter.convert(amount: marketValueInStockCurrency, from: "GBP", to: "USD")
-                } else if knownCurrency != "USD" {
-                    marketValueInUSD = currencyConverter.convert(amount: marketValueInStockCurrency, from: knownCurrency, to: "USD")
-                }
-            } else {
-                logger.post(.warning, "Currency unknown for \(realTimeTradeItem.trade.name), assuming USD for value calculation.")
-            }
-            
-            logger.post(.debug, "Value calculation for \(symbol): currentPrice=\(currentPrice), units=\(units), currency=\(currency ?? "nil"), marketValueInStockCurrency=\(marketValueInStockCurrency), marketValueInUSD=\(marketValueInUSD)")
-            guard marketValueInUSD.isFinite else { continue } // no exchange rate for this currency
-            totalValueUSD += marketValueInUSD
-        }
-        
-        // Convert final total to preferred currency
-        var finalAmount = totalValueUSD
-        if preferredCurrency == "GBX" || preferredCurrency == "GBp" {
-            let gbpAmount = currencyConverter.convert(amount: totalValueUSD, from: "USD", to: "GBP")
-            finalAmount = gbpAmount * 100.0
-        } else if preferredCurrency != "USD" {
-            finalAmount = currencyConverter.convert(amount: totalValueUSD, from: "USD", to: preferredCurrency)
-        }
-        
-        logger.post(.debug, "Net value calculated: \(finalAmount) \(preferredCurrency)")
-        return (finalAmount, preferredCurrency)
+        let summary = localSummary(trades: trades, preferredCurrency: preferredCurrency, dayAt: nil)
+        return (summary.totalValue, preferredCurrency)
     }
 
     /// Calculates the menu bar portfolio summary using the same display-price semantics as symbol rows.
@@ -447,81 +349,76 @@ class PortfolioCalculationService {
             )
         }
 
-        logger.post(.debug, "Calculating display portfolio summary in \(preferredCurrency)")
+        return localSummary(trades: trades, preferredCurrency: preferredCurrency, dayAt: now)
+    }
 
-        var totalValueUSD = 0.0
-        var totalPrevCloseUSD = 0.0
-        var totalGainUSD = 0.0
-        var totalCostUSD = 0.0
-        var dayGainUSD = 0.0
-        var ownedPositionCount = 0
-        var knownDayCount = 0
+    /// Value and gain must use the same covered rows. Day baselines are only
+    /// needed by display summaries, never by callers asking for a net amount.
+    private func localSummary(
+        trades: [RealTimeTrade], preferredCurrency: String, dayAt now: Date?
+    ) -> DisplayPortfolioSummary {
+        var value = 0.0
+        var previous = 0.0
+        var gain = 0.0
+        var cost = 0.0
+        var day = 0.0
+        var valued = 0
+        var missing = 0
+        var missingCostRate = false
 
-        for realTimeTradeItem in trades {
-            guard !realTimeTradeItem.trade.isWatchlistOnly else { continue }
-
-            let info = realTimeTradeItem.realTimeInfo
-            let displayPrice = info.getCurrentDisplayPrice()
-            // A holding whose baseline is unknown is left out of the day totals.
-            let prevClosePrice = realTimeTradeItem.dayChangeBaseline(at: now)
-            let units = realTimeTradeItem.trade.position.unitSize
-
-            guard displayPrice.isFinite, displayPrice > 0 else { continue }
-            guard units > 0 else { continue }
-
-            let symbol = realTimeTradeItem.trade.name
-            let currency = info.currency ?? "USD"
-            let currentValueUSD = convertToUSD(amount: displayPrice * units, currency: currency)
-            // A currency with no available rate converts to NaN; one such
-            // position must not turn every total and the menu-bar title into NaN.
-            guard currentValueUSD.isFinite else {
-                logger.post(.warning, "No exchange rate for \(currency); \(symbol) is left out of portfolio totals")
+        for row in trades {
+            let symbol = row.trade.name
+            let units = row.trade.position.unitSize
+            guard !row.trade.isWatchlistOnly, !SymbolMetadata.isBenchmarkSymbol(symbol),
+                  units > 0, !symbol.isEmpty else { continue }
+            let info = row.realTimeInfo
+            let price = info.getCurrentDisplayPrice()
+            guard units.isFinite, price.isFinite, price > 0, let currency = info.currency,
+                  !currency.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                missing += 1
                 continue
             }
-            totalValueUSD += currentValueUSD
-            ownedPositionCount += 1
+            let rate = currencyConverter.convert(amount: 1, from: currency, to: preferredCurrency)
+            let current = price * units * rate
+            guard rate.isFinite, rate > 0, current.isFinite else {
+                missing += 1
+                continue
+            }
+            value += current
+            valued += 1
 
-            if prevClosePrice.isFinite, prevClosePrice > 0 {
-                let prevValueUSD = convertToUSD(amount: prevClosePrice * units, currency: currency)
-                if prevValueUSD.isFinite {
-                    totalPrevCloseUSD += prevValueUSD
-                    dayGainUSD += currentValueUSD - prevValueUSD
-                    knownDayCount += 1
+            if let now {
+                let close = row.dayChangeBaseline(at: now) * units * rate
+                if close.isFinite, close > 0 {
+                    previous += close
+                    day += current - close
                 }
             }
-
-            let adjustedCost = realTimeTradeItem.trade.position.averageCost(
-                for: symbol, inQuoteCurrency: realTimeTradeItem.realTimeInfo.currency, converter: currencyConverter
+            let averageCost = row.trade.position.averageCost(
+                for: symbol, inQuoteCurrency: currency, converter: currencyConverter
             )
-            if adjustedCost.isFinite, adjustedCost > 0 {
-                let costUSD = convertToUSD(amount: adjustedCost * units, currency: currency)
-                if costUSD.isFinite {
-                    totalCostUSD += costUSD
-                    totalGainUSD += currentValueUSD - costUSD
-                }
+            let basis = averageCost * units * rate
+            if basis.isFinite, basis > 0 {
+                cost += basis
+                gain += current - basis
+            } else if row.trade.position.positionAvgCost > 0 {
+                missingCostRate = true
             }
         }
-
-        let totalValue = convertFromUSD(amount: totalValueUSD, preferredCurrency: preferredCurrency)
-        let totalGain = convertFromUSD(amount: totalGainUSD, preferredCurrency: preferredCurrency)
-        // Holdings whose baseline is unknown are left out of the day; when that is
-        // every held position, the day's change is unknown, not zero.
-        let dayUnknown = ownedPositionCount > 0 && knownDayCount == 0
-        let dayGain = dayUnknown ? .nan : convertFromUSD(amount: dayGainUSD, preferredCurrency: preferredCurrency)
-        let totalCost = convertFromUSD(amount: totalCostUSD, preferredCurrency: preferredCurrency)
-        let totalGainPct = totalCostUSD > 0 ? (totalGainUSD / totalCostUSD) * 100 : 0
-        let dayGainPct = dayUnknown ? .nan : totalPrevCloseUSD > 0 ? (dayGainUSD / totalPrevCloseUSD) * 100 : 0
-
+        let noValue = missing > 0 && valued == 0
+        let noGain = noValue || missingCostRate
+        let noDay = noValue || (valued > 0 && previous == 0)
         return DisplayPortfolioSummary(
-            totalValue: totalValue,
-            totalGain: totalGain,
-            totalGainPct: totalGainPct,
-            dayGain: dayGain,
-            dayGainPct: dayGainPct,
-            totalCost: totalCost,
-            ownedPositionCount: ownedPositionCount,
+            totalValue: noValue ? .nan : value,
+            totalGain: noGain ? .nan : gain,
+            totalGainPct: noGain ? .nan : cost > 0 ? gain / cost * 100 : 0,
+            dayGain: noDay ? .nan : day,
+            dayGainPct: noDay ? .nan : previous > 0 ? day / previous * 100 : 0,
+            totalCost: noGain ? .nan : cost,
+            ownedPositionCount: valued,
             currency: preferredCurrency,
-            valuationSource: .localCalculationFallback
+            valuationSource: .localCalculationFallback,
+            unvaluedPositionCount: missing
         )
     }
 
@@ -673,55 +570,9 @@ class PortfolioCalculationService {
         preferredCurrency: String,
         memoryOptimizer: MemoryOptimizedDataModel?
     ) -> (gains: Double, value: Double, currency: String) {
-        guard let optimizer = memoryOptimizer else {
-            // Fallback to standard methods
-            let gains = calculateNetGains(trades: trades, preferredCurrency: preferredCurrency)
-            let value = calculateNetValue(trades: trades, preferredCurrency: preferredCurrency)
-            return (gains.amount, value.amount, preferredCurrency)
-        }
-        
-        let metrics = optimizer.calculatePortfolioMetricsEfficiently(trades: trades)
-        
-        // Convert to preferred currency
-        var finalGains = metrics.totalGains
-        var finalValue = metrics.totalValue
-        
-        if preferredCurrency != "USD" {
-            finalGains = currencyConverter.convert(amount: metrics.totalGains, from: "USD", to: preferredCurrency)
-            finalValue = currencyConverter.convert(amount: metrics.totalValue, from: "USD", to: preferredCurrency)
-        }
-        
-        return (finalGains, finalValue, preferredCurrency)
-    }
-
-    private func convertToUSD(amount: Double, currency: String) -> Double {
-        if currency == "GBX" || currency == "GBp" {
-            let gbpAmount = amount / 100.0
-            return currencyConverter.convert(amount: gbpAmount, from: "GBP", to: "USD")
-        }
-
-        if currency == "GBP" {
-            return currencyConverter.convert(amount: amount, from: "GBP", to: "USD")
-        }
-
-        if currency == "USD" {
-            return amount
-        }
-
-        return currencyConverter.convert(amount: amount, from: currency, to: "USD")
-    }
-
-    private func convertFromUSD(amount: Double, preferredCurrency: String) -> Double {
-        if preferredCurrency == "GBX" || preferredCurrency == "GBp" {
-            let gbpAmount = currencyConverter.convert(amount: amount, from: "USD", to: "GBP")
-            return gbpAmount * 100.0
-        }
-
-        if preferredCurrency == "USD" {
-            return amount
-        }
-
-        return currencyConverter.convert(amount: amount, from: "USD", to: preferredCurrency)
+        // The same single pass handles mixed quote currencies even in low-memory mode.
+        let summary = localSummary(trades: trades, preferredCurrency: preferredCurrency, dayAt: nil)
+        return (summary.totalGain, summary.totalValue, preferredCurrency)
     }
 
     private func convertBrokerAmount(_ amount: Double, from sourceCurrency: String, to targetCurrency: String) -> Double {

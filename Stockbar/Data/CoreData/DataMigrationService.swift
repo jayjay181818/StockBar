@@ -111,8 +111,9 @@ final class DataMigrationService: @unchecked Sendable {
         let tradingInfoDataContent = userDefaults.data(forKey: "tradingInfoData")
         let hasUserTrades = userTradesData != nil
         let hasTradingInfo = tradingInfoDataContent != nil
+        let mayMigrateLegacyTrades = CoreDataPortfolioMigrationSafety.shouldMigrateLegacyTrades(in: userDefaults)
         let needsDataMigration =
-            (hasUserTrades && !userDefaults.bool(forKey: MigrationKeys.tradesMigrated))
+            (hasUserTrades && mayMigrateLegacyTrades && !userDefaults.bool(forKey: MigrationKeys.tradesMigrated))
             || (hasTradingInfo && !userDefaults.bool(forKey: MigrationKeys.tradingInfoMigrated))
         
         Task { await Logger.shared.info("DataMigrationService: UserDefaults data check - usertrades: \(hasUserTrades) (size: \(userTradesData?.count ?? 0)), tradingInfoData: \(hasTradingInfo) (size: \(tradingInfoDataContent?.count ?? 0)), needsDataMigration: \(needsDataMigration)") }
@@ -182,10 +183,15 @@ final class DataMigrationService: @unchecked Sendable {
             
             // Migrate trades from UserDefaults
             let hasUserTrades = userDefaults.data(forKey: "usertrades") != nil
-            let hasCoreDataTrades = await tradeDataMigrationService.areTradesMigrated()
-            if (!userDefaults.bool(forKey: MigrationKeys.tradesMigrated) || (hasUserTrades && !hasCoreDataTrades))
-                && (migrationVersionStored < currentMigrationVersion || hasUserTrades) {
-                try await migrateTrades()
+            let mayMigrateLegacyTrades = CoreDataPortfolioMigrationSafety.shouldMigrateLegacyTrades(in: userDefaults)
+            if mayMigrateLegacyTrades {
+                let hasCoreDataTrades = await tradeDataMigrationService.areTradesMigrated()
+                if (!userDefaults.bool(forKey: MigrationKeys.tradesMigrated) || (hasUserTrades && !hasCoreDataTrades))
+                    && (migrationVersionStored < currentMigrationVersion || hasUserTrades) {
+                    try await migrateTrades()
+                }
+            } else {
+                Task { await Logger.shared.info("DataMigrationService: Skipped retained legacy trades because the Core Data portfolio was already established.") }
             }
             
             // Migrate trading info from UserDefaults
@@ -427,6 +433,7 @@ final class DataMigrationService: @unchecked Sendable {
         let sourcePriceCount = loadPriceSnapshotsFromUserDefaults().count
         let sourcePortfolioCount = loadPortfolioSnapshotsFromUserDefaults().count
         let sourceHadTrades = userDefaults.data(forKey: "usertrades") != nil
+            && CoreDataPortfolioMigrationSafety.shouldMigrateLegacyTrades(in: userDefaults)
         let sourceHadTradingInfo = userDefaults.data(forKey: "tradingInfoData") != nil
         let portfolioCount = try await coreDataService.getPortfolioSnapshotCount()
         let totalPriceSnapshots = try await coreDataService.getTotalPriceSnapshotCount()

@@ -7,11 +7,15 @@ import Foundation
 /// on first use (price alerts already request the same options), and posting is
 /// skipped silently when the user has declined notifications.
 enum StockbarNotificationPoster {
-    static func post(title: String, body: String, playSound: Bool = true) async {
-        let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
+    static func post(
+        title: String,
+        body: String,
+        playSound: Bool = true,
+        center: any StockbarNotificationCentering = StockbarNotificationCenters.current
+    ) async {
+        let status = await center.authorizationStatus()
 
-        switch settings.authorizationStatus {
+        switch status {
         case .notDetermined:
             let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
             guard granted else { return }

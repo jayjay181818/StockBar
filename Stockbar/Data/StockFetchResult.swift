@@ -26,6 +26,8 @@ struct StockFetchResult: Sendable {
 
     /// Why this quote has no usable price. Nil for a successful quote.
     var failure: QuoteFailure?
+    /// Resolved listing for exchange rules only. The requested symbol keys local data.
+    var providerSymbol: String?
     var overnight: OvernightEvidence?
     /// The exchange-local date ("yyyy-MM-dd") of the session whose close is
     /// `regularMarketPreviousClose`, when the quote script knew it.
@@ -43,17 +45,29 @@ struct StockFetchResult: Sendable {
         return min(Date(timeIntervalSince1970: fetchedAt), now)
     }
 
-    /// A regular close carried through an overnight window belongs to its own
-    /// timestamp. It must not become a Sunday-night point in the regular chart.
+    /// The time the displayed price was observed. Fetch time limits what can
+    /// have been observed, but cannot stand in for a missing exchange timestamp.
     func historySampleDate(now: Date) -> Date? {
-        let sessionAtReceipt = USOvernightSession.isUSEquityCandidate(symbol.uppercased())
-            && USOvernightSession.tradeDate(at: now, schedule: .until0400) != nil
-        guard overnight != nil || marketState == .overnight || sessionAtReceipt else {
-            return updateDate(now: now)
+        let receipt = updateDate(now: now)
+        if marketState == .postMarket, let observed = TradingInfo.postObservation(
+            price: postMarketPrice, timestamp: postMarketTime, regularTime: regularMarketTime,
+            zone: exchangeTimezoneName, fetched: receipt
+        ) {
+            return observed
         }
-        guard let regularMarketTime, regularMarketTime > 0 else { return nil }
-        let source = Date(timeIntervalSince1970: Double(regularMarketTime))
-        return source <= now ? source : nil
+        let timestamp: Int?
+        if marketState == .preMarket, let preMarketPrice, preMarketPrice.isFinite, preMarketPrice > 0 {
+            let listing = (providerSymbol ?? symbol).uppercased()
+            let overnightWindow = USOvernightSession.isUSEquityCandidate(listing)
+                && USOvernightSession.tradeDate(at: receipt, schedule: .until0400) != nil
+            guard overnight == nil, !overnightWindow else { return nil }
+            timestamp = preMarketTime
+        } else {
+            // Includes regular closes carried through an overnight window.
+            timestamp = regularMarketTime
+        }
+        guard let timestamp, timestamp > 0, Double(timestamp) <= receipt.timeIntervalSince1970 else { return nil }
+        return Date(timeIntervalSince1970: Double(timestamp))
     }
 
     init(currency: String?, symbol: String, shortName: String?, regularMarketTime: Int?, exchangeTimezoneName: String?, regularMarketPrice: Double, regularMarketPreviousClose: Double, displayPrice: Double, preMarketPrice: Double? = nil, preMarketChange: Double? = nil, preMarketChangePercent: Double? = nil, preMarketTime: Int? = nil, postMarketPrice: Double? = nil, postMarketChange: Double? = nil, postMarketChangePercent: Double? = nil, postMarketTime: Int? = nil, marketState: MarketState? = nil) {

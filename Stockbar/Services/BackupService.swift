@@ -36,7 +36,16 @@ class BackupService {
     private let logger = Logger.shared
     private let fileManager = FileManager.default
 
-    private init() {}
+    private let clock: () -> Date
+    private let store: SettingsTransferStoreHost
+    private let recoveryRoot: URL?
+
+    init(clock: @escaping () -> Date = Date.init,
+         store: SettingsTransferStoreHost = CoreDataStack.shared, recoveryRoot: URL? = nil) {
+        self.clock = clock
+        self.store = store
+        self.recoveryRoot = recoveryRoot
+    }
 
     // MARK: - Backup Directory Management
 
@@ -88,11 +97,30 @@ class BackupService {
         return await performBackup(trades: trades, automatic: false)
     }
 
-    /// Safety backup taken just before a restore. Its retention cleanup never
-    /// deletes `keeping`, the backup about to be restored.
-    /// True when the current portfolio is safe: copied, or with nothing in it to copy.
-    func performPreRestoreBackup(trades: [RealTimeTrade], keeping restoreURL: URL) async -> Bool {
-        return await performBackup(trades: trades, automatic: false, keeping: restoreURL) != .failed
+    /// If the model could not read the holdings, preserve the entire open
+    /// SQLite store, including its WAL, before allowing a replacement.
+    func performPreRestoreBackup(
+        trades: [RealTimeTrade], loadFailed: Bool, keeping restoreURL: URL
+    ) async throws -> URL? {
+        if loadFailed {
+            return try await Self.copyUnreadablePortfolio(store: store, recoveryRoot: recoveryRoot)
+        }
+        guard await performBackup(trades: trades, automatic: false, keeping: restoreURL) != .failed else {
+            throw BackupRestoreError.safetyBackupFailed
+        }
+        return nil
+    }
+
+    private nonisolated static func copyUnreadablePortfolio(
+        store: SettingsTransferStoreHost, recoveryRoot: URL?
+    ) async throws -> URL {
+        guard let source = store.transferStoreURL else { throw BackupRestoreError.safetyBackupFailed }
+        let recovery = CoreDataStoreRecovery(recoveryRoot: recoveryRoot)
+        let directory = try recovery.makeBackupDirectory(prefix: "pre-restore")
+        let destination = directory.appendingPathComponent(source.lastPathComponent)
+        try CoreDataStoreTransfer.copyStore(from: source, to: destination, model: store.transferModel)
+        _ = try CoreDataStoreTransfer.validateStore(at: destination, model: store.transferModel)
+        return destination
     }
 
     /// Backup taken before a settings import replaces the portfolio database.
@@ -111,13 +139,14 @@ class BackupService {
             let dateFormatter = DateFormatter()
             dateFormatter.locale = Locale(identifier: "en_US_POSIX")
             dateFormatter.dateFormat = "yyyy-MM-dd"
-            let dateString = dateFormatter.string(from: Date())
+            let now = clock()
+            let dateString = dateFormatter.string(from: now)
 
             // Add time suffix for manual backups (allow multiple per day)
             let timeFormatter = DateFormatter()
             timeFormatter.locale = Locale(identifier: "en_US_POSIX")
             timeFormatter.dateFormat = "HHmmss"
-            let timeString = automatic ? "" : "_\(timeFormatter.string(from: Date()))"
+            let timeString = automatic ? "" : "_\(timeFormatter.string(from: now))_\(UUID().uuidString)"
 
             let filename = "\(backupFilePrefix)\(dateString)\(timeString).\(backupFileExtension)"
             let backupURL = backupDir.appendingPathComponent(filename)
@@ -147,11 +176,19 @@ class BackupService {
             encoder.nonConformingFloatEncodingStrategy = PortfolioExportData.nonFiniteEncoding
 
             let jsonData = try encoder.encode(exportData)
-            // Atomic, so a crash mid-write cannot leave a truncated backup in place of a good one.
-            try jsonData.write(to: backupURL, options: .atomic)
+            if automatic {
+                try jsonData.write(to: backupURL, options: .atomic)
+            } else {
+                // Publish only a complete file. The move refuses to replace
+                // an existing destination, even on a filename collision.
+                let staging = backupDir.appendingPathComponent(".\(UUID().uuidString).tmp")
+                try jsonData.write(to: staging, options: .withoutOverwriting)
+                defer { try? fileManager.removeItem(at: staging) }
+                try fileManager.moveItem(at: staging, to: backupURL)
+            }
 
             // Update last backup date
-            lastBackupDate = Date()
+            lastBackupDate = now
             // An open Settings or Backups page read the date before this backup ran.
             await MainActor.run { NotificationCenter.default.post(name: .stockbarBackupDidComplete, object: nil) }
 
@@ -273,9 +310,12 @@ class BackupService {
 
 enum BackupRestoreError: LocalizedError {
     case noRestorablePortfolioTrades
+    case safetyBackupFailed
 
     var errorDescription: String? {
         switch self {
+        case .safetyBackupFailed:
+            return "Stockbar could not save a safety copy of your current portfolio. Nothing was restored."
         case .noRestorablePortfolioTrades:
             return "This backup only contains internal benchmark rows and cannot restore a portfolio."
         }

@@ -284,8 +284,11 @@ actor PythonNetworkService: NetworkService {
 
         // Detect currency and timezone
         let rawCurrency = data["currency"] as? String
-        let detectedCurrency = SymbolMetadata.normalizeCurrency(rawCurrency) ?? SymbolMetadata.defaultCurrency(for: symbol)
-        let timezone = SymbolMetadata.defaultTimezone(for: symbol)
+        let listing = (data["providerSymbol"] as? String).flatMap {
+            PythonConfiguration.validateSymbol($0) ? $0 : nil
+        } ?? symbol
+        let detectedCurrency = SymbolMetadata.normalizeCurrency(rawCurrency) ?? SymbolMetadata.defaultCurrency(for: listing)
+        let timezone = SymbolMetadata.defaultTimezone(for: listing)
 
         Task { await logger.debug("Fetched quote for \(symbol): state=\(marketStateString ?? "nil")") }
 
@@ -312,6 +315,7 @@ actor PythonNetworkService: NetworkService {
            let bytes = try? JSONSerialization.data(withJSONObject: overnight) {
             result.overnight = try? JSONDecoder().decode(OvernightEvidence.self, from: bytes)
         }
+        result.providerSymbol = listing == symbol ? nil : listing
         result.fetchedAt = data["fetchedAt"] as? Double
         if let date = data["previousCloseDate"] as? String,
            date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {

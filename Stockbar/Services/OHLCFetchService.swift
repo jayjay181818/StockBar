@@ -123,6 +123,8 @@ final class OHLCFetchService: Sendable {
         }
 
         do {
+            // The bridge resolves provider aliases; keep the requested symbol in
+            // argv so parsed and persisted candles retain the user's local identity.
             let result = try await processRunner.run(
                 arguments: [pythonScriptPath, symbol, period, interval],
                 timeoutSeconds: 30,

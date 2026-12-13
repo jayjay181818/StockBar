@@ -31,6 +31,17 @@ struct BrokerLinkedAccount: Codable, Equatable, Identifiable {
 
 struct BrokerLinkedPosition: Codable, Equatable, Identifiable {
     var id: String { "\(brokerAccountKey)|\(normalizedProviderTicker)" }
+    // Quarantine follows the account through label and credential changes. Older
+    // defaults contain full link IDs. Without an account ID only exact matches are safe.
+    static func quarantineKey(for providerKey: String) -> String {
+        guard let separator = providerKey.lastIndex(of: "|"),
+              let stable = BrokerAccountIdentity.stableIdentity(ofKey: String(providerKey[..<separator])) else {
+            return providerKey
+        }
+        return stable + providerKey[separator...]
+    }
+
+    var quarantineKey: String { Self.quarantineKey(for: id) }
     var instrumentLinkID: String { "\(brokerAccountKey)|\(instrumentId)" }
     var normalizedProviderTicker: String {
         providerTicker.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
@@ -275,6 +286,11 @@ actor BrokerLinkStore {
         linkedAt: Date
     ) throws -> BrokerLinkSaveResult {
         for position in positions {
+            snapshot.positions.removeAll { existing in
+                existing.brokerAccountKey == position.brokerAccountKey
+                    && existing.id != position.id
+                    && existing.manualSymbol.caseInsensitiveCompare(position.manualSymbol) == .orderedSame
+            }
             upsertPosition(position, in: &snapshot)
         }
         snapshot = Self.normalized(snapshot)
@@ -476,5 +492,6 @@ actor BrokerLinkStore {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(snapshot)
         try data.write(to: fileURL, options: .atomic)
+        NotificationCenter.default.post(name: .brokerLinksDidChange, object: self)
     }
 }

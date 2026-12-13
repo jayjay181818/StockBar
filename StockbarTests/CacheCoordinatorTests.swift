@@ -5,6 +5,11 @@ class CacheCoordinatorTests: XCTestCase {
 
     var cacheCoordinator: CacheCoordinator!
     private var suiteName: String!
+    /// The test's own store, in memory because the tests replace saved cache
+    /// state and read it back. Every coordinator in a test is built over this
+    /// one object (`makeCoordinator()`), as a relaunch reads what the last
+    /// launch saved; a second instance would see nothing.
+    private var defaults: UserDefaults!
 
     override func setUp() {
         super.setUp()
@@ -12,21 +17,49 @@ class CacheCoordinatorTests: XCTestCase {
         // own defaults suite or state would leak between tests and from the
         // developer's real app data.
         suiteName = TestDefaultsSuite.makeName("CacheCoordinatorTests-")
-        cacheCoordinator = CacheCoordinator(defaults: Self.makeDefaults(suiteName: suiteName))
+        defaults = InMemoryTestDefaults(suiteName: suiteName)
+        cacheCoordinator = makeCoordinator()
     }
 
     override func tearDown() {
         cacheCoordinator = nil
+        defaults = nil
         TestDefaultsSuite.remove(suiteName)
         suiteName = nil
         super.tearDown()
     }
 
-    /// A fresh `UserDefaults` over the test suite. Each coordinator gets its own
-    /// instance because the actor takes ownership of what it is given (Swift 6
-    /// region isolation); instances for one suite share the same stored values.
-    private static func makeDefaults(suiteName: String) -> UserDefaults {
-        UserDefaults(suiteName: suiteName)!
+    /// A coordinator over the test's store. The actor takes ownership of what
+    /// it is given (Swift 6 region isolation); this object is locked and
+    /// shared on purpose, so `nonisolated(unsafe)` hands it over all the same.
+    private func makeCoordinator() -> CacheCoordinator {
+        nonisolated(unsafe) let defaults = self.defaults!
+        return CacheCoordinator(defaults: defaults)
+    }
+
+    func testLargeMixedBatchPersistsOnceAndRestoresBreakerState() async throws {
+        let store = try XCTUnwrap(defaults as? InMemoryTestDefaults)
+        let now = Date()
+        let symbols = (0..<100).map { "S\($0)" }
+        for _ in 0..<4 {
+            await cacheCoordinator.recordBatch(successful: [], failed: ["S0", "BAD"], at: now)
+        }
+        let before = store.writeCount
+        await cacheCoordinator.recordBatch(successful: symbols, failed: ["BAD", "RETRY"], at: now)
+        XCTAssertEqual(store.writeCount - before, 1)
+        let restored = makeCoordinator()
+        let suspended = await restored.isSuspended(symbol: "BAD", at: now)
+        let due = await restored.shouldRetry(symbol: "RETRY", at: now.addingTimeInterval(60))
+        let successFailures = await restored.getLastFailedFetch(for: "S0")
+        XCTAssertTrue(suspended)
+        XCTAssertTrue(due)
+        XCTAssertNil(successFailures)
+        for symbol in symbols {
+            let needsRefresh = await restored.shouldRefresh(symbol: symbol, at: now)
+            XCTAssertFalse(needsRefresh, symbol)
+        }
+        await restored.recordBatch(successful: [], failed: [], at: now)
+        XCTAssertEqual(store.writeCount - before, 1)
     }
 
     // MARK: - Cache Status Tests
@@ -432,7 +465,7 @@ class CacheCoordinatorTests: XCTestCase {
         }
 
         // When a new coordinator is built over the same defaults (app relaunch)
-        let reloaded = CacheCoordinator(defaults: Self.makeDefaults(suiteName: suiteName))
+        let reloaded = makeCoordinator()
 
         // Then the cache and backoff state are restored rather than reset
         let appleStatus = await reloaded.getCacheStatus(for: "AAPL", at: now.addingTimeInterval(60))
@@ -450,7 +483,7 @@ class CacheCoordinatorTests: XCTestCase {
         }
 
         // When the app restarts
-        let reloaded = CacheCoordinator(defaults: Self.makeDefaults(suiteName: suiteName))
+        let reloaded = makeCoordinator()
 
         // Then the symbol is still suspended, so a relaunch cannot be used to
         // bypass provider rate limiting.

@@ -21,7 +21,14 @@ Output:
 import sys
 import json
 import math
+import os
 from datetime import datetime
+
+RESOURCE_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
+if RESOURCE_DIRECTORY not in sys.path:
+    sys.path.insert(0, RESOURCE_DIRECTORY)
+
+from stockbar_symbols import load_configured_symbol_aliases, resolve_provider_symbol
 
 try:
     import yfinance as yf
@@ -39,16 +46,20 @@ def is_uk_symbol(symbol):
     return symbol.upper().endswith(UK_SUFFIXES)
 
 
-def uses_pence_quotes(symbol, reported_currency):
+def uses_pence_quotes(symbol, reported_currency, aliases=None, resolved_symbol=None):
     """Decide whether the provider quoted this symbol in pence (GBX).
 
     Mirrors normalize_currency() in get_stock_data.py: trust the provider's
     currency when it gives one, and fall back to the ticker suffix when it
     does not. LSE quotes come back as 'GBp' from yfinance.
     """
-    if reported_currency is not None:
-        return str(reported_currency).strip() in ("GBp", "GBX")
-    return symbol.upper().endswith(('.L', '.LON'))
+    raw_currency = "" if reported_currency is None else str(reported_currency).strip()
+    if raw_currency:
+        return raw_currency in ("GBp", "GBX")
+    if resolved_symbol is None:
+        configured_aliases = load_configured_symbol_aliases() if aliases is None else aliases
+        resolved_symbol = resolve_provider_symbol(symbol, configured_aliases)
+    return resolved_symbol.upper().endswith(('.L', '.LON'))
 
 
 def finite_float(value):
@@ -84,8 +95,11 @@ def fetch_ohlc_data(symbol, period="1mo", interval="1d"):
         Dictionary with success status and OHLC data
     """
     try:
-        # Create ticker object
-        ticker = yf.Ticker(symbol)
+        # Keep the requested symbol for local identity while providers use the
+        # same configured and legacy alias resolution as quotes and line history.
+        aliases = load_configured_symbol_aliases()
+        provider_symbol = resolve_provider_symbol(symbol, aliases)
+        ticker = yf.Ticker(provider_symbol)
 
         # Fetch historical data
         # Unadjusted, like quotes and the line charts, so candles and lines agree.
@@ -93,13 +107,15 @@ def fetch_ohlc_data(symbol, period="1mo", interval="1d"):
 
         # Ask the provider what currency it quoted in; fall back to the suffix.
         reported_currency = None
-        if is_uk_symbol(symbol):
+        if is_uk_symbol(provider_symbol):
             try:
                 reported_currency = ticker.fast_info.get('currency')
             except Exception:
                 reported_currency = None
 
-        pence_divisor = 100.0 if uses_pence_quotes(symbol, reported_currency) else 1.0
+        pence_divisor = 100.0 if uses_pence_quotes(
+            symbol, reported_currency, aliases, resolved_symbol=provider_symbol
+        ) else 1.0
 
         if hist.empty:
             return {

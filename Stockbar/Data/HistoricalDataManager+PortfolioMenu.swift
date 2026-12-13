@@ -111,9 +111,14 @@ extension HistoricalDataManager {
     ) -> [PortfolioMenuPosition] {
         let converter = CurrencyConverter.shared
 
-        return currentTrades.compactMap { realTimeTrade -> PortfolioMenuPosition? in
+        let owned = currentTrades.filter {
+            !$0.trade.isWatchlistOnly && !SymbolMetadata.isBenchmarkSymbol($0.trade.name)
+                && !$0.trade.name.isEmpty && $0.trade.position.unitSize > 0
+        }
+        let positions = owned.compactMap { realTimeTrade -> PortfolioMenuPosition? in
             let trade = realTimeTrade.trade
-            guard !trade.isWatchlistOnly else { return nil }
+            guard let quoteCurrency = realTimeTrade.realTimeInfo.currency,
+                  !quoteCurrency.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
             let symbol = trade.name.trimmingCharacters(in: .whitespacesAndNewlines)
             let units = trade.position.unitSize
@@ -145,6 +150,9 @@ extension HistoricalDataManager {
                 currentValueInPreferredCurrency: currentValue
             )
         }
+        // The synthetic series may carry forward a known price across a gap.
+        // It cannot estimate the entire portfolio by dropping an unvalued holding.
+        return positions.count == owned.count ? positions : []
     }
 
     func syntheticPortfolioMenuValues(
