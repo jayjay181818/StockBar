@@ -1433,3 +1433,52 @@ private struct PanelProbe: View {
         Color.clear
     }
 }
+
+/// The runtime store is one object for the whole process, as
+/// `UserDefaults.standard` is in a normal run. Separate objects for one suite
+/// do not pass on a change to a key containing a dot, so a view reading
+/// `figures.rollingDigits` missed the Settings switch in an acceptance copy.
+@MainActor
+final class StockbarRuntimeStoreTests: XCTestCase {
+    func testEveryReadOfTheRuntimeStoreIsTheSameObject() {
+        XCTAssertTrue(StockbarRuntimeStorage.userDefaults === StockbarRuntimeStorage.userDefaults)
+    }
+
+    func testAViewSeesADottedKeyChangedThroughAnotherReadOfTheStore() {
+        let key = "stockbarTests.runtimeStore.\(UUID().uuidString)"
+        defer { StockbarRuntimeStorage.userDefaults.removeObject(forKey: key) }
+        let seen = RuntimeStoreSeen()
+        let host = NSHostingView(rootView: RuntimeStoreReader(key: key, seen: seen))
+        host.frame = NSRect(x: 0, y: 0, width: 20, height: 20)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(seen.value, true, "Never set, the reader shows its default")
+
+        StockbarRuntimeStorage.userDefaults.set(false, forKey: key)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        host.layoutSubtreeIfNeeded()
+
+        XCTAssertEqual(seen.value, false, "The reader must see a change made through another read of the store")
+    }
+}
+
+@MainActor
+private final class RuntimeStoreSeen {
+    var value: Bool?
+}
+
+/// Reads one key from the runtime store the way the Settings switches and
+/// window roots do.
+private struct RuntimeStoreReader: View {
+    @AppStorage private var value: Bool
+    let seen: RuntimeStoreSeen
+
+    init(key: String, seen: RuntimeStoreSeen) {
+        _value = AppStorage(wrappedValue: true, key, store: StockbarRuntimeStorage.userDefaults)
+        self.seen = seen
+    }
+
+    var body: some View {
+        let _ = (seen.value = value)
+        Color.clear
+    }
+}
