@@ -146,7 +146,7 @@ struct FolyncDataSourceSection: View {
                 VStack(alignment: .leading, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("What Stockbar reads from Folync").font(.subheadline).fontWeight(.semibold)
-                        Text("Portfolio pages are fetched when you open them, not on a timer.")
+                        Text("Portfolio pages are fetched when you open them, not on a timer. With a reminder switched on in Alerts, dividend dates are also fetched once a day.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

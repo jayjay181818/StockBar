@@ -203,6 +203,13 @@ enum RiskText {
         return "\(lowestText) \(nowText)"
     }
 
+    static func sessionCoverage(_ coverage: TradingSessionCoverage?) -> String? {
+        guard let coverage, let percentage = coverage.percentage else { return nil }
+        let share = String(format: "%.0f%%", percentage)
+        return "Recorded \(coverage.observedSessions) of \(coverage.expectedSessions) trading sessions (\(share))."
+            + (coverage.observedSessions < coverage.expectedSessions ? " Daily returns skip gaps." : "")
+    }
+
     // MARK: Footnote
 
     /// "Based on 59 trading days, 6 Jan to 27 Mar 2026, from Stockbar's own stored history,

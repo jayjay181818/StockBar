@@ -194,6 +194,20 @@ struct StockbarSurfaceAccessibility: Equatable, Sendable {
     var increasedContrast = false
     /// Reduce Transparency: fully solid fills.
     var reduceTransparency = false
+
+    /// The settings a surface is drawn with: a test's `override`, else the
+    /// system's. With Glass effects off (`StockbarGlassEffects`) the surface
+    /// is drawn as under Reduce Transparency. Increase Contrast is left as
+    /// it is, so the system's setting still applies with Glass off.
+    static func resolved(override: Self?, contrast: ColorSchemeContrast,
+                         reduceTransparency: Bool, glassEffects: Bool) -> Self {
+        var accessibility = override ?? Self(increasedContrast: contrast == .increased,
+                                             reduceTransparency: reduceTransparency)
+        if !glassEffects {
+            accessibility.reduceTransparency = true
+        }
+        return accessibility
+    }
 }
 
 /// How one surface is drawn, for a colour scheme and the accessibility settings.
@@ -376,11 +390,12 @@ private struct StockbarSurfaceModifier<S: InsettableShape>: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.stockbarSurfaceAccessibilityOverride) private var override
+    @Environment(\.stockbarGlassEffects) private var glassEffects
 
     func body(content: Content) -> some View {
-        let accessibility = override ?? StockbarSurfaceAccessibility(
-            increasedContrast: contrast == .increased,
-            reduceTransparency: reduceTransparency
+        let accessibility = StockbarSurfaceAccessibility.resolved(
+            override: override, contrast: contrast,
+            reduceTransparency: reduceTransparency, glassEffects: glassEffects
         )
         let style = StockbarSurfaceStyle.resolve(surface, tint: tint, scheme: scheme, accessibility: accessibility)
         content
@@ -635,19 +650,21 @@ extension EnvironmentValues {
     }
 }
 
-/// The accessibility settings in force for the shell, honouring the test override.
+/// The accessibility settings in force for the shell, honouring the test
+/// override and the Glass effects setting.
 private struct StockbarShellAccessibilityReader<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.stockbarSurfaceAccessibilityOverride) private var override
     @Environment(\.stockbarGlassAvailableOverride) private var glassOverride
+    @Environment(\.stockbarGlassEffects) private var glassEffects
     @ViewBuilder let content: (ColorScheme, StockbarSurfaceAccessibility, Bool) -> Content
 
     var body: some View {
-        let accessibility = override ?? StockbarSurfaceAccessibility(
-            increasedContrast: contrast == .increased,
-            reduceTransparency: reduceTransparency
+        let accessibility = StockbarSurfaceAccessibility.resolved(
+            override: override, contrast: contrast,
+            reduceTransparency: reduceTransparency, glassEffects: glassEffects
         )
         content(scheme, accessibility, glassOverride ?? StockbarShell.systemHasGlass)
     }
@@ -672,7 +689,7 @@ struct StockbarWindowBackground: View {
     var body: some View {
         StockbarShellAccessibilityReader { scheme, accessibility, _ in
             if accessibility.reduceTransparency {
-                Color(nsColor: .windowBackgroundColor)
+                Self.solidFill(scheme: scheme, accessibility: accessibility)
             } else {
                 ZStack {
                     StockbarWindowBacking()
@@ -680,6 +697,21 @@ struct StockbarWindowBackground: View {
                 }
             }
         }
+    }
+
+    /// The light grey of the solid window in light mode.
+    static let solidLightFill = Color(.sRGB, white: 0.937, opacity: 1)
+
+    /// The solid window, drawn with Glass effects off or Reduce Transparency
+    /// on. In light mode it is light grey: the system's window colour is
+    /// white there, the same white as a solid card, and a page of white
+    /// cards on a white window reads as one flat sheet. Dark mode and
+    /// Increase Contrast keep the system's colour, which adapts to both.
+    static func solidFill(scheme: ColorScheme, accessibility: StockbarSurfaceAccessibility) -> Color {
+        if scheme == .light, !accessibility.increasedContrast {
+            return solidLightFill
+        }
+        return Color(nsColor: .windowBackgroundColor)
     }
 }
 
@@ -1641,8 +1673,10 @@ extension View {
     /// For the root view of a window or popover: hands the setting to every
     /// figure inside, so there is one defaults observer per window and not
     /// one per figure.
-    func stockbarRollingDigitsSetting() -> some View {
-        modifier(StockbarRollingDigitsSetting())
+    ///
+    /// `store` is the app's own; a test passes one of its own.
+    func stockbarRollingDigitsSetting(store: UserDefaults = StockbarRuntimeStorage.userDefaults) -> some View {
+        modifier(StockbarRollingDigitsSetting(store: store))
     }
 }
 
@@ -1661,11 +1695,67 @@ private struct StockbarRollingDigitsTransition: ViewModifier {
 }
 
 private struct StockbarRollingDigitsSetting: ViewModifier {
-    @AppStorage(StockbarRollingDigits.key, store: StockbarRuntimeStorage.userDefaults)
-    private var rolls = StockbarRollingDigits.defaultValue
+    @AppStorage private var rolls: Bool
+
+    init(store: UserDefaults) {
+        _rolls = AppStorage(wrappedValue: StockbarRollingDigits.defaultValue, StockbarRollingDigits.key, store: store)
+    }
 
     func body(content: Content) -> some View {
         content.environment(\.stockbarRollingDigits, rolls)
+    }
+}
+
+// MARK: - Glass effects
+
+/// Whether the main window is drawn with Glass: the desktop showing through
+/// the window, a translucent sidebar panel and translucent cards. Settings →
+/// Appearance → Glass effects turns it off; on unless turned off.
+///
+/// Off adds no look of its own: surfaces and the shell are drawn as under
+/// Reduce Transparency (`StockbarSurfaceAccessibility.resolved`), and
+/// Increase Contrast still follows the system. Only the main window's root
+/// ends its body with `stockbarGlassEffectsSetting()`; the menu-bar popovers
+/// do not, so macOS's own popover backing and their surfaces are unchanged.
+enum StockbarGlassEffects {
+    /// No dot in the name: defaults cannot be observed under a key with one,
+    /// and the window would not follow the switch until something else
+    /// redrew it.
+    static let key = "appearanceGlassEffects"
+    static let defaultValue = true
+}
+
+private struct StockbarGlassEffectsKey: EnvironmentKey {
+    static let defaultValue = StockbarGlassEffects.defaultValue
+}
+
+extension EnvironmentValues {
+    /// Set for the main window by `stockbarGlassEffectsSetting()`.
+    var stockbarGlassEffects: Bool {
+        get { self[StockbarGlassEffectsKey.self] }
+        set { self[StockbarGlassEffectsKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// For the main window's root view only: hands the Glass effects setting
+    /// to every surface inside, with one defaults observer for the window.
+    ///
+    /// `store` is the app's own; a test passes one of its own.
+    func stockbarGlassEffectsSetting(store: UserDefaults = StockbarRuntimeStorage.userDefaults) -> some View {
+        modifier(StockbarGlassEffectsSetting(store: store))
+    }
+}
+
+private struct StockbarGlassEffectsSetting: ViewModifier {
+    @AppStorage private var glassEffects: Bool
+
+    init(store: UserDefaults) {
+        _glassEffects = AppStorage(wrappedValue: StockbarGlassEffects.defaultValue, StockbarGlassEffects.key, store: store)
+    }
+
+    func body(content: Content) -> some View {
+        content.environment(\.stockbarGlassEffects, glassEffects)
     }
 }
 

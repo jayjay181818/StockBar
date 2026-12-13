@@ -123,26 +123,30 @@ actor CacheCoordinator {
 
     // MARK: - Cache Management
 
-    /// Records a successful fetch for a symbol
     func setSuccessfulFetch(for symbol: String, at time: Date) {
-        lastSuccessfulFetch[symbol] = time
-        lastFailedFetch.removeValue(forKey: symbol)
-        consecutiveFailures.removeValue(forKey: symbol)  // Reset failure count on success
-        suspendedSymbols.removeValue(forKey: symbol)  // Remove from suspension on success
-        persist()
+        recordBatch(successful: [symbol], failed: [], at: time)
     }
 
-    /// Records a failed fetch for a symbol
     func setFailedFetch(for symbol: String, at time: Date) {
-        lastFailedFetch[symbol] = time
+        recordBatch(successful: [], failed: [symbol], at: time)
+    }
 
-        // Increment consecutive failure count
-        let failures = (consecutiveFailures[symbol] ?? 0) + 1
-        consecutiveFailures[symbol] = failures
-
-        // Check if we should suspend this symbol (circuit breaker)
-        if failures >= circuitBreakerThreshold {
-            suspendedSymbols[symbol] = time
+    /// A pass reports each ticker once. Commit the breaker state and timestamps atomically.
+    func recordBatch(successful: [String], failed: [String], at time: Date) {
+        guard !successful.isEmpty || !failed.isEmpty else { return }
+        for symbol in successful {
+            lastSuccessfulFetch[symbol] = time
+            lastFailedFetch.removeValue(forKey: symbol)
+            consecutiveFailures.removeValue(forKey: symbol)
+            suspendedSymbols.removeValue(forKey: symbol)
+        }
+        for symbol in failed {
+            lastFailedFetch[symbol] = time
+            let failures = (consecutiveFailures[symbol] ?? 0) + 1
+            consecutiveFailures[symbol] = failures
+            if failures >= circuitBreakerThreshold {
+                suspendedSymbols[symbol] = time
+            }
         }
         persist()
     }

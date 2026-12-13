@@ -38,6 +38,26 @@ final class RiskMetricsServiceTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(var95), 0, accuracy: 0.0001)
     }
 
+    func testVaRMatchesChartStatisticsForGainLossAndMixedSamples() async throws {
+        let samples: [[Double]] = [
+            [0.01, 0.02, 0.03, 0.04, 0.05],
+            [-0.01, -0.02, -0.03, -0.04, -0.05],
+            [-0.10, 0.01, 0.02, 0.03, 0.04]
+        ]
+        let expectedLossPercentages = [0.0, 5.0, 10.0]
+
+        for (returns, expectedLoss) in zip(samples, expectedLossPercentages) {
+            let chartLoss = try XCTUnwrap(ReturnStatistics(dailyReturns: returns, annualRiskFreeRate: 0).valueAtRisk)
+            let riskLossResult = await service.calculateVaR(
+                returns: returns, confidenceLevel: 0.95, portfolioValue: 10_000
+            )
+            let riskLoss = try XCTUnwrap(riskLossResult)
+
+            XCTAssertEqual(chartLoss, expectedLoss, accuracy: 1e-9)
+            XCTAssertEqual(riskLoss / 10_000 * 100, chartLoss, accuracy: 1e-9)
+        }
+    }
+
     func testVaR_ReportsTheLossAndIgnoresNonFiniteReturns() async throws {
         var returns = [Double](repeating: 0.01, count: 18) + [-0.10, -0.10]
         returns.append(.nan)
@@ -428,6 +448,20 @@ final class RiskMetricsServiceTests: XCTestCase {
         return calendar
     }
 
+    private func tradingDay(excluding holidays: Set<String> = []) -> (Date) -> Bool {
+        let calendar = utcCalendar
+        return { date in
+            let parts = calendar.dateComponents([.year, .month, .day], from: date)
+            let key = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+            return !calendar.isDateInWeekend(date) && !holidays.contains(key)
+        }
+    }
+
+    private func valueSnapshot(_ date: Date, value: Double) -> HistoricalPortfolioSnapshot {
+        HistoricalPortfolioSnapshot(date: date, totalValue: value, totalGains: 0, totalCost: value,
+                                    currency: "USD", portfolioComposition: [:])
+    }
+
     func testDailyCloses_KeepsLastValueOfEachDay() {
         let day1 = Date(timeIntervalSince1970: 1_699_920_000) // UTC midnight
         let dates = [day1 + 100, day1 + 300, day1 + 600, day1 + 86_400 + 300, day1 + 86_400 + 100]
@@ -437,6 +471,80 @@ final class RiskMetricsServiceTests: XCTestCase {
 
         XCTAssertEqual(daily.values, [102.0, 110.0])
         XCTAssertEqual(daily.dates.count, 2)
+    }
+
+    func testDailyClosesSkipGapsButKeepTheNextDailyMove() {
+        let dates = [15, 19, 20].map { utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: $0))! }
+        let daily = RiskMetricsService.dailyCloses(
+            dates: dates, values: [100, 109, 119.9], calendar: utcCalendar, isTradingDay: tradingDay()
+        )
+        XCTAssertEqual(daily.returns.count, 1)
+        XCTAssertEqual(daily.returns.first ?? .nan, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(RiskText.sessionCoverage(daily.sessionCoverage),
+                       "Recorded 3 of 4 trading sessions (75%). Daily returns skip gaps.")
+        XCTAssertNil(RiskText.sessionCoverage(nil))
+    }
+
+    func testDrawdownIncludesLossAcrossMissingSessionWithoutDailyReturn() async throws {
+        let friday = try XCTUnwrap(utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: 15)))
+        let dates = (-28...5).map { friday.addingTimeInterval(86_400 * Double($0)) }
+            .filter { tradingDay()($0) && $0 != friday.addingTimeInterval(3 * 86_400) }
+        let days = dates.map { snapshot($0, positions: [position("HOLD", units: 1, price: $0 > friday ? 80 : 100)]) }
+        let series = try XCTUnwrap(RiskMetricsService.flowAdjustedDailySeries(
+            snapshots: days, convert: { amount, _ in amount }, calendar: utcCalendar, isTradingDay: tradingDay()))
+        XCTAssertEqual(series.returns.count, 21)
+        XCTAssertTrue(series.returns.allSatisfy { $0 == 0 })
+        let result = await service.calculateComprehensiveRiskMetrics(series: series)
+        let metrics = try XCTUnwrap(result)
+        XCTAssertEqual(metrics.maxDrawdown, 0.20, accuracy: 1e-8, "Index ends \(series.values.suffix(3))")
+    }
+
+    func testGapAdjustsForTradesAndIgnoresUnmeasurableChanges() throws {
+        let friday = try XCTUnwrap(utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: 15)))
+        let tuesday = friday.addingTimeInterval(4 * 86_400)
+        let before = snapshot(friday, positions: [position("HOLD", units: 1, price: 100)])
+        for (after, expected) in [
+            (snapshot(tuesday, positions: [position("HOLD", units: 2, price: 80)]), 80.0),
+            (snapshot(tuesday, positions: [position("HOLD", units: 1, price: 1)]), 100.0),
+            (valueSnapshot(tuesday, value: 50), 100.0)
+        ] {
+            let series = try XCTUnwrap(RiskMetricsService.flowAdjustedDailySeries(
+                snapshots: [before, after], convert: { amount, _ in amount },
+                calendar: utcCalendar, isTradingDay: tradingDay()
+            ))
+            XCTAssertTrue(series.returns.isEmpty)
+            XCTAssertEqual(try XCTUnwrap(series.values.last), expected, accuracy: 1e-8)
+        }
+    }
+
+    func testFlowAdjustedSeries_SkipsMissingTradingSessionAndReportsCoverage() throws {
+        let friday = utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: 15))!
+        let tuesday = utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: 19))!
+        let series = try XCTUnwrap(RiskMetricsService.flowAdjustedDailySeries(
+            snapshots: [valueSnapshot(friday, value: 100), valueSnapshot(tuesday, value: 109)],
+            convert: { amount, _ in amount }, calendar: utcCalendar, isTradingDay: tradingDay()
+        ))
+
+        XCTAssertTrue(series.returns.isEmpty, "The 9% change spans two trading sessions and is not a daily sample")
+        XCTAssertEqual(series.sessionCoverage?.observedSessions, 2)
+        XCTAssertEqual(series.sessionCoverage?.expectedSessions, 3)
+    }
+
+    func testFlowAdjustedSeriesCountsMondayHolidayAsOneSessionGap() async throws {
+        let friday = utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: 22))!
+        let tuesday = utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: 26))!
+        let series = try XCTUnwrap(RiskMetricsService.flowAdjustedDailySeries(
+            snapshots: [valueSnapshot(friday, value: 100), valueSnapshot(tuesday, value: 109)],
+            convert: { amount, _ in amount }, calendar: utcCalendar,
+            isTradingDay: tradingDay(excluding: ["2026-05-25"])
+        ))
+
+        XCTAssertEqual(series.returns, [0.09])
+        XCTAssertEqual(series.sessionCoverage?.observedSessions, 2)
+        XCTAssertEqual(series.sessionCoverage?.expectedSessions, 2)
+        let result = await service.calculateComprehensiveRiskMetrics(series: series)
+        let metrics = try XCTUnwrap(result)
+        XCTAssertEqual(metrics.sessionCoverage, series.sessionCoverage)
     }
 
     func testComprehensiveMetrics_IntradaySnapshotsAreResampledToDaily() async throws {
@@ -641,18 +749,19 @@ final class RiskPageTests: XCTestCase {
             }
             day += 86_400
         }
-        return .init(dates: dates, values: values, returns: returns, currentValue: values[values.count - 1] * 1.13)
+        return .init(dates: dates, values: values, returns: returns, currentValue: values[values.count - 1] * 1.13,
+                     sessionCoverage: nil)
     }
 
     private static func lastPart(_ series: RiskMetricsService.DailyRiskSeries, days: Int) -> RiskMetricsService.DailyRiskSeries {
         .init(dates: Array(series.dates.suffix(days)), values: Array(series.values.suffix(days)),
-              returns: Array(series.returns.suffix(days - 1)), currentValue: series.currentValue)
+              returns: Array(series.returns.suffix(days - 1)), currentValue: series.currentValue, sessionCoverage: nil)
     }
 
     private static var rising: RiskMetricsService.DailyRiskSeries {
         let dates = (0..<25).map { Date(timeIntervalSince1970: 1_767_571_200 + Double($0) * 86_400) }
         return .init(dates: dates, values: (0..<25).map { 100 * pow(1.01, Double($0)) },
-                     returns: Array(repeating: 0.01, count: 24), currentValue: 2500)
+                     returns: Array(repeating: 0.01, count: 24), currentValue: 2500, sessionCoverage: nil)
     }
 
     // MARK: Drawdown series

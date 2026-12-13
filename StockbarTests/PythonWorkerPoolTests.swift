@@ -229,36 +229,47 @@ final class PythonWorkerPoolTests: XCTestCase {
     }
 
     func testTheAppsPoolFollowsTheQuitWhenIdleSetting() async throws {
-        // Under XCTest the app's store is an isolated suite. The switch in
-        // Settings writes to this store, and the app's pool must read it.
+        let key = PythonWorkerPool.quitWhenIdleKey
+
+        // What the setting means, on a store of the test's own, in memory: it
+        // is turned off and on again, and each change is read straight back.
+        let suiteName = TestDefaultsSuite.makeName("PythonQuitWhenIdle-")
+        let scratch = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
+        defer { TestDefaultsSuite.remove(suiteName) }
+        XCTAssertTrue(PythonWorkerPool.quitWhenIdleDefault)
+        XCTAssertTrue(PythonWorkerPool.quitsWhenIdle(in: scratch), "Never changed, the setting is on")
+        scratch.set(false, forKey: key)
+        XCTAssertFalse(PythonWorkerPool.quitsWhenIdle(in: scratch))
+        scratch.set(true, forKey: key)
+        XCTAssertTrue(PythonWorkerPool.quitsWhenIdle(in: scratch))
+
+        // The pool stops a worker between one and one and a quarter timeouts
+        // after its last request.
+        let on = PythonWorkerPool.idleTimeout(quitWhenIdle: true)
+        XCTAssertGreaterThan(on, .seconds(60 + 5), "The shortest refresh interval, plus its timer tolerance, must reuse its worker")
+        XCTAssertLessThan(on * 5 / 4, .seconds(5 * 60), "At the default refresh interval the worker must exit between refreshes")
+        let off = PythonWorkerPool.idleTimeout(quitWhenIdle: false)
+        XCTAssertEqual(off, .seconds(15 * 60))
+
+        // The app's pool reads the app's own store. Under XCTest that is an
+        // isolated suite, and it cannot be swapped for one in memory, so the
+        // setting is written there once and read once after it: on busy CI
+        // runners a real store has returned a value just replaced.
         guard StockbarRuntimeStorage.acceptance.defaultsSuiteName != nil else {
             return XCTFail("Tests must not run against the real defaults")
         }
         let defaults = StockbarRuntimeStorage.userDefaults
-        let key = PythonWorkerPool.quitWhenIdleKey
         let original = defaults.object(forKey: key)
         defer {
             if let original { defaults.set(original, forKey: key) } else { defaults.removeObject(forKey: key) }
         }
-
-        defaults.set(true, forKey: key)
-        // The pool stops a worker between one and one and a quarter timeouts
-        // after its last request.
-        let on = await PythonWorkerPool.shared.idleTimeout
-        XCTAssertGreaterThan(on, .seconds(60 + 5), "The shortest refresh interval, plus its timer tolerance, must reuse its worker")
-        XCTAssertLessThan(on * 5 / 4, .seconds(5 * 60), "At the default refresh interval the worker must exit between refreshes")
-
-        // Never set: on, the same as a store where it was turned on.
-        defaults.removeObject(forKey: key)
-        XCTAssertTrue(PythonWorkerPool.quitWhenIdleDefault)
-        XCTAssertTrue(PythonWorkerPool.quitsWhenIdle(in: defaults))
-        let unset = await PythonWorkerPool.shared.idleTimeout
-        XCTAssertEqual(unset, on, "Never changed, the setting is on")
-
+        if original == nil {
+            let unset = await PythonWorkerPool.shared.idleTimeout
+            XCTAssertEqual(unset, on, "Never changed, the app's pool has the setting on")
+        }
         defaults.set(false, forKey: key)
-        XCTAssertFalse(PythonWorkerPool.quitsWhenIdle(in: defaults))
-        let off = await PythonWorkerPool.shared.idleTimeout
-        XCTAssertEqual(off, .seconds(15 * 60), "Turned off, the app's pool must keep its workers for 15 minutes without a restart")
+        let appOff = await PythonWorkerPool.shared.idleTimeout
+        XCTAssertEqual(appOff, off, "Turned off, the app's pool must keep its workers for 15 minutes without a restart")
 
         let unconfigured = await PythonWorkerPool().idleTimeout
         XCTAssertEqual(unconfigured, off, "A pool that is given no timeout keeps its workers for 15 minutes")

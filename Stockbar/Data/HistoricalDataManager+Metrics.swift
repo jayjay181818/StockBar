@@ -19,7 +19,8 @@ struct PerformanceMetrics {
     let annualizedVolatility: Double?
     let valueAtRisk: Double? // 95% VaR
     let winRate: Double? // Percentage of positive return periods
-    
+    let sessionCoverage: TradingSessionCoverage?
+
     var formattedTotalReturn: String {
         return String(format: "%+.2f %@", totalReturn, currency)
     }
@@ -70,7 +71,8 @@ extension HistoricalDataManager {
         points: [ChartDataPoint],
         previousPoint: ChartDataPoint?,
         currency: String,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        isTradingDay: ((Date) -> Bool)? = nil
     ) -> PerformanceMetrics? {
         guard let firstPoint = points.first, let lastPoint = points.last else { return nil }
 
@@ -86,24 +88,12 @@ extension HistoricalDataManager {
             totalReturnPercent = 0
         }
 
-        var dailyCloses: [Double] = []
-        var lastDay: Date?
-        for point in points where !calendar.isDateInWeekend(point.date) {
-            let day = calendar.startOfDay(for: point.date)
-            if day == lastDay {
-                dailyCloses[dailyCloses.count - 1] = point.value
-            } else {
-                dailyCloses.append(point.value)
-                lastDay = day
-            }
-        }
-        let dailyReturns = zip(dailyCloses.dropFirst(), dailyCloses).map { current, previous in
-            (current - previous) / previous
-        }
-
-        let statistics = ReturnStatistics(dailyReturns: dailyReturns)
-
         let values = points.map(\.value)
+        let daily = RiskMetricsService.dailyCloses(
+            dates: points.map(\.date), values: values, calendar: calendar, isTradingDay: isTradingDay
+        )
+        let statistics = ReturnStatistics(dailyReturns: daily.returns)
+
         let maxValue = values.max() ?? lastPoint.value
         let minValue = values.min() ?? lastPoint.value
 
@@ -131,7 +121,8 @@ extension HistoricalDataManager {
             annualizedReturn: annualizedReturn.flatMap { $0.isFinite ? $0 : nil },
             annualizedVolatility: statistics.annualizedVolatility,
             valueAtRisk: statistics.valueAtRisk,
-            winRate: statistics.winRate
+            winRate: statistics.winRate,
+            sessionCoverage: daily.sessionCoverage
         )
     }
 

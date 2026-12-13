@@ -18,6 +18,12 @@ import threading
 from contextlib import contextmanager
 from functools import lru_cache
 
+RESOURCE_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
+if RESOURCE_DIRECTORY not in sys.path:
+    sys.path.insert(0, RESOURCE_DIRECTORY)
+
+from stockbar_symbols import normalize_symbol_aliases, resolve_provider_symbol
+
 try:
     import requests
     REQUESTS_AVAILABLE = True
@@ -174,7 +180,7 @@ def get_config():
 
 CONFIG = get_config()
 RAW_SYMBOL_ALIASES = CONFIG.get("SYMBOL_ALIASES", {}) if isinstance(CONFIG, dict) else {}
-SYMBOL_ALIASES = {str(k).upper(): str(v).upper() for k, v in RAW_SYMBOL_ALIASES.items()}
+SYMBOL_ALIASES = normalize_symbol_aliases(RAW_SYMBOL_ALIASES)
 
 def get_api_key(key_name, env_name=None):
     """Get API key from the environment, else the config file.
@@ -202,7 +208,7 @@ def finite_positive_number(value):
         return None
     return number if math.isfinite(number) and number > 0 else None
 
-def is_valid_quote(quote):
+def has_valid_observation(quote):
     if not isinstance(quote, dict):
         return False
 
@@ -210,12 +216,11 @@ def is_valid_quote(quote):
     regular_price = finite_positive_number(
         quote.get('regularMarketPrice', quote.get('price'))
     )
-    previous_close = finite_positive_number(quote.get('previousClose'))
     timestamp = finite_positive_number(quote.get('timestamp'))
-    return all(
-        value is not None
-        for value in (display_price, regular_price, previous_close, timestamp)
-    )
+    return display_price is not None and regular_price is not None and timestamp is not None
+
+def is_valid_quote(quote):
+    return has_valid_observation(quote) and finite_positive_number(quote.get('previousClose')) is not None
 
 @contextmanager
 def cache_lock():
@@ -270,6 +275,13 @@ def comparable_overnight_move(pct):
     return isinstance(pct, (int, float)) and math.isfinite(pct) and abs(pct) <= 25
 
 
+def with_provider_symbol(symbol, quote):
+    # Keep the local row identity. Only aliases need an explicit listing on
+    # the wire, so older clients and unaliased cache entries remain usable.
+    listing = resolve_symbol_alias(symbol)
+    return {**quote, "providerSymbol": listing} if listing != symbol else quote
+
+
 def with_fetch_time(quote, fetched_at):
     """A copy of the quote that says when it was fetched from the provider.
 
@@ -307,16 +319,27 @@ def get_cached_quotes(symbols):
             raw = entry.get('result')
             # Reassess a legacy or generic cached quote if the session opened
             # during its TTL; otherwise it can bypass the provider's checks.
-            if us_equity_symbol(symbol):
-                zone = market_timezone(symbol)
-                if zone is not None:
-                    current_day = overnight_trade_date(datetime.fromtimestamp(now, zone), "us-0400")
-                    cached_day = overnight_trade_date(datetime.fromtimestamp(ts, zone), "us-0400")
-                    if current_day != cached_day:
-                        continue
+            listing = resolve_symbol_alias(symbol)
+            if not isinstance(raw, dict) or raw.get("providerSymbol", symbol) != listing:
+                continue
+            zone = market_timezone(listing)
+            if isinstance(raw, dict) and raw.get("marketState") == "POST":
+                if zone is None or clock_market_state(listing, datetime.fromtimestamp(now, zone)) != "POST":
+                    continue
+                if raw.get("postMarketPrice") is not None and not valid_post_observation(
+                    listing, raw.get("postMarketTime"), raw.get("regularMarketTime"),
+                    datetime.fromtimestamp(ts, zone)
+                ):
+                    continue
+            if us_equity_symbol(listing) and zone is not None:
+                current_day = overnight_trade_date(datetime.fromtimestamp(now, zone), "us-0400")
+                cached_day = overnight_trade_date(datetime.fromtimestamp(ts, zone), "us-0400")
+                if current_day != cached_day:
+                    continue
             if isinstance(raw, dict) and isinstance(raw.get("overnight"), dict):
                 session = raw["overnight"]
-                zone = market_timezone(symbol)
+                if zone is None or not us_equity_symbol(listing):
+                    continue
                 day = overnight_trade_date(datetime.fromtimestamp(now, zone), session.get("schedule"))
                 if day is None or day.isoformat() != session.get("tradeDate"):
                     continue
@@ -372,7 +395,7 @@ def update_cache(quotes, drop=(), fetched_at=None):
         for symbol, quote in valid.items():
             current_cache[symbol] = {
                 'timestamp': now,
-                'result': make_json_safe(quote)
+                'result': make_json_safe(with_provider_symbol(symbol, quote))
             }
         save_cache_unlocked(current_cache)
     return list(valid)
@@ -426,13 +449,17 @@ def market_timezone(symbol):
         except Exception:
             return None
 
-@lru_cache(maxsize=1)
-def us_session_calendar():
+@lru_cache(maxsize=2)
+def session_calendar(filename):
     try:
-        with open(os.path.join(os.path.dirname(__file__), "us_equity_sessions.json")) as handle:
+        with open(os.path.join(os.path.dirname(__file__), filename)) as handle:
             return json.load(handle)
     except (OSError, ValueError):
         return {}
+
+
+def us_session_calendar():
+    return session_calendar("us_equity_sessions.json")
 
 
 def us_equity_symbol(symbol):
@@ -539,11 +566,16 @@ def clock_market_state(symbol, now_market):
     minutes = now_market.hour * 60 + now_market.minute
     tz_name = market_timezone_name(symbol)
     if tz_name == 'Europe/London':
+        calendar = session_calendar("uk_equity_sessions.json")
+        day = now_market.date().isoformat()
+        if now_market.weekday() >= 5 or day in calendar.get("holidays", ()):
+            return "CLOSED"
+        close = 12 * 60 + 30 if day in calendar.get("earlyCloses", ()) else 16 * 60 + 30
         if 7 * 60 <= minutes < 8 * 60:
             return "PRE"
-        if 8 * 60 <= minutes < 16 * 60 + 30:
+        if 8 * 60 <= minutes < close:
             return "REGULAR"
-        if 16 * 60 + 30 <= minutes < 17 * 60 + 30:
+        if close <= minutes < close + 60:
             return "POST"
         return "CLOSED"
     if tz_name == 'America/New_York':
@@ -562,6 +594,46 @@ def clock_market_state(symbol, now_market):
         return "CLOSED"
     return "REGULAR" if 9 * 60 <= minutes < 17 * 60 + 30 else "CLOSED"
 
+def valid_post_observation(symbol, timestamp, regular_time, receipt):
+    stamp = finite_positive_number(timestamp)
+    regular = finite_positive_number(regular_time)
+    if stamp is None or stamp > receipt.timestamp() or (regular and stamp <= regular):
+        return False
+    if receipt.weekday() >= 5 or clock_market_state(symbol, receipt) != "POST":
+        return False
+    if market_timezone_name(symbol) == "America/New_York" and us_trading_day(receipt.date()) is not True:
+        return False
+    try:
+        observed = datetime.fromtimestamp(stamp, receipt.tzinfo)
+    except (OSError, OverflowError, ValueError):
+        return False
+    return observed.date() == receipt.date() and clock_market_state(symbol, observed) == "POST"
+
+
+def premarket_observation_time(timestamp, symbol, now_market):
+    """Return a bar time only when it belongs to today's exchange pre-market."""
+    stamp = finite_positive_number(timestamp)
+    zone = market_timezone(symbol)
+    if stamp is None or zone is None:
+        return None
+    try:
+        observed = datetime.fromtimestamp(stamp, zone)
+        current = now_market.astimezone(zone)
+    except (OSError, OverflowError, TypeError, ValueError):
+        return None
+    if observed.date() != current.date() or observed > current:
+        return None
+
+    minutes = observed.hour * 60 + observed.minute
+    timezone_name = market_timezone_name(symbol)
+    if timezone_name == "America/New_York":
+        in_session = 4 * 60 <= minutes < 9 * 60 + 30
+    elif timezone_name == "Europe/London":
+        in_session = 7 * 60 <= minutes < 8 * 60
+    else:
+        in_session = False
+    return int(stamp) if in_session else None
+
 def market_date_for_symbol(symbol):
     tz = market_timezone(symbol)
     now = datetime.now(tz) if tz is not None else datetime.now(timezone.utc)
@@ -574,7 +646,8 @@ def get_cached_prev_close(symbol):
     entry = prev_cache.get(symbol)
     if not isinstance(entry, dict):
         return None
-    if entry.get('date') != market_date_for_symbol(symbol):
+    listing = resolve_symbol_alias(symbol)
+    if entry.get('providerSymbol', symbol) != listing or entry.get('date') != market_date_for_symbol(listing):
         return None
     ts = entry.get('timestamp')
     if ts and (time.time() - ts > PREV_CLOSE_CACHE_MAX_AGE_SECONDS):
@@ -595,8 +668,10 @@ def set_cached_prev_close(symbol, value):
         if not isinstance(prev_cache, dict):
             prev_cache = {}
             current_cache[PREV_CLOSE_CACHE_KEY] = prev_cache
+        listing = resolve_symbol_alias(symbol)
         prev_cache[symbol] = {
-            'date': market_date_for_symbol(symbol),
+            'providerSymbol': listing,
+            'date': market_date_for_symbol(listing),
             'timestamp': time.time(),
             'value': value
         }
@@ -662,17 +737,14 @@ def is_uk_symbol(symbol):
     return symbol.upper().endswith(UK_SUFFIXES)
 
 def resolve_symbol_alias(symbol):
-    upper = symbol.upper()
-    alias = SYMBOL_ALIASES.get(upper)
-    if alias:
-        return alias
-    if upper.endswith('.XC'):
-        return upper.replace('.XC', '.L')
-    return upper
+    return resolve_provider_symbol(symbol, SYMBOL_ALIASES)
 
 def history_symbol_for_prev_close(symbol):
     """Map alt-venue UK symbols to a primary history symbol."""
-    upper = resolve_symbol_alias(symbol)
+    return history_symbol_for_resolved_symbol(resolve_symbol_alias(symbol))
+
+def history_symbol_for_resolved_symbol(upper):
+    """Map an already-resolved provider symbol to the primary UK listing."""
     if upper.endswith('.XC'):
         return upper.replace('.XC', '.L')
     return upper
@@ -689,7 +761,7 @@ def handle_lse_symbol(symbol):
 def resolve_market_state(reported_state, clock_state, now_market):
     """Pick the market state: Yahoo's own marketState when present (it knows
     holidays and early closes), otherwise the clock-derived state, forced to
-    CLOSED on weekends. Public holidays are not modelled here."""
+    CLOSED on weekends. The clock also covers known US and UK holidays."""
     if isinstance(reported_state, str):
         normalized = reported_state.strip().upper()
         if normalized in ("REGULAR", "PRE", "POST"):
@@ -717,15 +789,16 @@ def trading_currency(ticker, info):
         pass
     return None
 
-def normalize_currency(raw_currency, symbol):
+def normalize_currency(raw_currency, symbol, resolved_symbol=None):
     """Normalize currency codes and detect pence-based quotes."""
-    if raw_currency is None:
-        if is_uk_symbol(symbol):
-            uses_pence = symbol.upper().endswith(('.L', '.LON'))
+    raw = "" if raw_currency is None else str(raw_currency).strip()
+    if not raw:
+        provider_symbol = resolved_symbol if resolved_symbol is not None else resolve_symbol_alias(symbol)
+        if is_uk_symbol(provider_symbol):
+            uses_pence = provider_symbol.endswith(('.L', '.LON'))
             return "GBP", uses_pence
         return None, False
 
-    raw = str(raw_currency).strip()
     if raw in ("GBp", "GBX"):
         return "GBP", True
 
@@ -738,7 +811,10 @@ def handle_twelvedata_symbol(symbol):
     # Twelve Data usually takes symbol and exchange separately or handles suffix
     # For LSE, it often uses just the ticker if exchange is specified, or ticker.L
     # We'll try to map common suffixes to exchanges if needed, or just pass through
-    upper = resolve_symbol_alias(symbol)
+    return handle_twelvedata_resolved_symbol(resolve_symbol_alias(symbol))
+
+def handle_twelvedata_resolved_symbol(upper):
+    """Format a provider symbol that has already passed through alias resolution."""
     if upper == '^FTSE':
         return 'FTSE', None
     if upper.endswith('.XC'):
@@ -796,7 +872,7 @@ def fetch_historical_data_twelvedata(symbol, start_date, end_date):
         print(f"Twelve Data API key missing for {symbol}", file=sys.stderr)
         return None
 
-    ticker, exchange = handle_twelvedata_symbol(symbol)
+    ticker, exchange = handle_twelvedata_resolved_symbol(symbol)
     
     url = f"{TWELVE_DATA_BASE_URL}/time_series"
     params = {
@@ -830,6 +906,9 @@ def fetch_historical_data_twelvedata(symbol, start_date, end_date):
             print(f"No values in Twelve Data response for {symbol}", file=sys.stderr)
             return None
             
+        meta = data.get("meta")
+        currency = meta.get("currency") if isinstance(meta, dict) else None
+        _, uses_pence = normalize_currency(currency, symbol, resolved_symbol=symbol)
         historical_data = []
         for entry in data['values']:
             # entry format: {'datetime': '2023-10-27', 'open': '10.50', ...}
@@ -838,17 +917,8 @@ def fetch_historical_data_twelvedata(symbol, start_date, end_date):
                 timestamp = int(date_obj.timestamp())
                 
                 close_price = float(entry['close'])
-                # Twelve Data doesn't explicitly give previous close in time series, 
-                # usually we derive it or use open as approx if needed.
-                # But for simplicity, let's use open or just rely on app to stitch it?
-                # The app expects 'previousClose'. We can assume previous day's close 
-                # from the *previous* entry in the list, but the list is ordered.
-                # Let's try to use 'open' as a fallback for prevClose if we can't calculate it easily
-                # or just pass 0 and let app handle? 
-                # Better: Keep track of previous close in loop
-                
-                # NOTE: We requested order='ASC', so we iterate from oldest to newest.
-                
+                if uses_pence:
+                    close_price /= 100.0
                 historical_data.append({
                     'timestamp': timestamp,
                     'symbol': symbol,
@@ -893,6 +963,19 @@ def previous_close_for_quote(completed_closes, session_started_today, showing_pr
     index = previous_close_index(len(completed_closes), session_started_today, showing_pre_market)
     return fallback if index is None else completed_closes[index]
 
+def latest_intraday_observation(ticker):
+    """Keep the close and the timestamp from the same bar."""
+    history = ticker.history(period="2d", interval="5m", prepost=True, auto_adjust=False)
+    if history.empty:
+        return None, None
+    price = finite_positive_number(history.iloc[-1]["Close"])
+    try:
+        observed = finite_positive_number(history.index[-1].timestamp())
+    except (AttributeError, OSError, OverflowError, TypeError, ValueError):
+        observed = None
+    return price, int(observed) if observed is not None else None
+
+
 def fetch_real_time_quote_yfinance(symbol):
     """Fetch real-time quote using yfinance with pre-market data and fallbacks."""
     if not YFINANCE_AVAILABLE:
@@ -901,7 +984,7 @@ def fetch_real_time_quote_yfinance(symbol):
     try:
         resolved_symbol = resolve_symbol_alias(symbol)
         ticker = yf.Ticker(resolved_symbol)
-        history_symbol = history_symbol_for_prev_close(resolved_symbol)
+        history_symbol = history_symbol_for_resolved_symbol(resolved_symbol)
         history_ticker = yf.Ticker(history_symbol) if history_symbol != resolved_symbol else ticker
         
         # 1. Get daily history to find a reliable previous day's close.
@@ -914,7 +997,7 @@ def fetch_real_time_quote_yfinance(symbol):
         daily_hist = daily_hist.sort_index()
         
         # Remove today's data if it's incomplete (during market hours)
-        today = exchange_today(daily_hist.index, symbol)
+        today = exchange_today(daily_hist.index, resolved_symbol)
         complete_days = daily_hist[daily_hist.index.to_series().dt.date < today]
         
         bar_dates = complete_days.index.to_series().dt.date.tolist()
@@ -936,7 +1019,6 @@ def fetch_real_time_quote_yfinance(symbol):
             if previous_close is None:
                 return None
 
-        current_price = None
         regular_market_price = None  # Keep track of actual regular market price
         regular_market_time = None  # Timestamp from exchange
         info = {}
@@ -959,16 +1041,16 @@ def fetch_real_time_quote_yfinance(symbol):
             
             # Extract pre-market data
             if 'preMarketPrice' in info and info['preMarketPrice'] is not None:
-                pre_market_price = float(info['preMarketPrice'])
+                pre_market_price = finite_positive_number(info['preMarketPrice'])
             
             # Extract post-market data
             if 'postMarketPrice' in info and info['postMarketPrice'] is not None:
-                post_market_price = float(info['postMarketPrice'])
+                if not isinstance(info['postMarketPrice'], bool):
+                    post_market_price = finite_positive_number(info['postMarketPrice'])
             
             # Get regular market price
             if 'regularMarketPrice' in info and info['regularMarketPrice'] is not None:
-                regular_market_price = float(info['regularMarketPrice'])
-                current_price = regular_market_price
+                regular_market_price = finite_positive_number(info['regularMarketPrice'])
                 
         except Exception as e:
             log_error(f"yfinance info fetch failed for {symbol}: {e}. Falling back to other methods.")
@@ -980,6 +1062,28 @@ def fetch_real_time_quote_yfinance(symbol):
         # 3. Try to get the latest price using fast_info if we don't have it yet
         market_tz = market_timezone(resolved_symbol)
         now_market = datetime.now(market_tz) if market_tz is not None else datetime.now(timezone.utc)
+        clock_state = clock_market_state(resolved_symbol, now_market)
+        market_state = resolve_market_state(reported_market_state, clock_state, now_market)
+        raw_pre_market_time = info.get("preMarketTime")
+        source_pre_market_time = finite_positive_number(raw_pre_market_time)
+        verified_pre_market_time = premarket_observation_time(
+            raw_pre_market_time, resolved_symbol, now_market
+        ) if raw_pre_market_time is not None else None
+        pre_market_time = verified_pre_market_time
+        post_market_time = finite_positive_number(info.get("postMarketTime"))
+        if market_state == "POST" and post_market_price is not None and market_tz is not None and valid_post_observation(
+            resolved_symbol, post_market_time, regular_market_time, now_market
+        ):
+            post_market_time = int(post_market_time)
+        else:
+            post_market_price = post_market_time = None
+            if market_state == "POST" and clock_state != "POST":
+                market_state = clock_state
+        valid_pre_market_session = market_state == "PRE" and clock_state == "PRE"
+        if not valid_pre_market_session or verified_pre_market_time is None:
+            pre_market_price = None
+            pre_market_time = source_pre_market_time
+
         overnight_day = overnight_trade_date(now_market, "us-0400") if (
             market_tz is not None and us_equity_symbol(resolved_symbol)
             and info.get("exchangeTimezoneName", "America/New_York") == "America/New_York"
@@ -994,40 +1098,43 @@ def fetch_real_time_quote_yfinance(symbol):
             if regular_market_price is None:
                 regular_market_time = None
                 regular_market_price = daily_close_on(daily_hist, regular_day)
-            current_price = regular_market_price
             baseline_day = prior_us_session(regular_day) if regular_day else None
             ordinary_baseline = daily_close_on(daily_hist, baseline_day)
             previous_close = ordinary_baseline or finite_positive_number(info.get("regularMarketPreviousClose"))
             previous_close_date = baseline_day if ordinary_baseline else None
             if regular_market_price is None or previous_close is None:
                 return None
-        if regular_market_price is None:
+        if regular_market_price is None and not valid_pre_market_session:
             regular_market_time = None
             try:
-                regular_market_price = float(ticker.fast_info['last_price'])
-                current_price = regular_market_price
+                regular_market_price = finite_positive_number(ticker.fast_info['last_price'])
                 if currency is None:
                     currency = ticker.fast_info.get('currency')
             except Exception as e:
                 log_error(f"yfinance fast_info failed for {symbol}: {e}. Falling back to intraday history.")
 
-        # 4. If still no regular market price, try intraday history with pre/post market data
-        if regular_market_price is None:
-            intraday_hist = ticker.history(period="2d", interval="5m", prepost=True, auto_adjust=False)
-            if not intraday_hist.empty:
-                regular_market_price = float(intraday_hist.iloc[-1]['Close'])
-                current_price = regular_market_price
-        
-        # 5. Final fallback: If all else fails, use the latest daily close (previous close).
+        intraday_market_time = None
+        if valid_pre_market_session:
+            # An optional pre-market lookup must never replace a regular quote
+            # with an old/untimed bar, or discard it if the history call fails.
+            if pre_market_price is None:
+                try:
+                    price, observed = latest_intraday_observation(ticker)
+                    observed = premarket_observation_time(observed, resolved_symbol, now_market)
+                    if price is not None and observed is not None:
+                        pre_market_price, pre_market_time = price, observed
+                except Exception:
+                    log_error(f"Pre-market history unavailable for {symbol}; using the regular price.")
+            if regular_market_price is None:
+                regular_market_time = None
+        elif regular_market_price is None:
+            regular_market_price, intraday_market_time = latest_intraday_observation(ticker)
+
         if regular_market_price is None:
             regular_market_price = previous_close
-            current_price = regular_market_price
-
-        # 6. Market state from the exchange's own clock; Yahoo's reported state wins below.
-        market_state = clock_market_state(symbol, now_market)
-
-        market_state = resolve_market_state(reported_market_state, market_state, now_market)
-        if market_state == "PRE" and pre_market_price is not None:
+        current_price = regular_market_price
+        showing_pre_market = valid_pre_market_session and pre_market_price is not None
+        if showing_pre_market:
             current_price = pre_market_price
         elif market_state == "POST" and post_market_price is not None:
             current_price = post_market_price
@@ -1039,12 +1146,14 @@ def fetch_real_time_quote_yfinance(symbol):
             index = previous_close_index(
                 len(completed_closes),
                 session_started_today,
-                showing_pre_market=market_state == "PRE" and pre_market_price is not None,
+                showing_pre_market=showing_pre_market,
             )
             if index is not None:
                 previous_close, previous_close_date = completed_closes[index], completed[index][0]
 
-        normalized_currency, uses_pence = normalize_currency(currency, symbol)
+        normalized_currency, uses_pence = normalize_currency(
+            currency, resolved_symbol, resolved_symbol=resolved_symbol
+        )
         if uses_pence:
             current_price /= 100.0
             previous_close /= 100.0
@@ -1055,8 +1164,15 @@ def fetch_real_time_quote_yfinance(symbol):
             if post_market_price is not None:
                 post_market_price /= 100.0
             
-        # Use regularMarketTime if available, otherwise fallback to current time
-        timestamp = regular_market_time if regular_market_time is not None else int(time.time())
+        # Keep the timestamp attached to the selected extended-hours quote/bar.
+        if showing_pre_market:
+            timestamp = int(pre_market_time)
+        elif market_state == "POST" and post_market_price is not None:
+            timestamp = post_market_time
+        else:
+            timestamp = regular_market_time if regular_market_time is not None else (
+                intraday_market_time if intraday_market_time is not None else int(time.time())
+            )
 
         overnight = yahoo_overnight(resolved_symbol, info, daily_hist, now_market) if overnight_day else None
         if overnight_day:
@@ -1067,9 +1183,6 @@ def fetch_real_time_quote_yfinance(symbol):
                 observed["price"] /= 100.0
             market_state = "OVERNIGHT" if observed else "CLOSED"
             current_price = observed["price"] if observed else regular_market_price
-        pre_market_time = finite_positive_number(info.get("preMarketTime"))
-        post_market_time = finite_positive_number(info.get("postMarketTime"))
-
         return {
             'symbol': symbol,
             'price': current_price,  
@@ -1094,7 +1207,8 @@ def fetch_real_time_quote_yfinance(symbol):
 
 def fetch_real_time_quote_fmp(symbol):
     """Fetch real-time quote from FMP API (fallback)"""
-    api_symbol = handle_lse_symbol(symbol)
+    resolved_symbol = resolve_symbol_alias(symbol)
+    api_symbol = LSE_SUFFIX_PATTERN.sub('.L', resolved_symbol)
     url = f"{FMP_BASE_URL}/quote/{api_symbol}"
     try:
         data = make_fmp_request(url)
@@ -1103,7 +1217,7 @@ def fetch_real_time_quote_fmp(symbol):
             return None
             
         quote = data[0]
-        if not usable_generic_quote_time(symbol, quote.get('timestamp')):
+        if not usable_generic_quote_time(resolved_symbol, quote.get('timestamp')):
             return None
         
         current_price = quote.get('price', 0)
@@ -1114,7 +1228,9 @@ def fetch_real_time_quote_fmp(symbol):
         if current_price <= 0 or previous_close <= 0:
             return None
         
-        normalized_currency, uses_pence = normalize_currency(raw_currency, symbol)
+        normalized_currency, uses_pence = normalize_currency(
+            raw_currency, symbol, resolved_symbol=resolved_symbol
+        )
         if uses_pence:
             current_price = current_price / 100.0
             previous_close = previous_close / 100.0
@@ -1139,7 +1255,8 @@ def fetch_real_time_quote_twelvedata(symbol):
     if not TWELVE_DATA_API_KEY:
         return None
 
-    base_symbol, exchange = handle_twelvedata_symbol(symbol)
+    resolved_symbol = resolve_symbol_alias(symbol)
+    base_symbol, exchange = handle_twelvedata_resolved_symbol(resolved_symbol)
     url = f"{TWELVE_DATA_BASE_URL}/quote"
     params = {
         'symbol': base_symbol,
@@ -1160,7 +1277,7 @@ def fetch_real_time_quote_twelvedata(symbol):
         close_raw = data.get('close')
         previous_close_raw = data.get('previous_close')
         timestamp = data.get('timestamp')
-        if not usable_generic_quote_time(symbol, timestamp):
+        if not usable_generic_quote_time(resolved_symbol, timestamp):
             return None
 
         if close_raw is None or previous_close_raw is None:
@@ -1169,7 +1286,9 @@ def fetch_real_time_quote_twelvedata(symbol):
         close_price = float(close_raw)
         previous_close = float(previous_close_raw)
 
-        normalized_currency, uses_pence = normalize_currency(data.get('currency'), symbol)
+        normalized_currency, uses_pence = normalize_currency(
+            data.get('currency'), symbol, resolved_symbol=resolved_symbol
+        )
         if uses_pence:
             close_price /= 100.0
             previous_close /= 100.0
@@ -1203,7 +1322,7 @@ def fetch_previous_close_twelvedata(symbol):
     history_symbol = history_symbol_for_prev_close(symbol)
     if history_symbol != symbol:
         print(f"Prev close: mapping {symbol} -> {history_symbol} for Twelve Data history", file=sys.stderr)
-    ticker, exchange = handle_twelvedata_symbol(history_symbol)
+    ticker, exchange = handle_twelvedata_resolved_symbol(history_symbol)
     url = f"{TWELVE_DATA_BASE_URL}/time_series"
     params = {
         'symbol': ticker,
@@ -1240,7 +1359,9 @@ def fetch_previous_close_twelvedata(symbol):
         if isinstance(meta, dict):
             currency = meta.get('currency')
 
-        normalized_currency, uses_pence = normalize_currency(currency, symbol)
+        normalized_currency, uses_pence = normalize_currency(
+            currency, symbol, resolved_symbol=history_symbol
+        )
         if uses_pence:
             prev_close /= 100.0
 
@@ -1262,7 +1383,7 @@ def fetch_previous_close_yfinance(symbol):
             print(f"Prev close: mapping {symbol} -> {history_symbol} for yfinance history", file=sys.stderr)
         ticker = yf.Ticker(history_symbol)
         daily_hist = ticker.history(period="5d", interval="1d", auto_adjust=False)
-        market_date = datetime.strptime(market_date_for_symbol(symbol), "%Y-%m-%d").date()
+        market_date = datetime.strptime(market_date_for_symbol(history_symbol), "%Y-%m-%d").date()
         previous_close = None
 
         if not daily_hist.empty:
@@ -1308,7 +1429,9 @@ def fetch_previous_close_yfinance(symbol):
             # The chart metadata still names the quote currency when `info` fails.
             currency = trading_currency(ticker, {})
 
-        normalized_currency, uses_pence = normalize_currency(currency, symbol)
+        normalized_currency, uses_pence = normalize_currency(
+            currency, symbol, resolved_symbol=history_symbol
+        )
         if uses_pence:
             previous_close /= 100.0
 
@@ -1333,7 +1456,8 @@ def apply_previous_close_backfill(symbol, quote):
     previous_close = quote.get('previousClose')
     currency = quote.get('currency')
 
-    if not needs_prev_close_backfill(symbol, current_price, previous_close, currency):
+    listing = resolve_symbol_alias(symbol)
+    if not needs_prev_close_backfill(listing, current_price, previous_close, currency):
         return quote
 
     price_value = None
@@ -1346,12 +1470,15 @@ def apply_previous_close_backfill(symbol, quote):
 
     print(f"Prev close backfill needed for {symbol}. current={current_price} prev={previous_close} currency={currency}", file=sys.stderr)
 
+    # The legacy .XC suffix normally resolves to .L. Keep its cross-venue
+    # scale check, but never apply it to an alias for a non-UK instrument.
+    alternative_uk = listing.endswith('.XC') or (symbol.upper().endswith('.XC') and is_uk_symbol(listing))
     cached_prev = get_cached_prev_close(symbol)
     if cached_prev is not None:
-        if symbol.upper().endswith('.XC'):
+        if alternative_uk:
             print(f"Prev close cache bypassed for {symbol} to refetch history", file=sys.stderr)
             cached_prev = None
-        elif price_value is not None and abs(cached_prev - price_value) <= epsilon and is_uk_symbol(symbol):
+        elif price_value is not None and abs(cached_prev - price_value) <= epsilon and is_uk_symbol(listing):
             print(f"Prev close cache matches current price for {symbol}; refetching history", file=sys.stderr)
             cached_prev = None
         else:
@@ -1365,7 +1492,7 @@ def apply_previous_close_backfill(symbol, quote):
         print(f"Prev close backfill failed for {symbol}: no history result", file=sys.stderr)
         return quote
 
-    if symbol.upper().endswith('.XC') and price_value is not None:
+    if alternative_uk and price_value is not None:
         try:
             ratio = float(price_value) / float(fetched_prev)
         except Exception:
@@ -1390,12 +1517,15 @@ def apply_previous_close_backfill(symbol, quote):
     else:
         print(f"Prev close backfill skipped for {symbol}: history close ~= current prev close", file=sys.stderr)
 
-    if price_value is None or abs(fetched_prev - price_value) > epsilon or not is_uk_symbol(symbol):
+    if price_value is None or abs(fetched_prev - price_value) > epsilon or not is_uk_symbol(listing):
         set_cached_prev_close(symbol, fetched_prev)
     return quote
 
 def validated_provider_quote(symbol, provider, quote):
-    quote = apply_previous_close_backfill(symbol, quote)
+    # History can supply a missing close, but cannot repair a bad observation.
+    # Skip that provider call entirely when this quote could never be used.
+    if has_valid_observation(quote):
+        quote = apply_previous_close_backfill(symbol, quote)
     if is_valid_quote(quote):
         print(f"Using {provider} for real-time data: {symbol}", file=sys.stderr)
         return quote
@@ -1473,7 +1603,9 @@ def fetch_historical_data_yfinance(symbol, start_date, end_date):
                 
             historical_data = []
             prev_close_raw = None
-            _, uses_pence = normalize_currency(yfinance_reported_currency(ticker), symbol)
+            _, uses_pence = normalize_currency(
+                yfinance_reported_currency(ticker), symbol, resolved_symbol=symbol
+            )
             
             for date, row in hist.iterrows():
                 close_price_raw = finite_positive_number(row['Close'])
@@ -1513,7 +1645,7 @@ def fetch_historical_data_yfinance(symbol, start_date, end_date):
 
 def fetch_historical_data_fmp(symbol, start_date, end_date):
     """Fetch historical daily data from FMP API for the specified date range"""
-    api_symbol = handle_lse_symbol(symbol)
+    api_symbol = LSE_SUFFIX_PATTERN.sub('.L', symbol.upper())
     url = f"{FMP_BASE_URL}/historical-price-full/{api_symbol}"
     params = {
         'from': start_date,
@@ -1537,7 +1669,9 @@ def fetch_historical_data_fmp(symbol, start_date, end_date):
             close_price = entry['close']
             previous_close = entry.get('open', close_price)
             
-            _, uses_pence = normalize_currency(entry.get('currency') or reported_currency, api_symbol)
+            _, uses_pence = normalize_currency(
+                entry.get('currency') or reported_currency, api_symbol, resolved_symbol=api_symbol
+            )
             if uses_pence:
                 close_price = close_price / 100.0
                 previous_close = previous_close / 100.0
@@ -1866,7 +2000,7 @@ def main():
                 fetched_at = time.time()
                 for symbol, res in batch_results.items():
                     if res:
-                        results[symbol] = with_fetch_time(res, fetched_at)
+                        results[symbol] = with_fetch_time(with_provider_symbol(symbol, res), fetched_at)
                     elif args.json:
                         results[symbol] = None
                     else:

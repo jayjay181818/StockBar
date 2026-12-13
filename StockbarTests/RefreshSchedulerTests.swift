@@ -9,11 +9,12 @@ final class RefreshSchedulerTests: XCTestCase {
         var gate: CheckedContinuation<Void, Never>?
         var gateFirstPass = true
 
-        func run(_ request: RefreshRequest) async {
+        func run(_ request: RefreshRequest) async -> QuoteRefreshOutcome {
             passes.append(request)
             if passes.count == 1, gateFirstPass {
                 await withCheckedContinuation { gate = $0 }
             }
+            return request.force ? .cooldown : .cached
         }
     }
 
@@ -32,12 +33,14 @@ final class RefreshSchedulerTests: XCTestCase {
         XCTAssertTrue(scheduler.isRunning)
 
         // When: Targeted, forced requests arrive mid-pass (e.g. manual retry).
-        await scheduler.schedule(RefreshRequest(symbols: ["AAPL"], force: true))
+        let queued = await scheduler.schedule(RefreshRequest(symbols: ["AAPL"], force: true))
+        XCTAssertEqual(queued, .queued)
         await scheduler.schedule(RefreshRequest(symbols: ["MSFT"], force: true))
         XCTAssertEqual(recorder.passes.count, 1, "Queued requests must not run concurrently")
 
         recorder.gate?.resume()
-        await first.value
+        let result = await first.value
+        XCTAssertEqual(result, .cached, "The follow-up pass must not replace the original caller's outcome")
 
         // Then: They were not dropped; one follow-up pass covers both symbols, still forced.
         XCTAssertEqual(recorder.passes.count, 2)

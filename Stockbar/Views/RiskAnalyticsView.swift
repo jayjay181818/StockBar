@@ -255,8 +255,9 @@ struct RiskAnalyticsView: View {
             guard series.returns.count >= minimum else {
                 await MainActor.run {
                     guard generation == requestGeneration else { return }
-                    insufficientDataMessage = "Risk metrics need at least \(minimum) trading days of history in this time range. "
-                        + "There are \(series.returns.count) so far."
+                    let coverage = RiskText.sessionCoverage(series.sessionCoverage).map { " " + $0 } ?? ""
+                    insufficientDataMessage = "Risk metrics need at least \(minimum) daily returns. "
+                        + "This range has \(series.returns.count).\(coverage)"
                     riskMetrics = nil
                     isCalculating = false
                 }
@@ -453,6 +454,9 @@ struct RiskFiguresView: View {
                 Text(RiskText.downsideDeviationNote)
             }
             .accessibilityElement(children: .combine)
+            if let coverage = RiskText.sessionCoverage(metrics.sessionCoverage) {
+                Text(coverage).fixedSize(horizontal: false, vertical: true)
+            }
             Text(RiskText.footnote(tradingDays: sampleTradingDays, first: sampleFirstDate, last: sampleLastDate,
                                    isFolyncPortfolio: sampleIsFolync, riskFreeRate: RiskMetricsService.annualRiskFreeRate))
                 .fixedSize(horizontal: false, vertical: true)

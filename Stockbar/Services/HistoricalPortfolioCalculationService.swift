@@ -80,15 +80,17 @@ struct HistoricalPortfolioCalculationService: Sendable {
         let converter = CurrencyConverter.shared
 
         // Each holding's latest known value, used to weigh how much of the
-        // portfolio is priced on a given day. Holdings with no usable price at
-        // all are left out, as they are from every total.
+        // portfolio is priced on a given day. Without a reference for every
+        // holding, the priced share is unknown. Wait for backfill.
         var referenceValueUSD: [String: Double] = [:]
         for position in composition.positions where position.units.isFinite && position.units > 0 {
             guard let price = priceSnapshots[position.symbol]?.last(where: { $0.price.isFinite && $0.price > 0 })?.price else {
-                continue
+                return []
             }
             let value = convertToUSD(amount: price * position.units, currency: position.currency, converter: converter)
-            if value.isFinite, value > 0 { referenceValueUSD[position.symbol] = value }
+            // A missing rate cannot silently shrink the reference portfolio.
+            guard value.isFinite, value > 0 else { return [] }
+            referenceValueUSD[position.symbol] = value
         }
         let totalReferenceUSD = referenceValueUSD.values.reduce(0, +)
 
@@ -174,6 +176,7 @@ struct HistoricalPortfolioCalculationService: Sendable {
                 converter: converter
             )
 
+            guard finalValue.isFinite, totalCost.isFinite, totalGains.isFinite else { return nil }
             return HistoricalPortfolioSnapshot(
                 date: date,
                 totalValue: finalValue,
