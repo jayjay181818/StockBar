@@ -472,6 +472,7 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 - **Reminders**: optional notifications for dividend and earnings dates on the Calendar, from a new card on the Alerts page. Ex-dividend and earnings reminders arrive on the last weekday before the date, payments on the day, at 09:00.
 - Price alerts and reminders are shown while Stockbar is in front, and a click opens Alerts or Calendar.
 - **Glass effects** in Settings → Appearance turns the see-through window off. In light mode the solid window is light grey.
+- **Fixes** for backup restore, ticker editing, Trading 212 sync, London and foreign-currency prices, chart history, risk figures and price alerts.
 - See [Changelogs/release_notes_v3.9.4.md](./Changelogs/release_notes_v3.9.4.md).
 
 ### Version 3.9.3: Last close label and Python packages
