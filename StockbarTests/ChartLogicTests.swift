@@ -622,3 +622,167 @@ final class ChartAuditFixTests: XCTestCase {
         XCTAssertEqual(compression.plotDate(for: midnight).timeIntervalSince(gapStart), 450, accuracy: 0.001)
     }
 }
+
+
+final class ChartPortfolioMetricsTests: XCTestCase {
+    private var utcCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    private func utcDate(_ year: Int, _ month: Int, _ day: Int) -> Date {
+        utcCalendar.date(from: DateComponents(year: year, month: month, day: day))!
+    }
+
+    private func exchangeCalendar(timeZone: String, holidays: Set<String>) -> ExchangeSessionCalendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: timeZone)!
+        return ExchangeSessionCalendar(
+            calendar: calendar, years: 2026...2026, holidays: holidays, earlyCloses: [],
+            openMinute: 9 * 60, closeMinute: 16 * 60, earlyCloseMinute: 13 * 60
+        )
+    }
+
+    private func tradingDay(excluding holidays: Set<String> = []) -> (Date) -> Bool {
+        let calendar = utcCalendar
+        return { date in
+            let parts = calendar.dateComponents([.year, .month, .day], from: date)
+            let key = String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+            return !calendar.isDateInWeekend(date) && !holidays.contains(key)
+        }
+    }
+
+    func testPortfolioSessionUsesOneCalendarDateKeyForBothExchanges() {
+        let holiday = "2026-05-25"
+        let markets: [ExchangeSessionCalendar?] = [
+            exchangeCalendar(timeZone: "America/New_York", holidays: [holiday]),
+            exchangeCalendar(timeZone: "Europe/London", holidays: [holiday])
+        ]
+        let friday = utcDate(2026, 5, 29)
+        let saturday = utcDate(2026, 5, 30)
+        let mondayHoliday = utcDate(2026, 5, 25)
+
+        XCTAssertTrue(TradingSessionStatistics.isPortfolioSession(friday, calendar: utcCalendar, marketCalendars: markets))
+        XCTAssertFalse(TradingSessionStatistics.isPortfolioSession(saturday, calendar: utcCalendar, marketCalendars: markets))
+        XCTAssertFalse(TradingSessionStatistics.isPortfolioSession(mondayHoliday, calendar: utcCalendar, marketCalendars: markets))
+    }
+
+    func testSessionAnalysisKeepsIntervalMaskAlignedWhenItFiltersDates() {
+        let dates = [utcDate(2026, 5, 22), utcDate(2026, 5, 25), utcDate(2026, 5, 26)]
+        let analysis = TradingSessionStatistics.analyze(
+            dates: dates, calendar: utcCalendar, isTradingDay: tradingDay(excluding: ["2026-05-25"])
+        )
+
+        XCTAssertEqual(analysis.consecutiveIntervals.count, dates.count - 1)
+        XCTAssertEqual(analysis.coverage.observedSessions, 2)
+        XCTAssertEqual(analysis.coverage.expectedSessions, 2)
+    }
+
+    @MainActor
+    func testROIUsesOwnedCostAndTracksWatchlistToggle() {
+        let model = DataModel(
+            currencyConverter: CurrencyConverter(refreshOnInit: false, loadHistoryOnInit: false),
+            startRuntimeServices: false
+        )
+        func holding(_ symbol: String, cost: String, price: Double) -> RealTimeTrade {
+            let trade = Trade(name: symbol, position: Position(unitSize: "1", positionAvgCost: cost, currency: "USD"))
+            var info = TradingInfo()
+            info.currentPrice = price
+            info.currency = "USD"
+            return RealTimeTrade(trade: trade, realTimeInfo: info)
+        }
+        let second = holding("MSFT", cost: "900", price: 900)
+        model.realTimeTrades = [holding("AAPL", cost: "100", price: 110), second]
+
+        for watchOnly in [true, false, true] {
+            second.trade.isWatchlistOnly = watchOnly
+            let summary = model.calculateDisplayPortfolioSummary(preferredCurrency: "USD")
+            XCTAssertEqual(summary.totalGain, 10, accuracy: 1e-9)
+            XCTAssertEqual(summary.totalCost, watchOnly ? 100 : 1_000, accuracy: 1e-9)
+            XCTAssertEqual(summary.totalGainPct, watchOnly ? 10 : 1, accuracy: 1e-9)
+        }
+    }
+
+    func testPortfolioMetricsSkipMissingSessionAndReportCoverage() throws {
+        let points = [
+            ChartDataPoint(date: utcDate(2026, 5, 15), value: 100), // Friday
+            ChartDataPoint(date: utcDate(2026, 5, 19), value: 109)  // Tuesday; Monday close is missing
+        ]
+
+        let metrics = try XCTUnwrap(HistoricalDataManager.performanceMetrics(
+            points: points, previousPoint: nil, currency: "USD", calendar: utcCalendar,
+            isTradingDay: tradingDay()
+        ))
+
+        XCTAssertEqual(metrics.totalReturnPercent, 9, accuracy: 1e-9)
+        XCTAssertEqual(metrics.volatility, 0, accuracy: 1e-9, "A multi-session move must not enter daily volatility")
+        XCTAssertNil(metrics.annualizedVolatility)
+        XCTAssertEqual(metrics.sessionCoverage?.observedSessions, 2)
+        XCTAssertEqual(metrics.sessionCoverage?.expectedSessions, 3)
+    }
+
+    func testPortfolioMetricsAcceptMondayHolidayAsOneSessionGap() throws {
+        let points = [
+            ChartDataPoint(date: utcDate(2026, 5, 22), value: 100), // Friday
+            ChartDataPoint(date: utcDate(2026, 5, 26), value: 109)  // Tuesday after a Monday holiday
+        ]
+
+        let metrics = try XCTUnwrap(HistoricalDataManager.performanceMetrics(
+            points: points, previousPoint: nil, currency: "USD", calendar: utcCalendar,
+            isTradingDay: tradingDay(excluding: ["2026-05-25"])
+        ))
+
+        XCTAssertEqual(metrics.volatility, 0, accuracy: 1e-9)
+        XCTAssertEqual(try XCTUnwrap(metrics.winRate), 100, accuracy: 1e-9)
+        XCTAssertEqual(metrics.sessionCoverage?.observedSessions, 2)
+        XCTAssertEqual(metrics.sessionCoverage?.expectedSessions, 2)
+    }
+}
+
+final class QuoteObservationTests: XCTestCase {
+    func testFetchTimeAloneCannotTurnACarriedPriceIntoAChartSample() {
+        let now = Date(timeIntervalSince1970: 1_796_677_500)
+        let received = now.addingTimeInterval(-120)
+        for stamp in [nil, 0, Int(received.timeIntervalSince1970) + 60] as [Int?] {
+            var quote = StockFetchResult(
+                currency: "USD", symbol: "AAPL", shortName: nil, regularMarketTime: stamp,
+                exchangeTimezoneName: "America/New_York", regularMarketPrice: 102,
+                regularMarketPreviousClose: 100, displayPrice: 102
+            )
+            quote.fetchedAt = received.timeIntervalSince1970
+            XCTAssertEqual(quote.updateDate(now: now), received)
+            XCTAssertNil(quote.historySampleDate(now: now))
+        }
+    }
+
+    func testPostPriceAndSampleUseTheSameObservation() {
+        let close = 1_796_677_200 // 7 December 2026, 16:00 New York
+        let receipt = close + 300
+        XCTAssertNil(TradingInfo.postObservation(
+            price: 96, timestamp: close - 3 * 86_400 + 240, regularTime: nil, zone: "America/New_York",
+            fetched: Date(timeIntervalSince1970: Double(receipt))
+        ))
+        for stamp in [nil, close - 60, close + 600, close + 240] as [Int?] {
+            var result = StockFetchResult(
+                currency: "USD", symbol: "AAPL", shortName: nil, regularMarketTime: close,
+                exchangeTimezoneName: "America/New_York", regularMarketPrice: 102,
+                regularMarketPreviousClose: 100, displayPrice: 96,
+                postMarketPrice: 96, postMarketTime: stamp, marketState: .postMarket
+            )
+            result.fetchedAt = Double(receipt)
+            let now = Date(timeIntervalSince1970: Double(receipt + 600))
+            let valid = stamp == close + 240
+            XCTAssertEqual(result.historySampleDate(now: now)?.timeIntervalSince1970,
+                           Double(valid ? close + 240 : close))
+            var info = TradingInfo()
+            info.currentPrice = 102
+            info.regularMarketTime = close
+            info.lastUpdateTime = receipt
+            info.marketState = "POST"
+            info.postMarketPrice = 96
+            info.postMarketTime = stamp
+            XCTAssertEqual(info.getCurrentDisplayPrice(), valid ? 96 : 102)
+        }
+    }
+}

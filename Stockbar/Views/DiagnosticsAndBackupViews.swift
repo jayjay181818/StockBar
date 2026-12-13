@@ -267,6 +267,9 @@ struct RestoreBackupView: View {
     @State private var showingError = false
     @State private var errorMessage = ""
 
+    private var storeLoadState: CoreDataStoreLoadState { CoreDataStack.shared.storeLoadState }
+    private var canRestoreJSONBackup: Bool { storeLoadState.allowsJSONPortfolioRestore }
+
     var body: some View {
         VStack(spacing: 0) {
             // Header
@@ -289,6 +292,12 @@ struct RestoreBackupView: View {
             .stockbarSurface(.sheetHeader, in: Rectangle())
 
             Divider()
+
+            if let recoveryGuidance = storeLoadState.unavailableStoreRecoveryGuidance {
+                StockbarNotice(message: recoveryGuidance)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+            }
 
             // Backup list
             if availableBackups.isEmpty {
@@ -332,10 +341,8 @@ struct RestoreBackupView: View {
                         }
                         .buttonStyle(.bordered)
                         .tint(.blue)
-                        .disabled(dataModel.isFolyncPortfolioActive || isRestoring)
-                        .help(dataModel.isFolyncPortfolioActive
-                              ? "Folync is providing the portfolio. Switch to the local portfolio before restoring."
-                              : "Replace the current portfolio with this backup")
+                        .disabled(dataModel.isFolyncPortfolioActive || !canRestoreJSONBackup || isRestoring)
+                        .help(restoreButtonHelp)
                     }
                     .padding(.vertical, 4)
                 }
@@ -360,7 +367,11 @@ struct RestoreBackupView: View {
                 performRestore()
             }
         } message: {
-            Text("This replaces your current portfolio with the backup. A copy of the current portfolio is saved first, so you can restore that one if you change your mind.")
+            if dataModel.portfolioLoadFailed {
+                Text("Stockbar couldn’t read your portfolio. It will save and verify a SQLite copy of the current database before replacing your holdings.")
+            } else {
+                Text("This replaces your current portfolio with the backup. Stockbar saves a copy of any current holdings first.")
+            }
         }
         .alert("Portfolio Restored", isPresented: Binding(
             get: { restoreResult != nil },
@@ -381,6 +392,16 @@ struct RestoreBackupView: View {
         availableBackups = BackupService.shared.listAvailableBackups()
     }
 
+    private var restoreButtonHelp: String {
+        if dataModel.isFolyncPortfolioActive {
+            return "Folync is providing the portfolio. Switch to the local portfolio before restoring."
+        }
+        if let guidance = storeLoadState.unavailableStoreRecoveryGuidance {
+            return guidance
+        }
+        return "Replace the current portfolio with this backup"
+    }
+
     private func previewBackup(_ backup: BackupInfo) {
         do {
             let stocks = try BackupService.shared.previewBackup(backupURL: backup.url)
@@ -398,6 +419,11 @@ struct RestoreBackupView: View {
 
     private func performRestore() {
         guard let backup = selectedBackup, !isRestoring else { return }
+        guard canRestoreJSONBackup, !dataModel.isFolyncPortfolioActive else {
+            errorMessage = restoreButtonHelp
+            showingError = true
+            return
+        }
 
         isRestoring = true
         Task {
@@ -406,21 +432,16 @@ struct RestoreBackupView: View {
                 // Read the chosen backup first, so a bad file changes nothing.
                 let restoredTrades = try await BackupService.shared.restoreFromBackup(backupURL: backup.url)
 
-                // Then keep a copy of the current portfolio. Its cleanup never
-                // deletes the backup being restored, and a failed copy stops the
-                // restore rather than replacing holdings with no way back.
-                let current = dataModel.localPortfolioTradesForBackup
-                let safetyCopied = await BackupService.shared.performPreRestoreBackup(trades: current, keeping: backup.url)
-                if !safetyCopied {
-                    throw BackupRestoreSafetyError.safetyBackupFailed
-                }
-
-                try await dataModel.replacePortfolioTrades(restoredTrades, source: "backup-restore")
+                let recoveryCopy = try await dataModel.replacePortfolioTrades(restoredTrades, keeping: backup.url)
 
                 let count = restoredTrades.count
                 await MainActor.run {
                     // Say what happened; OK then closes the sheet.
-                    restoreResult = "Restored \(count) \(count == 1 ? "holding" : "holdings") from \(backup.filename)."
+                    var message = "Restored \(count) \(count == 1 ? "holding" : "holdings") from \(backup.filename)."
+                    if let recoveryCopy {
+                        message += "\n\nThe previous database was saved at \(recoveryCopy.path)."
+                    }
+                    restoreResult = message
                 }
             } catch {
                 await MainActor.run {
@@ -488,14 +509,6 @@ struct BackupPreviewView: View {
 private struct BackupPreviewPayload: Identifiable {
     let id = UUID()
     let stocks: [PortfolioExportData]
-}
-
-private enum BackupRestoreSafetyError: LocalizedError {
-    case safetyBackupFailed
-
-    var errorDescription: String? {
-        "Stockbar could not save a copy of your current portfolio first, so nothing was restored. Check the backup folder is writable and try again."
-    }
 }
 
 /// Number formats for the restore preview: fractional shares and sub-penny costs are shown in

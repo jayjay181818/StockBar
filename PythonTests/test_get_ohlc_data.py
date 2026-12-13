@@ -1,7 +1,7 @@
 import importlib.util
 import json
 import os
-import sys
+import tempfile
 import unittest
 
 
@@ -14,7 +14,6 @@ SCRIPT_PATH = os.path.abspath(
         "get_ohlc_data.py",
     )
 )
-
 
 def load_module():
     spec = importlib.util.spec_from_file_location("stockbar_ohlc_test", SCRIPT_PATH)
@@ -105,6 +104,7 @@ class OHLCCurrencyTests(unittest.TestCase):
     def test_pence_detection_falls_back_to_suffix(self):
         self.assertTrue(self.module.uses_pence_quotes("VOD.L", None))
         self.assertTrue(self.module.uses_pence_quotes("BP.LON", None))
+        self.assertTrue(self.module.uses_pence_quotes("VOD.XC", None))
         self.assertFalse(self.module.uses_pence_quotes("AAPL", None))
 
     def test_uk_prices_are_converted_to_pounds(self):
@@ -133,6 +133,34 @@ class OHLCCurrencyTests(unittest.TestCase):
         # Guards against double-conversion if the provider switches units.
         result = self._fetch("VOD.L", "GBP")
         self.assertAlmostEqual(result["data"][0]["close"], 250.0)
+
+    def test_configured_alias_uses_provider_symbol_and_keeps_requested_identity(self):
+        from unittest import mock
+
+        rows = [(
+            _FakeIndex("2026-07-24T00:00:00+00:00"),
+            _Row(Open=200.0, High=300.0, Low=100.0, Close=250.0, Volume=1234),
+        )]
+        with tempfile.TemporaryDirectory() as root:
+            config_path = os.path.join(root, "config.json")
+            with open(config_path, "w", encoding="utf-8") as handle:
+                json.dump({"SYMBOL_ALIASES": {"MYUK": "REAL.L", "REAL.L": "OTHER"}}, handle)
+
+            for currency, expected_close in ((None, 2.5), ("GBp", 2.5), ("GBP", 250.0)):
+                seen = []
+                self.module.yf = type("_FakeYF", (), {
+                    "Ticker": staticmethod(lambda requested: (
+                        seen.append(requested) or _FakeTicker(rows, currency)
+                    ))
+                })
+                with self.subTest(currency=currency), mock.patch.dict(
+                    os.environ, {"STOCKBAR_CONFIG_FILE": config_path}
+                ):
+                    result = self.module.fetch_ohlc_data("MYUK")
+
+                self.assertEqual(seen, ["REAL.L"])
+                self.assertEqual(result["symbol"], "MYUK")
+                self.assertAlmostEqual(result["data"][0]["close"], expected_close)
 
 
 class OHLCNonFiniteTests(unittest.TestCase):

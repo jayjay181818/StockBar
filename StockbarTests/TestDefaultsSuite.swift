@@ -45,6 +45,8 @@ enum TestDefaultsSuite {
 final class InMemoryTestDefaults: UserDefaults {
     private let lock = NSLock()
     private var values: [String: Any] = [:]
+    private var writes = 0
+    var writeCount: Int { lock.withLock { writes } }
 
     override func object(forKey defaultName: String) -> Any? {
         lock.withLock { values[defaultName] }
@@ -56,7 +58,10 @@ final class InMemoryTestDefaults: UserDefaults {
             PropertyListSerialization.propertyList(value, isValidFor: .binary),
             "UserDefaults accepts only property-list values; \(defaultName) is \(type(of: value))"
         )
-        lock.withLock { values[defaultName] = value }
+        lock.withLock {
+            values[defaultName] = value
+            writes += 1
+        }
     }
 
     override func removeObject(forKey defaultName: String) {

@@ -316,7 +316,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
         let existingTrade = Trade(
             name: "AV.L",
-            position: Position(unitSize: "500", positionAvgCost: "486.26", currency: "GBX", costCurrency: "GBX")
+            position: Position(unitSize: "500", positionAvgCost: "400.00", currency: "GBX", costCurrency: "GBX")
         )
         let preview = makePreview(
             instrumentId: "LSE:AV",
@@ -368,30 +368,30 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
         let existingTrade = Trade(
             name: "AV.L",
-            position: Position(unitSize: "500", positionAvgCost: "4.8626", currency: "GBP", costCurrency: "GBP")
+            position: Position(unitSize: "500", positionAvgCost: "4.00", currency: "GBP", costCurrency: "GBP")
         )
         let row = makePreview(
             instrumentId: "LSE:AV",
             providerTicker: "AVI_EQ",
             manualSymbol: "AV.L",
             quantity: 500,
-            averagePrice: 486.28,
-            brokerPrice: 619.80,
-            currentValue: 3_099.00
+            averagePrice: 400.02,
+            brokerPrice: 600.00,
+            currentValue: 3_000.00
         ).rows[0]
         let preview = makePreview(
             rows: [row],
             accountSummary: Trading212AccountSummary(
-                cash: Trading212Cash(availableToTrade: 1.39, inPies: nil, reservedForOrders: nil),
+                cash: Trading212Cash(availableToTrade: 250.00, inPies: nil, reservedForOrders: nil),
                 currency: "GBP",
                 id: 123,
                 investments: Trading212Investments(
-                    currentValue: 171_343.22,
+                    currentValue: 200_000.00,
                     realizedProfitLoss: nil,
-                    totalCost: 91_066.02,
-                    unrealizedProfitLoss: 80_277.20
+                    totalCost: 150_000.00,
+                    unrealizedProfitLoss: 50_000.00
                 ),
-                totalValue: 171_344.61
+                totalValue: 200_250.00
             )
         )
 
@@ -405,13 +405,13 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
 
         let valuation = try XCTUnwrap(plan.valuationSnapshot)
-        XCTAssertEqual(valuation.accountValue, 171_344.61, accuracy: 0.01)
-        XCTAssertEqual(valuation.investmentsValue ?? .nan, 171_343.22, accuracy: 0.01)
-        XCTAssertEqual(valuation.cashValue ?? .nan, 1.39, accuracy: 0.01)
-        XCTAssertEqual(valuation.totalUnrealizedProfitLoss ?? .nan, 80_277.20, accuracy: 0.01)
-        XCTAssertEqual(valuation.totalCost ?? .nan, 91_066.02, accuracy: 0.01)
+        XCTAssertEqual(valuation.accountValue, 200_250.00, accuracy: 0.01)
+        XCTAssertEqual(valuation.investmentsValue ?? .nan, 200_000.00, accuracy: 0.01)
+        XCTAssertEqual(valuation.cashValue ?? .nan, 250.00, accuracy: 0.01)
+        XCTAssertEqual(valuation.totalUnrealizedProfitLoss ?? .nan, 50_000.00, accuracy: 0.01)
+        XCTAssertEqual(valuation.totalCost ?? .nan, 150_000.00, accuracy: 0.01)
         let position = try XCTUnwrap(valuation.position(for: "AV.L"))
-        XCTAssertEqual(position.brokerCurrentValue, 3_099.00, accuracy: 0.01)
+        XCTAssertEqual(position.brokerCurrentValue, 3_000.00, accuracy: 0.01)
         XCTAssertEqual(position.brokerUnrealizedProfitLoss ?? .nan, 150, accuracy: 0.01)
         XCTAssertEqual(position.currency, "GBP")
     }
@@ -439,14 +439,14 @@ final class Trading212BrokerSyncTests: XCTestCase {
             positions: [missing, held]
         )
         let trades = ["AV.L", "SSE.L"].map {
-            Trade(name: $0, position: Position(unitSize: "500", positionAvgCost: "486.26", currency: "GBX", costCurrency: "GBX"))
+            Trade(name: $0, position: Position(unitSize: "500", positionAvgCost: "400.00", currency: "GBX", costCurrency: "GBX"))
         }
         let preview = makePreview(
             instrumentId: "LSE:SSE",
             providerTicker: "SSEl_EQ",
             manualSymbol: "SSE.L",
             quantity: 500,
-            averagePrice: 486.26,
+            averagePrice: 400.00,
             brokerPrice: 620,
             currentValue: 3_100
         )
@@ -465,6 +465,53 @@ final class Trading212BrokerSyncTests: XCTestCase {
         XCTAssertTrue(plan.missingLinkedSymbols.isEmpty)
     }
 
+    func testMissingBrokerLinkCannotDeleteHoldingClaimedByAnotherActiveLink() {
+        let linkedAt = Date(timeIntervalSince1970: 100)
+        let oldIdentity = makeLink(
+            instrumentId: "LSE:AV",
+            providerTicker: "AVI_EQ",
+            manualSymbol: "AV.L",
+            manualCurrency: "GBX",
+            linkedAt: linkedAt
+        )
+        let currentIdentity = makeLink(
+            instrumentId: "LSE:AVV",
+            providerTicker: "AVVl_EQ",
+            manualSymbol: "AV.L",
+            manualCurrency: "GBX",
+            linkedAt: linkedAt
+        )
+        let snapshot = BrokerLinkStoreSnapshot(
+            schemaVersion: 2,
+            updatedAt: linkedAt,
+            accounts: [makeLinkedAccount(linkedAt: linkedAt)],
+            positions: [oldIdentity, currentIdentity]
+        )
+        let preview = makePreview(
+            instrumentId: "LSE:AVV",
+            providerTicker: "AVVl_EQ",
+            manualSymbol: "AV.L",
+            quantity: 500,
+            averagePrice: 400,
+            brokerPrice: 620,
+            currentValue: 3_100
+        )
+
+        let plan = Trading212BrokerSyncPlanner().plan(
+            existingTrades: [Trade(name: "AV.L", position: Position(unitSize: "500", positionAvgCost: "400.00"))],
+            tradingInfoBySymbol: [:],
+            links: snapshot,
+            preview: preview,
+            options: Trading212BrokerSyncOptions(deleteMissingLinkedHoldings: true),
+            syncedAt: Date(timeIntervalSince1970: 200)
+        )
+
+        XCTAssertEqual(plan.tradeUpdates.map(\.manualSymbol), ["AV.L"])
+        XCTAssertTrue(plan.deletedManualSymbols.isEmpty)
+        XCTAssertTrue(plan.deletedLinkIDs.isEmpty)
+        XCTAssertEqual(plan.missingLinkedSymbols, ["AV.L"])
+    }
+
     func testARenamedBrokerTickerIsReportedMissingNotDeleted() {
         let linkedAt = Date(timeIntervalSince1970: 100)
         let renamed = makeLink(
@@ -477,16 +524,16 @@ final class Trading212BrokerSyncTests: XCTestCase {
             schemaVersion: 1, updatedAt: linkedAt, accounts: [makeLinkedAccount(linkedAt: linkedAt)], positions: [renamed, held]
         )
         let trades = [("AV.L", "300"), ("SSE.L", "500")].map {
-            Trade(name: $0.0, position: Position(unitSize: $0.1, positionAvgCost: "486.26", currency: "GBX", costCurrency: "GBX"))
+            Trade(name: $0.0, position: Position(unitSize: $0.1, positionAvgCost: "400.00", currency: "GBX", costCurrency: "GBX"))
         }
         let heldRow = makePreview(
             instrumentId: "LSE:SSE", providerTicker: "SSEl_EQ", manualSymbol: "SSE.L",
-            quantity: 500, averagePrice: 486.26, brokerPrice: 620, currentValue: 3_100
+            quantity: 500, averagePrice: 400.00, brokerPrice: 620, currentValue: 3_100
         ).rows[0]
         // The broker now reports the same 300 shares under a new ticker.
         let newTicker = makeBrokerOnlyRow(
             instrumentId: "LSE:AVV", providerTicker: "AVVl_EQ", displaySymbol: "AVV", displayName: "Aviva",
-            quantity: 300, averagePrice: 486.26, brokerPrice: 620, currentValue: 1_860
+            quantity: 300, averagePrice: 400.00, brokerPrice: 620, currentValue: 1_860
         )
 
         let plan = Trading212BrokerSyncPlanner().plan(
@@ -511,11 +558,11 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let snapshot = BrokerLinkStoreSnapshot(
             schemaVersion: 2, updatedAt: linkedAt, accounts: [makeLinkedAccount(linkedAt: linkedAt)], positions: [renamed]
         )
-        let trades = [Trade(name: "AV.L", position: Position(unitSize: "300", positionAvgCost: "486.26", currency: "GBX", costCurrency: "GBX"))]
+        let trades = [Trade(name: "AV.L", position: Position(unitSize: "300", positionAvgCost: "400.00", currency: "GBX", costCurrency: "GBX"))]
         // Same instrument under a new ticker, and more shares than before.
         var newTicker = makeBrokerOnlyRow(
             instrumentId: "LSE:AVV", providerTicker: "AVVl_EQ", displaySymbol: "AVV", displayName: "Aviva",
-            quantity: 450, averagePrice: 486.26, brokerPrice: 620, currentValue: 2_790
+            quantity: 450, averagePrice: 400.00, brokerPrice: 620, currentValue: 2_790
         )
         newTicker.isin = " gb00bpqy8m80 "
 
@@ -552,7 +599,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let store = BrokerLinkStore(fileURL: fileURL)
         var row = makeBrokerOnlyRow(
             instrumentId: "LSE:AV", providerTicker: "AVI_EQ", displaySymbol: "AV", displayName: "Aviva",
-            quantity: 500, averagePrice: 486.26, brokerPrice: 620, currentValue: 3_100
+            quantity: 500, averagePrice: 400.00, brokerPrice: 620, currentValue: 3_100
         )
         row.isin = "GB00BPQY8M80"
 
@@ -639,7 +686,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
         let existingTrade = Trade(
             name: "AV.L",
-            position: Position(unitSize: "500", positionAvgCost: "486.26", currency: "GBX", costCurrency: "GBX")
+            position: Position(unitSize: "500", positionAvgCost: "400.00", currency: "GBX", costCurrency: "GBX")
         )
 
         let plan = Trading212BrokerSyncPlanner().plan(
@@ -683,7 +730,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
 
         let plan = Trading212BrokerSyncPlanner().plan(
-            existingTrades: [Trade(name: "AV.L", position: Position(unitSize: "500", positionAvgCost: "486.26", currency: "GBX"))],
+            existingTrades: [Trade(name: "AV.L", position: Position(unitSize: "500", positionAvgCost: "400.00", currency: "GBX"))],
             tradingInfoBySymbol: [:],
             links: snapshot,
             preview: makePreview(rows: [unrelated]),
@@ -713,8 +760,8 @@ final class Trading212BrokerSyncTests: XCTestCase {
 
         let plan = Trading212BrokerSyncPlanner().plan(
             existingTrades: [
-                Trade(name: "AV.L", position: Position(unitSize: "500", positionAvgCost: "486.26")),
-                Trade(name: "GOOGL", position: Position(unitSize: "10", positionAvgCost: "171.25"))
+                Trade(name: "AV.L", position: Position(unitSize: "500", positionAvgCost: "400.00")),
+                Trade(name: "GOOGL", position: Position(unitSize: "10", positionAvgCost: "150.00"))
             ],
             tradingInfoBySymbol: [:],
             links: snapshot,
@@ -751,11 +798,11 @@ final class Trading212BrokerSyncTests: XCTestCase {
             displaySymbol: "OAC",
             displayName: "Oscar Health",
             quantity: 50,
-            averagePrice: 46.47,
-            brokerProvidedPrice: 29.07,
-            currentValue: 1_065.62,
-            totalCost: 1_710.90,
-            unrealizedProfitLoss: -645.28,
+            averagePrice: 40.00,
+            brokerProvidedPrice: 25.00,
+            currentValue: 1_000.00,
+            totalCost: 1_600.00,
+            unrealizedProfitLoss: -600.00,
             fxImpact: nil,
             mappingConfidence: .medium,
             manualMatch: nil,
@@ -767,7 +814,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
 
         let plan = Trading212BrokerSyncPlanner().plan(
             existingTrades: [
-                Trade(name: "HIMS", position: Position(unitSize: "50", positionAvgCost: "46.47", currency: "USD"))
+                Trade(name: "HIMS", position: Position(unitSize: "50", positionAvgCost: "40.00", currency: "USD"))
             ],
             tradingInfoBySymbol: ["HIMS": TradingInfo()],
             links: snapshot,
@@ -801,16 +848,16 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
         let existingTrade = Trade(
             name: "TW.L",
-            position: Position(unitSize: "10000", positionAvgCost: "109.03", currency: "GBP", costCurrency: "GBP")
+            position: Position(unitSize: "10000", positionAvgCost: "120.12", currency: "GBP", costCurrency: "GBP")
         )
         let preview = makePreview(
             instrumentId: "LSE:TW",
             providerTicker: "TWI_EQ",
             manualSymbol: "TW.L",
             quantity: 10000,
-            averagePrice: 109.02634,
-            brokerPrice: 82.82,
-            currentValue: 8282.0
+            averagePrice: 120.12345,
+            brokerPrice: 80.00,
+            currentValue: 8000.0
         )
 
         let plan = Trading212BrokerSyncPlanner().plan(
@@ -823,16 +870,16 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
 
         let update = try XCTUnwrap(plan.tradeUpdates.first)
-        XCTAssertEqual(update.trade.position.positionAvgCostString, "1.0902634")
+        XCTAssertEqual(update.trade.position.positionAvgCostString, "1.2012345")
         XCTAssertEqual(update.trade.position.costCurrency, "GBP")
-        XCTAssertEqual(update.tradingInfo.currentPrice, 0.8282, accuracy: 0.000001)
+        XCTAssertEqual(update.tradingInfo.currentPrice, 0.80, accuracy: 0.000001)
 
         let service = PortfolioCalculationService(currencyConverter: CurrencyConverter(refreshOnInit: false, loadHistoryOnInit: false))
         let gains = service.calculateNetGains(
             trades: [RealTimeTrade(trade: update.trade, realTimeInfo: update.tradingInfo)],
             preferredCurrency: "GBP"
         )
-        XCTAssertEqual(gains.amount, -2620.634, accuracy: 0.01)
+        XCTAssertEqual(gains.amount, -4012.345, accuracy: 0.01)
     }
 
     /// A linked holding is priced by the broker during the session and by
@@ -1019,10 +1066,10 @@ final class Trading212BrokerSyncTests: XCTestCase {
             providerTicker: "COPGl_EQ",
             displaySymbol: "COPG",
             displayName: "Global X Copper Miners",
-            quantity: 80.89145669,
-            averagePrice: 4_940.8,
-            brokerPrice: 4_893.6,
-            currentValue: 3_958.50
+            quantity: 80.12345678,
+            averagePrice: 4_500.5,
+            brokerPrice: 5_000.0,
+            currentValue: 4_006.17
         )
 
         let plan = Trading212BrokerOnlyImportPlanner().plan(
@@ -1036,11 +1083,11 @@ final class Trading212BrokerSyncTests: XCTestCase {
         let record = try XCTUnwrap(plan.records.first)
         XCTAssertEqual(record.manualSymbol, "COPG.L")
         XCTAssertEqual(record.trade.name, "COPG.L")
-        XCTAssertEqual(record.trade.position.unitSizeString, "80.89145669")
-        XCTAssertEqual(record.trade.position.positionAvgCostString, "49.408")
+        XCTAssertEqual(record.trade.position.unitSizeString, "80.12345678")
+        XCTAssertEqual(record.trade.position.positionAvgCostString, "45.005")
         XCTAssertEqual(record.trade.position.currency, "GBP")
         XCTAssertEqual(record.trade.position.costCurrency, "GBP")
-        XCTAssertEqual(record.tradingInfo.currentPrice, 48.936, accuracy: 0.0001)
+        XCTAssertEqual(record.tradingInfo.currentPrice, 50.0, accuracy: 0.0001)
         XCTAssertEqual(record.tradingInfo.currency, "GBP")
         XCTAssertEqual(record.linkedPosition.instrumentId, "LSE:COPG")
         XCTAssertEqual(record.linkedPosition.providerTicker, "COPGl_EQ")
@@ -1061,7 +1108,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
 
         let plan = Trading212BrokerOnlyImportPlanner().plan(
             existingTrades: [
-                Trade(name: "HIMS", position: Position(unitSize: "50", positionAvgCost: "46.47", currency: "USD"))
+                Trade(name: "HIMS", position: Position(unitSize: "50", positionAvgCost: "40.00", currency: "USD"))
             ],
             preview: makePreview(rows: [row]),
             importedAt: Date(timeIntervalSince1970: 300)
@@ -1439,6 +1486,65 @@ final class Trading212BrokerSyncTests: XCTestCase {
         XCTAssertNil(try store.pendingRecoveryURL())
     }
 
+    func testQuarantineSurvivesAccountRenameAndCredentialRotation() async throws {
+        let oldAccount = BrokerAccountIdentity(
+            broker: "Trading212", brokerAccountKey: "Trading212|live|isa|oldlabel|oldcredential|account",
+            apiAccountIdHash: "account", accountLabel: "Old name", accountType: .stocksAndSharesISA,
+            taxWrapper: "ISA", environment: .live, credentialFingerprint: "oldcredential")
+        var source = makeAliasDuplicateLinks()
+        source.positions.removeAll { $0.providerTicker != "MOCK_US_EQ" }
+        var old = try XCTUnwrap(source.rekeyed(to: oldAccount))
+        old.positions = old.positions.enumerated().map { index, p in
+            let quantity: Double = index == 0 ? 22 : 28
+            return BrokerLinkedPosition(brokerAccountKey: p.brokerAccountKey, instrumentId: p.instrumentId,
+                displaySymbol: p.displaySymbol, displayName: p.displayName, providerTicker: p.providerTicker,
+                manualSymbol: p.manualSymbol, manualQuantityAtLink: quantity, brokerQuantityAtLink: quantity,
+                manualAverageCostAtLink: index == 0 ? 18 : 21, manualCurrency: "USD",
+                linkedAt: p.linkedAt, updatedAt: p.updatedAt)
+        }
+        let trades = [Trade(name: "DEMX", position: Position(unitSize: "22", positionAvgCost: "18", currency: "USD")),
+                      Trade(name: "MOCK", position: Position(unitSize: "28", positionAvgCost: "21", currency: "USD"))]
+        let quarantine = InstrumentAliasRepairPlanner().plan(trades: trades, tradingInfoBySymbol: [:], links: old,
+              displayOrder: [], alerts: []).quarantinedProviderKeys
+        XCTAssertEqual(quarantine.count, 1)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = BrokerLinkStore(fileURL: dir.appendingPathComponent("links.json"))
+        try await store.replaceSnapshot(old)
+        let changed = try await store.adoptLinks(for: makeAccount())
+        XCTAssertTrue(changed)
+        let moved = try await store.loadSnapshot()
+        let row = makeBrokerOnlyRow(instrumentId: "US:MOCK", providerTicker: "MOCK_US_EQ", displaySymbol: "MOCK",
+                                    displayName: "Demo Therapeutics", quantity: 50, averagePrice: 20.5,
+                                    brokerPrice: 30, currentValue: 1500)
+        let preview = makePreview(rows: [row], accountSummary: Trading212AccountSummary(
+            cash: nil, currency: "USD", id: 123, investments: nil, totalValue: 1500))
+        XCTAssertEqual(moved.positions.count, 2)
+        XCTAssertEqual(Set(moved.positions.map(\.quarantineKey)), quarantine)
+        let legacyKeys = Set(old.positions.map(\.id))
+        XCTAssertNotEqual(legacyKeys, Set(moved.positions.map(\.id)))
+
+        for keys in [quarantine, legacyKeys] {
+            let sync = Trading212BrokerSyncPlanner().plan(
+                existingTrades: trades, tradingInfoBySymbol: [:], links: moved, preview: preview,
+                options: Trading212BrokerSyncOptions(deleteMissingLinkedHoldings: true),
+                quarantinedProviderKeys: keys
+            )
+            XCTAssertTrue(sync.tradeUpdates.isEmpty)
+            XCTAssertTrue(sync.deletedManualSymbols.isEmpty)
+            XCTAssertTrue(sync.deletedLinkIDs.isEmpty)
+            XCTAssertEqual(sync.brokerOnlyCount, 0)
+            XCTAssertNil(sync.valuationSnapshot)
+
+            // No existing links or trades to mask a failed quarantine lookup.
+            let imports = Trading212BrokerOnlyImportPlanner().plan(
+                existingTrades: [], preview: preview, quarantinedProviderKeys: keys
+            )
+            XCTAssertTrue(imports.records.isEmpty)
+            XCTAssertEqual(imports.skippedRows.count, 1)
+        }
+    }
+
     func testQuarantinedProviderIdentityIsExcludedFromSyncValuationAndImport() throws {
         let linkedAt = Date(timeIntervalSince1970: 100)
         let link = makeLink(
@@ -1473,8 +1579,8 @@ final class Trading212BrokerSyncTests: XCTestCase {
                 investments: Trading212Investments(
                     currentValue: 1_500,
                     realizedProfitLoss: nil,
-                    totalCost: 1_261.47,
-                    unrealizedProfitLoss: 238.53
+                    totalCost: 1_025.00,
+                    unrealizedProfitLoss: 475.00
                 ),
                 totalValue: 1_500
             )
@@ -1547,7 +1653,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
             providerTicker: "AVI_EQ",
             manualSymbol: "AV.L",
             quantity: 500,
-            averagePrice: 486.26,
+            averagePrice: 400.00,
             brokerPrice: 620,
             currentValue: 3_100
         ).rows[0]
@@ -1568,6 +1674,54 @@ final class Trading212BrokerSyncTests: XCTestCase {
 
         XCTAssertEqual(result.linkedCount, 1)
         XCTAssertEqual(snapshot.positions.map(\.manualSymbol), ["AV.L"])
+    }
+
+    func testRelinkingRenamedBrokerPositionRetiresTheSupersededLink() async throws {
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("broker-link-relink-tests-\(UUID().uuidString)")
+            .appendingPathComponent("broker_links.json")
+        let store = BrokerLinkStore(fileURL: fileURL)
+        let linkedAt = Date(timeIntervalSince1970: 300)
+        let oldLink = makeLink(
+            instrumentId: "LSE:AV",
+            providerTicker: "AVI_EQ",
+            manualSymbol: "AV.L",
+            manualCurrency: "GBX",
+            linkedAt: linkedAt
+        )
+        try await store.replaceSnapshot(BrokerLinkStoreSnapshot(
+            schemaVersion: 2,
+            updatedAt: linkedAt,
+            accounts: [makeLinkedAccount(linkedAt: linkedAt)],
+            positions: [oldLink]
+        ))
+        let linkSaved = expectation(description: "successful link save publishes its change")
+        let observer = NotificationCenter.default.addObserver(
+            forName: .brokerLinksDidChange,
+            object: store,
+            queue: nil
+        ) { _ in
+            linkSaved.fulfill()
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let renamedPreview = makePreview(
+            instrumentId: "LSE:AVV",
+            providerTicker: "AVVl_EQ",
+            manualSymbol: "AV.L",
+            quantity: 500,
+            averagePrice: 400,
+            brokerPrice: 620,
+            currentValue: 3_100
+        )
+
+        _ = try await store.linkMatchedHoldings(from: renamedPreview, linkedAt: Date(timeIntervalSince1970: 400))
+        await fulfillment(of: [linkSaved], timeout: 1)
+        let snapshot = try await store.loadSnapshot()
+
+        XCTAssertEqual(snapshot.positions.count, 1)
+        XCTAssertNotEqual(snapshot.positions[0].id, oldLink.id)
+        XCTAssertEqual(snapshot.positions[0].instrumentId, "LSE:AVV")
+        XCTAssertEqual(snapshot.positions[0].manualSymbol, "AV.L")
     }
 
     private func makeLinkedAccount(linkedAt: Date) -> BrokerLinkedAccount {
@@ -1670,7 +1824,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
             manualSymbol: manualSymbol,
             manualQuantityAtLink: 500,
             brokerQuantityAtLink: 500,
-            manualAverageCostAtLink: 486.26,
+            manualAverageCostAtLink: 400.00,
             manualCurrency: manualCurrency,
             linkedAt: linkedAt,
             updatedAt: linkedAt
@@ -1878,6 +2032,7 @@ final class Trading212UnlinkedAccountSyncTests: XCTestCase {
         let result = try await model.syncLinkedTrading212Holdings(reason: "auto")
 
         XCTAssertNil(result.skippedReason)
+        XCTAssertEqual(result.status, .completed)
         XCTAssertTrue(result.valuedAccountOnly)
         XCTAssertEqual(result.updatedCount + result.deletedCount + result.missingCount + result.brokerOnlyCount, 0)
         XCTAssertEqual(result.userMessage,
@@ -1937,6 +2092,7 @@ final class Trading212UnlinkedAccountSyncTests: XCTestCase {
             account.answer(summary: summary)
             let result = try await model.syncLinkedTrading212Holdings(reason: "auto")
             XCTAssertEqual(result.skippedReason, DataModel.trading212AccountNotValuedReason)
+            XCTAssertEqual(result.status, .skipped(reason: DataModel.trading212AccountNotValuedReason))
             XCTAssertFalse(result.valuedAccountOnly)
             XCTAssertNil(model.trading212BrokerValuationSnapshot, "an earlier valuation does not stand in")
         }
@@ -2320,10 +2476,12 @@ final class Trading212ValuationAccountTests: XCTestCase {
 
         // Another sync interval is not another account: the valuation stands.
         _ = try await model.syncLinkedTrading212Holdings(reason: "auto")
+        let previewGeneration = model.trading212PreviewConfigurationGeneration()
         var interval = saved
         interval.syncIntervalSeconds = saved.syncIntervalSeconds * 2
         interval.accountLabel = "Renamed"
         model.trading212SettingsDidChange(from: saved, to: interval)
+        XCTAssertNotEqual(model.trading212PreviewConfigurationGeneration(), previewGeneration)
         XCTAssertNotNil(model.trading212BrokerValuationSnapshot)
 
         var off = saved
@@ -2353,6 +2511,225 @@ final class Trading212ValuationAccountTests: XCTestCase {
             await fulfillment(of: [told], timeout: 5)
             subscription.cancel()
         }
+    }
+
+    private func makeAccountPreview(_ account: FakeTrading212Account) throws -> Trading212ImportPreview {
+        let originalSettings = account.settings.load()
+        let credentials = try account.credentials.load(environment: originalSettings.environment)
+        let brokerAccount = BrokerAccountIdentity.preview(
+            broker: "Trading212",
+            environment: originalSettings.environment,
+            accountType: originalSettings.accountType,
+            accountLabel: originalSettings.accountLabel,
+            credentialFingerprint: credentials.credentialFingerprint,
+            apiAccountId: 42
+        )
+        return Trading212ImportPreview(
+            account: brokerAccount,
+            accountSummary: nil,
+            rows: [],
+            metadataAvailable: false,
+            generatedAt: Date(timeIntervalSince1970: 500),
+            warnings: []
+        )
+    }
+
+    func testDemoPreviewIsRejectedAfterSwitchingToLiveAndBackOrChangingCredentials() async throws {
+        let account = try FakeTrading212Account()
+        defer { account.cleanUp() }
+        let model = account.makeDataModel()
+        let demo = account.settings.load()
+        XCTAssertEqual(demo.environment, .demo)
+        let preview = try makeAccountPreview(account)
+        let generation = model.trading212PreviewConfigurationGeneration()
+        XCTAssertTrue(model.isTrading212PreviewCurrent(preview, generation: generation))
+        XCTAssertFalse(model.isTrading212PreviewCurrent(
+            preview, generation: generation, credentialFingerprint: "different-fingerprint"
+        ))
+
+        var live = demo
+        live.environment = .live
+        account.settings.save(live)
+        model.trading212SettingsDidChange(from: demo, to: live)
+        XCTAssertFalse(model.isTrading212PreviewCurrent(preview, generation: generation))
+        do {
+            _ = try await model.linkMatchedTrading212Holdings(from: preview, expectedConfigurationGeneration: generation)
+            XCTFail("Demo links must not be applied on Live")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Run Preview Import again"))
+        }
+
+        account.settings.save(demo)
+        model.trading212SettingsDidChange(from: live, to: demo)
+        XCTAssertFalse(model.isTrading212PreviewCurrent(preview, generation: generation))
+        do {
+            _ = try await model.importBrokerOnlyTrading212Holdings(from: preview, expectedConfigurationGeneration: generation)
+            XCTFail("Returning to Demo must not re-enable an earlier preview")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Run Preview Import again"))
+        }
+        let newPreview = try makeAccountPreview(account)
+        let newGeneration = model.trading212PreviewConfigurationGeneration()
+        XCTAssertTrue(model.isTrading212PreviewCurrent(newPreview, generation: newGeneration))
+        model.trading212AccountDidChange()
+        XCTAssertFalse(model.isTrading212PreviewCurrent(newPreview, generation: newGeneration))
+        let links = try await account.links.loadSnapshot()
+        XCTAssertTrue(links.positions.isEmpty)
+        XCTAssertTrue(model.realTimeTrades.isEmpty)
+        XCTAssertTrue(account.requestedRoutes.isEmpty)
+    }
+
+    func testPureAccountRenameRejectsAnOldPreviewButKeepsTheValuation() async throws {
+        let account = try FakeTrading212Account()
+        defer { account.cleanUp() }
+        account.answer(summary: Self.cashOnlySummary)
+        let model = account.makeDataModel()
+        let originalSettings = account.settings.load()
+        _ = try await model.syncLinkedTrading212Holdings(reason: "auto")
+        XCTAssertEqual(model.calculateNetValue().amount, 2_500.5, accuracy: 1e-9)
+        let preview = try makeAccountPreview(account)
+        let generation = model.trading212PreviewConfigurationGeneration()
+        XCTAssertTrue(model.isTrading212PreviewCurrent(preview, generation: generation))
+
+        var renamed = originalSettings
+        renamed.accountLabel = "Renamed ISA"
+        account.settings.save(renamed)
+        model.trading212SettingsDidChange(from: originalSettings, to: renamed)
+
+        XCTAssertFalse(model.isTrading212PreviewCurrent(preview, generation: generation))
+        XCTAssertNotNil(model.trading212BrokerValuationSnapshot, "a display-label change preserves valuation")
+        XCTAssertEqual(model.calculateNetValue().amount, 2_500.5, accuracy: 1e-9)
+        do {
+            _ = try await model.importBrokerOnlyTrading212Holdings(
+                from: preview,
+                expectedConfigurationGeneration: generation
+            )
+            XCTFail("a preview from the old label must be rejected")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("Run Preview Import again"))
+        }
+        XCTAssertTrue(model.realTimeTrades.isEmpty)
+        let linksAfter = try await account.links.loadSnapshot()
+        XCTAssertTrue(linksAfter.positions.isEmpty)
+    }
+
+    func testPartialFeedAndAccountSwitchUsePerPositionBrokerPriceFreshness() async throws {
+        let account = try FakeTrading212Account()
+        defer { account.cleanUp() }
+        let originalSettings = account.settings.load()
+        let credentials = try account.credentials.load(environment: originalSettings.environment)
+        try account.credentials.save(credentials, environment: .live)
+
+        func brokerAccount(_ environment: Trading212Environment, id: Int64) -> BrokerAccountIdentity {
+            BrokerAccountIdentity.preview(
+                broker: "Trading212",
+                environment: environment,
+                accountType: originalSettings.accountType,
+                accountLabel: originalSettings.accountLabel,
+                credentialFingerprint: credentials.credentialFingerprint,
+                apiAccountId: id
+            )
+        }
+        func linkedAccount(_ identity: BrokerAccountIdentity) -> BrokerLinkedAccount {
+            BrokerLinkedAccount(
+                brokerAccountKey: identity.brokerAccountKey,
+                broker: identity.broker,
+                accountLabel: identity.accountLabel,
+                accountType: identity.accountType,
+                taxWrapper: identity.taxWrapper,
+                environment: identity.environment,
+                linkedAt: Date(timeIntervalSince1970: 100),
+                updatedAt: Date(timeIntervalSince1970: 100)
+            )
+        }
+        func position(_ identity: BrokerAccountIdentity, symbol: String, ticker: String) -> BrokerLinkedPosition {
+            BrokerLinkedPosition(
+                brokerAccountKey: identity.brokerAccountKey,
+                instrumentId: "LSE:\(symbol)",
+                displaySymbol: symbol,
+                displayName: symbol,
+                providerTicker: ticker,
+                manualSymbol: "\(symbol).L",
+                manualQuantityAtLink: 10,
+                brokerQuantityAtLink: 10,
+                manualAverageCostAtLink: 4,
+                manualCurrency: "GBP",
+                linkedAt: Date(timeIntervalSince1970: 100),
+                updatedAt: Date(timeIntervalSince1970: 100)
+            )
+        }
+
+        let demoAccount = brokerAccount(.demo, id: 42)
+        let liveAccount = brokerAccount(.live, id: 77)
+        try await account.links.replaceSnapshot(BrokerLinkStoreSnapshot(
+            schemaVersion: 2,
+            updatedAt: Date(timeIntervalSince1970: 100),
+            accounts: [linkedAccount(demoAccount), linkedAccount(liveAccount)],
+            positions: [
+                position(demoAccount, symbol: "ALFA", ticker: "ALFAl_EQ"),
+                position(demoAccount, symbol: "BRVO", ticker: "BRVOb_EQ"),
+                position(liveAccount, symbol: "OTRO", ticker: "OTROl_EQ")
+            ]
+        ))
+
+        let model = account.makeDataModel()
+        let regularSession = try XCTUnwrap(FolyncSupplementalDateParser.instant("2026-12-09T10:00:00Z"))
+        model.trading212Clock = { regularSession }
+        model.realTimeTrades = [
+            FakeTrading212Account.row("ALFA.L", price: 4, units: "10"),
+            FakeTrading212Account.row("BRVO.L", price: 5, units: "10"),
+            FakeTrading212Account.row("OTRO.L", price: 6, units: "10")
+        ]
+        account.answer(
+            summary: Self.cashOnlySummary,
+            positions: """
+            [{ "averagePricePaid": 4, "currentPrice": 6, "quantity": 10,
+               "quantityAvailableForTrading": 10, "quantityInPies": 0,
+               "instrument": { "currency": "GBP", "isin": "GB00ALFA0001", "name": "Alfa", "ticker": "ALFAl_EQ" },
+               "walletImpact": { "currency": "GBP", "currentValue": 60, "fxImpact": 0, "totalCost": 40, "unrealizedProfitLoss": 20 } }]
+            """
+        )
+
+        let partialResult = try await model.syncLinkedTrading212Holdings(reason: "auto")
+        XCTAssertEqual(partialResult.updatedCount, 1)
+        let partialPlan = await model.trading212LinkedMarketRefreshPlan()
+        XCTAssertEqual(partialPlan.skipSymbols, ["ALFA.L"])
+        XCTAssertTrue(partialPlan.extendedSessionSymbols.contains("BRVO.L"), "the missing position remains quote eligible")
+        XCTAssertFalse(partialPlan.skipSymbols.contains("OTRO.L"), "another account's link is excluded")
+
+        model.trading212Clock = { regularSession.addingTimeInterval(901) }
+        let expiredPlan = await model.trading212LinkedMarketRefreshPlan()
+        XCTAssertTrue(expiredPlan.skipSymbols.isEmpty, "each broker price expires on its own freshness window")
+
+        model.trading212Clock = { regularSession }
+        var renamedSettings = originalSettings
+        renamedSettings.accountLabel = "Renamed ISA"
+        account.settings.save(renamedSettings)
+        model.trading212SettingsDidChange(from: originalSettings, to: renamedSettings)
+        XCTAssertNotNil(model.trading212BrokerValuationSnapshot, "a display-label change preserves valuation")
+        let renamedPlan = await model.trading212LinkedMarketRefreshPlan()
+        XCTAssertTrue(renamedPlan.skipSymbols.isEmpty, "a preview/link-key rename clears quote suppression")
+
+        var liveSettings = renamedSettings
+        liveSettings.environment = .live
+        account.settings.save(liveSettings)
+        model.trading212SettingsDidChange(from: renamedSettings, to: liveSettings)
+        model.trading212Clock = { regularSession }
+        account.answer(
+            summary: Self.cashOnlySummary.replacingOccurrences(of: "\"id\": 42", with: "\"id\": 77"),
+            positions: """
+            [{ "averagePricePaid": 4, "currentPrice": 7, "quantity": 10,
+               "quantityAvailableForTrading": 10, "quantityInPies": 0,
+               "instrument": { "currency": "GBP", "isin": "GB00OTRO0001", "name": "Otro", "ticker": "OTROl_EQ" },
+               "walletImpact": { "currency": "GBP", "currentValue": 70, "fxImpact": 0, "totalCost": 40, "unrealizedProfitLoss": 30 } }]
+            """
+        )
+        let switchedResult = try await model.syncLinkedTrading212Holdings(reason: "auto")
+        XCTAssertEqual(switchedResult.updatedCount, 1)
+        let switchedPlan = await model.trading212LinkedMarketRefreshPlan()
+        XCTAssertEqual(switchedPlan.skipSymbols, ["OTRO.L"])
+        XCTAssertFalse(switchedPlan.skipSymbols.contains("ALFA.L"), "the previous account's price does not suppress quotes")
+        XCTAssertFalse(switchedPlan.skipSymbols.contains("BRVO.L"))
     }
 
     // MARK: 4. A request overtaken while in flight
@@ -2499,7 +2876,7 @@ final class Trading212ValuationAccountTests: XCTestCase {
             // And the next sync asks nothing.
             let before = account.requestedRoutes.count
             let result = try await model.syncLinkedTrading212Holdings(reason: "auto")
-            XCTAssertEqual(result.skippedReason, DataModel.trading212NoLinkedHoldingsReason, state.name)
+            XCTAssertEqual(result.skippedReason, DataModel.trading212UnreadPortfolioReason, state.name)
             XCTAssertEqual(account.requestedRoutes.count, before, state.name)
         }
     }
@@ -2768,5 +3145,81 @@ final class FakeTrading212Account {
         let row = row(symbol, price: 5, units: "0")
         row.trade.isWatchlistOnly = true
         return row
+    }
+}
+
+extension Trading212ValuationAccountTests {
+    func testUnreadPortfolioBlocksBothOperationsBeforeRequestingPositions() async throws {
+        let account = try FakeTrading212Account()
+        defer { account.cleanUp() }
+        account.change { $0.autoReconcileHoldingsEnabled = true }
+        try await account.link(providerTicker: "ALFAl_EQ", manualSymbol: "ALFA")
+        let model = account.makeDataModel()
+        for failed in [false, true] {
+            model.setPortfolioLoadStateForTesting(requiresInitialLoad: true, completed: failed, failed: failed)
+            let sync = try await model.syncLinkedTrading212Holdings()
+            let reconcile = try await model.reconcileTrading212Holdings()
+            XCTAssertEqual(sync.skippedReason, DataModel.trading212UnreadPortfolioReason)
+            XCTAssertEqual(reconcile.skippedReason, DataModel.trading212UnreadPortfolioReason)
+            let after = try await account.links.loadSnapshot()
+            XCTAssertEqual(after.positions.map(\.manualSymbol), ["ALFA"])
+            XCTAssertTrue(account.requestedRoutes.isEmpty)
+        }
+    }
+
+    func testDisablingDeletionOrLosingPortfolioDuringBrokerRequestPreservesHoldingsAndLinks() async throws {
+        for reconcile in [false, true] {
+            for losePortfolio in [false, true] {
+                try await checkBrokerChange(reconcile: reconcile, losePortfolio: losePortfolio)
+            }
+        }
+    }
+
+    private func checkBrokerChange(reconcile: Bool, losePortfolio: Bool) async throws {
+        let account = try FakeTrading212Account()
+        defer { account.cleanUp() }
+        account.change {
+            $0.deleteMissingLinkedHoldings = true
+            $0.autoReconcileHoldingsEnabled = true
+        }
+        Trading212BrokerStub.setBody("[]", for: "/equity/metadata/instruments")
+        account.answer(summary: """
+        {"cash":{"availableToTrade":100},"currency":"GBP","id":42,
+        "investments":{"currentValue":400,"realizedProfitLoss":0,"totalCost":390,"unrealizedProfitLoss":10},"totalValue":500}
+        """, positions: """
+        [{"averagePricePaid":39,"currentPrice":40,"quantity":10,"quantityAvailableForTrading":10,"quantityInPies":0,
+        "instrument":{"currency":"GBP","isin":"GB00ALFA0001","name":"Alfa","ticker":"ALFAl_EQ"},
+        "walletImpact":{"currency":"GBP","currentValue":400,"fxImpact":0,"totalCost":390,"unrealizedProfitLoss":10}}]
+        """)
+        try await account.link(providerTicker: "ALFAl_EQ", manualSymbol: "ALFA")
+        let first = try await account.links.loadSnapshot()
+        try await account.link(providerTicker: "BRVOl_EQ", manualSymbol: "BRVO")
+        var both = try await account.links.loadSnapshot()
+        both.positions += first.positions
+        try await account.links.replaceSnapshot(both)
+        let model = account.makeDataModel()
+        holdOwnHoldings(model)
+        let arrived = expectation(description: "positions outstanding")
+        Trading212BrokerStub.hold(FakeTrading212Account.positionsRoute) { arrived.fulfill() }
+        let work = Task {
+            if reconcile {
+                return try await model.reconcileTrading212Holdings().skippedReason
+            }
+            return try await model.syncLinkedTrading212Holdings().skippedReason
+        }
+        await fulfillment(of: [arrived], timeout: 5)
+        if losePortfolio {
+            model.setPortfolioLoadStateForTesting(requiresInitialLoad: true, completed: true, failed: true)
+        } else {
+            let old = account.settings.load()
+            account.change { $0.deleteMissingLinkedHoldings = false }
+            model.trading212SettingsDidChange(from: old, to: account.settings.load())
+        }
+        Trading212BrokerStub.release()
+        let reason = try await work.value
+        XCTAssertEqual(reason, losePortfolio ? DataModel.trading212UnreadPortfolioReason : DataModel.trading212AccountChangedReason)
+        let after = try await account.links.loadSnapshot()
+        XCTAssertEqual(Set(after.positions.map(\.manualSymbol)), ["ALFA", "BRVO"])
+        XCTAssertTrue(model.realTimeTrades.contains { $0.trade.name == "BRVO" })
     }
 }

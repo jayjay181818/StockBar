@@ -130,14 +130,16 @@ class HistoricalDataManager {
     nonisolated static func storedPositions(from trades: [RealTimeTrade]) -> PositionSnapshots {
         PositionSnapshots(firstValuesFor: trades.compactMap { trade -> PositionSnapshot? in
             let units = trade.trade.position.unitSize
-            guard !trade.trade.isWatchlistOnly, units.isFinite, units > 0 else { return nil }
-            let price = trade.realTimeInfo.currentPrice
+            let price = trade.realTimeInfo.getCurrentDisplayPrice()
+            guard !trade.trade.isWatchlistOnly, !SymbolMetadata.isBenchmarkSymbol(trade.trade.name),
+                  units.isFinite, units > 0, price.isFinite, price > 0, (price * units).isFinite,
+                  let currency = trade.realTimeInfo.currency, !currency.isEmpty else { return nil }
             return PositionSnapshot(
                 symbol: trade.trade.name,
                 units: units,
                 priceAtDate: price,
                 valueAtDate: price * units,
-                currency: trade.realTimeInfo.currency ?? "USD"
+                currency: currency
             )
         })
     }
@@ -340,114 +342,64 @@ class HistoricalDataManager {
     // MARK: - Performance Enhancement Methods
     
     
-    func recordSnapshot(from dataModel: DataModel) {
-        // Until the portfolio source (local, Trading 212 or Folync) is known, the holdings in
-        // memory may be the old local list. A snapshot of those would store a false dip.
+    /// Quote evidence belongs to the request that returned it. A portfolio
+    /// valuation (including a forced one) is not a fresh quote for every row.
+    func recordSnapshot(from dataModel: DataModel, observations: [PriceSnapshot] = []) {
         guard dataModel.isInitialPortfolioSourceResolved else { return }
         let now = Date()
-        let timeSinceLastSnapshot = now.timeIntervalSince(lastSnapshotTime)
-        
-        Task { await logger.debug("📸 Snapshot attempt: timeSinceLastSnapshot=\(Int(timeSinceLastSnapshot))s, required=\(Int(snapshotInterval))s") }
-        
-        guard Self.isSnapshotDue(elapsed: timeSinceLastSnapshot, interval: snapshotInterval) else {
-            Task { await logger.debug("📸 Skipping snapshot - too soon (\(Int(timeSinceLastSnapshot))s < \(Int(snapshotInterval))s)") }
-            return // Too soon since last snapshot
-        }
-        
+        recordPriceObservations(observations, now: now)
+        // Folync has its own history. Do not consume the local snapshot
+        // interval or run local store maintenance against its holdings.
+        guard !dataModel.isFolyncPortfolioActive, !dataModel.portfolioLoadFailed else { return }
+        let elapsed = now.timeIntervalSince(lastSnapshotTime)
+        guard Self.isSnapshotDue(elapsed: elapsed, interval: snapshotInterval) else { return }
         lastSnapshotTime = now
-        Task { await logger.debug("📸 Recording snapshot at \(now)") }
-        
+        defer {
+            cleanupOldData()
+            saveHistoricalData()
+            runStoreMaintenanceIfDue(heldSymbols: dataModel.realTimeTrades.map(\.trade.name), now: now)
+        }
+        let summary = dataModel.calculateDisplayPortfolioSummary()
+        guard dataModel.canRecordPortfolioSample(summary), summary.totalGain.isFinite else { return }
+        portfolioSnapshots.append(PortfolioSnapshot(
+            timestamp: now, totalValue: summary.totalValue, totalGains: summary.totalGain,
+            currency: summary.currency, priceSnapshots: []
+        ))
+
+        // Read positions before yielding so they describe the same instant as the total.
+        let composition = Self.storedPositions(from: dataModel.realTimeTrades)
+        guard !composition.isEmpty else { return }
+        let snapshot = HistoricalPortfolioSnapshot(
+            date: now, totalValue: summary.totalValue, totalGains: summary.totalGain,
+            totalCost: summary.totalValue - summary.totalGain, currency: summary.currency,
+            portfolioComposition: composition
+        )
+        Task { await savePortfolioSnapshotToCoreData(snapshot) }
+    }
+
+    private func recordPriceObservations(_ observations: [PriceSnapshot], now: Date) {
         var changedPriceSnapshots: [PriceSnapshot] = []
-        var hasValidData = false
-        
-        Task { await logger.debug("📸 Checking \(dataModel.realTimeTrades.count) trades for valid data") }
-        
-        for trade in dataModel.realTimeTrades {
-            let price = trade.realTimeInfo.getCurrentDisplayPrice()
-            let prevClose = trade.realTimeInfo.prevClosePrice
-
-            Task { await logger.debug("📸 \(trade.trade.name): price=\(price), prevClose=\(prevClose), currency=\(trade.realTimeInfo.currency ?? "nil")") }
-
-            guard !price.isNaN && !prevClose.isNaN && price > 0 else {
-                Task { await logger.debug("📸 Skipping \(trade.trade.name) - invalid data") }
-                continue // Skip invalid data
+        for snapshot in observations {
+            let name = snapshot.symbol
+            guard snapshot.price.isFinite, snapshot.price > 0, snapshot.previousClose.isFinite,
+                  snapshot.timestamp <= now else { continue }
+            let previous = lastRecordedPrice[name] ?? priceSnapshots[name]?.last
+            if let previous {
+                let elapsed = snapshot.timestamp.timeIntervalSince(previous.timestamp)
+                guard Self.isSnapshotDue(elapsed: elapsed, interval: snapshotInterval) else { continue }
             }
-            
-            let snapshot = PriceSnapshot(
-                timestamp: now,
-                price: price,
-                previousClose: prevClose,
-                volume: nil,
-                symbol: trade.trade.name
-            )
-            
-            hasValidData = true
-
-            let name = trade.trade.name
-            guard Self.shouldRecordPrice(snapshot, after: lastRecordedPrice[name] ?? priceSnapshots[name]?.last) else {
-                continue
-            }
+            guard Self.shouldRecordPrice(snapshot, after: previous) else { continue }
             lastRecordedPrice[name] = snapshot
             changedPriceSnapshots.append(snapshot)
-            // `now` is normally the newest timestamp, so appending keeps the
-            // history sorted without re-sorting thousands of rows per symbol.
-            let needsSort = (priceSnapshots[name]?.last?.timestamp ?? .distantPast) > now
             Self.appendToPriceHistory(snapshot, &priceSnapshots[name, default: []])
-            if needsSort {
-                priceSnapshots[name]?.sort { $0.timestamp < $1.timestamp }
-            }
         }
-        
-        guard hasValidData else {
-            Task { await logger.debug("Skipping snapshot - no valid price data") }
-            return
-        }
-        
-        // Calculate portfolio metrics
-        let gains = dataModel.calculateNetGains()
-        let totalValue = calculateTotalPortfolioValue(from: dataModel)
-        
-        // The session's snapshots are read only for their totals, so the
-        // positions' prices are left out. Each symbol's prices are kept in
-        // `priceSnapshots`.
-        let portfolioSnapshot = PortfolioSnapshot(
-            timestamp: now,
-            totalValue: totalValue,
-            totalGains: gains.amount,
-            currency: gains.currency,
-            priceSnapshots: []
-        )
-        
-        portfolioSnapshots.append(portfolioSnapshot)
-        
-        // Clean up old data
-        cleanupOldData()
-        
-        // Save data to legacy storage
-        saveHistoricalData()
-        
-        // Read the positions now: by the time the save runs the holdings may
-        // have changed, and the snapshot must match the totals worked out above.
-        let portfolioComposition = Self.storedPositions(from: dataModel.realTimeTrades)
-        Task {
-            await savePriceSnapshotsToCoreData(changedPriceSnapshots)
 
-            // A portfolio of watch-only symbols has no value to record.
-            guard !portfolioComposition.isEmpty else { return }
-            let enhancedPortfolioSnapshot = HistoricalPortfolioSnapshot(
-                date: now,
-                totalValue: totalValue,
-                totalGains: gains.amount,
-                totalCost: totalValue - gains.amount,
-                currency: gains.currency,
-                portfolioComposition: portfolioComposition
-            )
-            
-            await savePortfolioSnapshotToCoreData(enhancedPortfolioSnapshot)
+        // Keep useful per-symbol history even when an owned quote or conversion is missing.
+        // Never turn a watchlist quote or a subtotal into a portfolio observation.
+        if !changedPriceSnapshots.isEmpty {
+            let prices = changedPriceSnapshots
+            Task { await savePriceSnapshotsToCoreData(prices) }
         }
-        
-        Task { await logger.debug("Recorded portfolio snapshot: value=\(totalValue), gains=\(gains.amount) \(gains.currency)") }
-        runStoreMaintenanceIfDue(heldSymbols: dataModel.realTimeTrades.map(\.trade.name), now: now)
     }
 
     /// Starts the weekly database upkeep and the daily change-history trim
@@ -1030,19 +982,18 @@ class HistoricalDataManager {
             totalReturnPercent = (totalReturn / firstSnapshot.price) * 100
         }
         
-        // Calculate daily returns for advanced metrics
-        // One close per weekday. The stored samples are minutes apart, and treating each as a
-        // day understated volatility and counted every unchanged sample as a losing day.
-        let closes = RiskMetricsService.dailyCloses(
-            dates: relevantSnapshots.map(\.timestamp),
-            values: relevantSnapshots.map(\.price)
-        ).values
-        let dailyReturns = zip(closes.dropFirst(), closes).map { current, previous in
-            (current - previous) / previous
+        // A listing follows its own holiday calendar. Do not turn a missing
+        // session into a one-day move just because two prices are adjacent.
+        let calendar = Calendar.current
+        let market: ExchangeSessionCalendar? = SymbolMetadata.isUKSymbol(symbol) ? .london
+            : DayChangeBaseline.market(symbol: symbol, timeZone: SymbolMetadata.defaultTimezone(for: symbol))
+        let daily = RiskMetricsService.dailyCloses(
+            dates: relevantSnapshots.map(\.timestamp), values: relevantSnapshots.map(\.price), calendar: calendar
+        ) { date in
+            TradingSessionStatistics.isPortfolioSession(date, calendar: calendar, marketCalendars: [market])
         }
-        
-        let statistics = ReturnStatistics(dailyReturns: dailyReturns)
-        
+        let statistics = ReturnStatistics(dailyReturns: daily.returns)
+
         let maxValue = relevantSnapshots.map { $0.price }.max() ?? lastSnapshot.price
         let minValue = relevantSnapshots.map { $0.price }.min() ?? lastSnapshot.price
         
@@ -1078,17 +1029,9 @@ class HistoricalDataManager {
             annualizedReturn: annualizedReturn,
             annualizedVolatility: statistics.annualizedVolatility,
             valueAtRisk: statistics.valueAtRisk,
-            winRate: statistics.winRate
+            winRate: statistics.winRate,
+            sessionCoverage: daily.sessionCoverage
         )
-    }
-    
-    private func calculateTotalPortfolioValue(from dataModel: DataModel) -> Double {
-        // Use the same calculation method as DataModel.calculateNetValue() to ensure consistency
-        let netValue = dataModel.calculateNetValue()
-        
-        // The DataModel already handles all currency conversions and preferred currency logic
-        // We just need to extract the numeric amount
-        return netValue.amount
     }
     
     private func cleanupOldData() {
@@ -1446,6 +1389,7 @@ class HistoricalDataManager {
         
         // Calculate total investment cost (what the user paid)
         let totalInvestmentCost = calculateTotalInvestmentCost(dataModel: dataModel)
+        guard totalInvestmentCost.isFinite else { return [] }
         
         // Convert portfolio values to gains by subtracting the investment cost
         let gainsData = portfolioValues.map { portfolioValue in
@@ -1501,15 +1445,20 @@ class HistoricalDataManager {
     
     /// Creates portfolio composition from current DataModel
     func createPortfolioComposition(from dataModel: DataModel) -> PortfolioComposition {
-        let positions = dataModel.realTimeTrades.filter { !$0.trade.isWatchlistOnly }.map { trade in
+        let positions = dataModel.realTimeTrades.filter {
+            !$0.trade.isWatchlistOnly && !SymbolMetadata.isBenchmarkSymbol($0.trade.name)
+                && !$0.trade.name.isEmpty && $0.trade.position.unitSize > 0
+        }.map { trade in
             // An unreadable or blank average cost is NaN. NaN cannot be stored as JSON and never
             // equals itself, so it would both fail to cache and look like a change on every check.
-            let avgCost = trade.trade.position.getNormalizedAvgCost(for: trade.trade.name)
+            let avgCost = trade.trade.position.averageCost(
+                for: trade.trade.name, inQuoteCurrency: trade.realTimeInfo.currency, converter: dataModel.currencyConverter
+            )
             return PortfolioPosition(
                 symbol: trade.trade.name,
                 units: trade.trade.position.unitSize,
                 avgCost: avgCost.isFinite ? avgCost : 0,
-                currency: trade.realTimeInfo.currency ?? "USD"
+                currency: trade.realTimeInfo.currency ?? ""
             )
         }
         return PortfolioComposition(positions: positions)

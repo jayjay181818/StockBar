@@ -727,7 +727,8 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
     static let shared = FolyncSupplementalCoordinator(backoff: .shared)
 
     private let settingsStore: FolyncSettingsStore
-    private let tokenProvider: @Sendable () throws -> String
+    private let credentialStore: any FolyncCredentialAccess
+    private let tokenProvider: (@Sendable () throws -> String)?
     private let cache: FolyncSupplementalCache
     private let session: URLSession
     private let providerPolicy: StockbarProviderAccessPolicy
@@ -748,7 +749,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
 
     init(
         settingsStore: FolyncSettingsStore = .shared,
-        credentialStore: FolyncCredentialStore = .shared,
+        credentialStore: any FolyncCredentialAccess = FolyncCredentialStore.shared,
         cache: FolyncSupplementalCache = .shared,
         session: URLSession = .shared,
         providerPolicy: StockbarProviderAccessPolicy = .current,
@@ -758,11 +759,8 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
     ) {
         self.ledgerPolicy = ledgerPolicy
         self.settingsStore = settingsStore
-        self.tokenProvider = tokenProvider ?? {
-            let baseURL = settingsStore.load().baseURL
-            credentialStore.recordServerIfMissing(baseURL)
-            return try credentialStore.load(for: baseURL)
-        }
+        self.credentialStore = credentialStore
+        self.tokenProvider = tokenProvider
         self.cache = cache
         self.session = session
         self.providerPolicy = providerPolicy
@@ -853,9 +851,12 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         from: Date? = nil,
         to: Date? = nil
     ) async throws -> FolyncRoutedOHLCResult {
-        guard let context = await routingContext(route: .candlestickCharts, symbol: symbol) else {
-            return .legacy
+        let settings = settingsStore.load()
+        guard settings.isSupplementalRouteActive(.candlestickCharts) else { return .legacy }
+        guard let context = await routingContext(route: .candlestickCharts, symbol: symbol, settings: settings) else {
+            return await permitsLegacyHistory(symbol: symbol, settings: settings) ? .legacy : .unavailable
         }
+        guard settingsStore.load() == settings else { return .unavailable }
         guard let resolved = context.resolvedSymbol else { return .legacy }
         let requestedRange = from != nil && to != nil ? "custom" : range(forPeriod: period)
         switch await marketHistory(
@@ -898,9 +899,12 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         from: Date? = nil,
         to: Date? = nil
     ) async -> FolyncRoutedLineResult {
-        guard let context = await routingContext(route: .historicalLineCharts, symbol: symbol) else {
-            return .legacy
+        let settings = settingsStore.load()
+        guard settings.isSupplementalRouteActive(.historicalLineCharts) else { return .legacy }
+        guard let context = await routingContext(route: .historicalLineCharts, symbol: symbol, settings: settings) else {
+            return await permitsLegacyHistory(symbol: symbol, settings: settings) ? .legacy : .unavailable
         }
+        guard settingsStore.load() == settings else { return .unavailable }
         guard let resolved = context.resolvedSymbol else { return .legacy }
         switch await marketHistory(
             context: context.configuration,
@@ -1128,9 +1132,13 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
     }
 
     func routeFX() async -> FolyncRoutedFXResult {
-        guard let configuration = await currentConfiguration(),
-              configuration.settings.isSupplementalRouteActive(.exchangeRates) else { return .legacy }
-        let capabilities = await capabilitiesForCurrentSettings()
+        let settings = settingsStore.load()
+        guard settings.isSupplementalRouteActive(.exchangeRates) else { return .legacy }
+        guard let configuration = await currentConfiguration(settings) else {
+            return settingsStore.load() == settings && settings.supplemental.allowLegacyFallback ? .legacy : .unavailable
+        }
+        let capabilities = await capabilities(for: configuration)
+        guard settingsStore.load() == settings else { return .unavailable }
         let requiredQuotes = Set(Self.requiredFXQuotes).union(
             capabilities?.fx.quotes
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
@@ -1542,23 +1550,44 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         case unavailable
     }
 
-    private func currentConfiguration() async -> Configuration? {
-        let settings = settingsStore.load()
+    private func currentConfiguration(_ captured: FolyncStoredSettings? = nil) async -> Configuration? {
+        let settings = captured ?? settingsStore.load()
         guard settings.isEnabled,
               let baseURL = URL(string: settings.baseURL) else { return nil }
         // A Keychain read can wait on a macOS access prompt. Reading off the
         // actor keeps clearBackoff() and other coordinator calls responsive
         // while the prompt is open.
+        let endpoint = settings.baseURL
+        let credentialStore = self.credentialStore
         let tokenProvider = self.tokenProvider
         guard let token = try? await Task.detached(priority: .utility, operation: {
-            try tokenProvider()
+            if let tokenProvider { return try tokenProvider() }
+            credentialStore.recordServerIfMissing(endpoint)
+            return try credentialStore.load(for: endpoint)
         }).value else { return nil }
+        // A Keychain prompt can outlive a connection change. Never continue
+        // with the token that was loaded for the superseded configuration.
+        guard settingsStore.load() == settings else { return nil }
         return Configuration(settings: settings, endpoint: settings.baseURL, baseURL: baseURL, token: token)
     }
 
-    private func routingContext(route: FolyncSupplementalRoute, symbol: String) async -> RoutingContext? {
-        guard let configuration = await currentConfiguration(),
-              configuration.settings.isSupplementalRouteActive(route) else { return nil }
+    // Without credentials, only a known local watchlist symbol can bypass disabled fallback.
+    private func permitsLegacyHistory(symbol: String, settings: FolyncStoredSettings) async -> Bool {
+        guard settingsStore.load() == settings else { return false }
+        if settings.supplemental.allowLegacyFallback { return true }
+        var capabilities = memoryCapabilities[settings.baseURL]
+        if capabilities == nil {
+            capabilities = await savedCapabilities(endpoint: settings.baseURL, includingLegacy: true)?.payload
+        }
+        guard settingsStore.load() == settings, let capabilities else { return false }
+        return !capabilities.isTrackedOrAllowlisted(symbol)
+            && capabilities.marketIdentities?.contains { $0.identity.matches(symbol) } != true
+    }
+
+    private func routingContext(
+        route: FolyncSupplementalRoute, symbol: String, settings: FolyncStoredSettings
+    ) async -> RoutingContext? {
+        guard let configuration = await currentConfiguration(settings) else { return nil }
         guard let capabilities = await capabilities(for: configuration) else {
             // Older v2 servers have no capabilities route. Keep the requested identity
             // so a last-valid Folync cache can still be considered, but disable network

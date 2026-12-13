@@ -64,12 +64,13 @@ final class ReminderSchedulerTests: XCTestCase {
     }
 
     private func makeScheduler(center: RecordingNotificationCenter? = nil,
-                               calendar: Calendar? = nil) -> ReminderScheduler {
+                               calendar: Calendar? = nil,
+                               isReady: @escaping @MainActor () async -> Bool = { true }) -> ReminderScheduler {
         let defaults = defaults!
         let clock = clock!
         return ReminderScheduler(
             center: center ?? self.center, defaults: defaults, now: { clock.now },
-            calendar: calendar ?? self.calendar("UTC"),
+            calendar: calendar ?? self.calendar("UTC"), isReady: isReady,
             rows: { [unowned self] _ in
                 rowReads += 1
                 duringRowRead?()
@@ -315,6 +316,36 @@ final class ReminderSchedulerTests: XCTestCase {
         XCTAssertTrue(center.removedIdentifiers.isEmpty)
         XCTAssertEqual(center.addedRequests.count, 1)
         XCTAssertEqual(ledger, ledgerBefore)
+    }
+
+    func testFailedInitialLoadPreservesRemindersAndDailyAttemptUntilSuccessfulEmptyRead() async {
+        let model = DataModel(currencyConverter: CurrencyConverter(refreshOnInit: false, loadHistoryOnInit: false),
+                              startRuntimeServices: false)
+        model.setPortfolioLoadStateForTesting(requiresInitialLoad: true, completed: true, failed: true)
+        model.markInitialPortfolioSourceResolved()
+        rows = [row("pay", .payment, "2026-12-10")]
+        turnOn()
+        await makeScheduler().reconcile()
+        XCTAssertEqual(center.pending.count, 1)
+        let saved = ledger
+        XCTAssertEqual(saved.count, 1)
+
+        rows = []
+        let scheduler = makeScheduler(isReady: { await ReminderScheduler.portfolioIsReady(model) })
+        await scheduler.pass()
+        await scheduler.reconcile()
+        XCTAssertEqual(center.pending.count, 1)
+        XCTAssertTrue(center.removedIdentifiers.isEmpty)
+        XCTAssertEqual(ledger, saved)
+        XCTAssertNil(defaults.object(forKey: ReminderScheduler.lastFetchAttemptKey))
+        XCTAssertEqual(fetches, 0)
+        XCTAssertEqual(rowReads, 1)
+
+        model.setPortfolioLoadStateForTesting(requiresInitialLoad: true, completed: true, failed: false)
+        await scheduler.pass()
+        XCTAssertEqual(attemptsSeenByFetch, [clock.now])
+        XCTAssertTrue(center.pending.isEmpty)
+        XCTAssertTrue(ledger.isEmpty)
     }
 
     /// The day turns while the rows are read (they wait for the portfolio):

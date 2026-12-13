@@ -80,6 +80,56 @@ final class CoreDataStoreRecoveryTests: XCTestCase {
         XCTAssertTrue(notice?.message.contains("permission denied") == true)
         XCTAssertTrue(notice?.message.contains("avoid making portfolio changes") == true)
     }
+
+    func testLoadedStoreAllowsJSONRestoreAfterHoldingsReadFailure() {
+        // Given: The store opened, but a later holdings read failed.
+        let state = CoreDataStoreLoadState.loaded
+
+        // Then: A JSON backup can replace the unreadable holdings in the open store.
+        XCTAssertTrue(state.allowsJSONPortfolioRestore)
+        XCTAssertNil(state.unavailableStoreRecoveryGuidance)
+        XCTAssertFalse(CoreDataStoreLoadState.notLoaded.allowsJSONPortfolioRestore)
+    }
+
+    func testUnavailableStoreDisablesJSONRestoreAndExplainsFileRecovery() throws {
+        // Given: Core Data failed to open the store and preserved its files.
+        let backupDirectory = temporaryDirectory.appendingPathComponent("StoreRecovery", isDirectory: true)
+        try FileManager.default.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
+        let state = CoreDataStoreLoadState.failedAndBackedUp(backupDirectory)
+
+        // Then: JSON restore is blocked and the user is directed to recover SQLite files.
+        XCTAssertFalse(state.allowsJSONPortfolioRestore)
+        let guidance = try XCTUnwrap(state.unavailableStoreRecoveryGuidance)
+        XCTAssertTrue(guidance.contains(backupDirectory.path))
+        XCTAssertTrue(guidance.contains("JSON holdings backup cannot repair"))
+        XCTAssertTrue(guidance.contains("-wal and -shm"))
+        XCTAssertTrue(guidance.contains("supported file recovery procedure"))
+
+        let failedBackup = CoreDataStoreLoadState.failedBackup("permission denied")
+        XCTAssertFalse(failedBackup.allowsJSONPortfolioRestore)
+        XCTAssertTrue(failedBackup.unavailableStoreRecoveryGuidance?.contains("permission denied") == true)
+    }
+
+    func testEstablishedPortfolioMarkerBlocksLegacyTradeMigrationIntoAnEmptyStore() throws {
+        // Given: The user previously had a Core Data portfolio and later emptied it.
+        let suite = TestDefaultsSuite.makeName("EstablishedEmptyPortfolio-")
+        defer { TestDefaultsSuite.remove(suite) }
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
+        defaults.set(true, forKey: CoreDataPortfolioMigrationSafety.establishedKey)
+
+        // Then: A later migration pass cannot import the retained legacy copy.
+        XCTAssertFalse(CoreDataPortfolioMigrationSafety.shouldMigrateLegacyTrades(in: defaults))
+    }
+
+    func testInterruptedFirstTradeMigrationCanResumeBeforePortfolioIsEstablished() throws {
+        // Given: The first migration was interrupted before it established a portfolio.
+        let suite = TestDefaultsSuite.makeName("InterruptedFirstTradeMigration-")
+        defer { TestDefaultsSuite.remove(suite) }
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
+
+        // Then: The next pass is still allowed to import its legacy source.
+        XCTAssertTrue(CoreDataPortfolioMigrationSafety.shouldMigrateLegacyTrades(in: defaults))
+    }
 }
 
 /// Saving the trade tables must touch only the rows that changed.
@@ -703,5 +753,142 @@ final class PortfolioHistoryFetchTests: XCTestCase {
         })
         XCTAssertEqual(values.map(\.date), (2...5).map(date))
         XCTAssertEqual(values.map(\.currency), ["GBP", "USD", "GBP", "USD"])
+    }
+}
+
+extension CoreDataStoreRecoveryTests {
+    @MainActor
+    private func failedReadModel() throws -> DataModel {
+        let runtime = StockbarRuntimeStorage.acceptance
+        guard runtime.runID?.hasPrefix("xctest-") == true, runtime.root != nil, !runtime.liveProviderRequestsAllowed else {
+            throw XCTSkip("Requires isolated XCTest storage")
+        }
+        let defaults = StockbarRuntimeStorage.userDefaults
+        let keys = [CoreDataPortfolioMigrationSafety.establishedKey, "TradeDataMigrationCompleted",
+                    "tradesMigratedToCoreData", "tradingInfoMigratedToCoreData", "usertrades", "tradingInfoData",
+                    "priceSnapshotsMigratedToCoreData", "portfolioSnapshotsMigratedToCoreData",
+                    "coreDataMigrationVersion", "lastBackupDate", "stockDisplayOrder"]
+        let saved = try PropertyListSerialization.data(
+            fromPropertyList: defaults.dictionaryRepresentation().filter { keys.contains($0.key) }, format: .binary, options: 0
+        )
+        addTeardownBlock {
+            let original = try PropertyListSerialization.propertyList(from: saved, format: nil) as? [String: Any]
+            for key in keys { StockbarRuntimeStorage.userDefaults.set(original?[key], forKey: key) }
+            try await TradeDataService().saveAllTrades([])
+            try await TradeDataService().saveAllTradingInfo([:])
+        }
+        let model = DataModel(currencyConverter: CurrencyConverter(refreshOnInit: false, loadHistoryOnInit: false),
+                              startRuntimeServices: false)
+        model.setPortfolioLoadStateForTesting(requiresInitialLoad: true, completed: true, failed: true)
+        return model
+    }
+
+    private func holding(_ symbol: String) -> Trade {
+        Trade(name: symbol, position: Position(unitSize: "10", positionAvgCost: "100", currency: "USD"))
+    }
+
+    @MainActor
+    func testFailedReadRequiresReadableSQLiteCopyBeforeReplacingHoldings() async throws {
+        let model = try failedReadModel()
+        let service = TradeDataService()
+        try await service.saveAllTrades([holding("ORIGINAL")])
+        let manifest = AliasIdentityRecoveryStore()
+        let missing = temporaryDirectory.appendingPathComponent("missing.json")
+        try manifest.markPending(recoveryURL: missing)
+        defer { try? manifest.clearPending() }
+        do {
+            _ = try await AliasIdentityMigrationService().migrateIfNeeded()
+            return XCTFail("Broken pending manifest must fail")
+        } catch AliasIdentityMigrationError.pendingRecoveryUnreadable { }
+
+        // XCTest's shared store is in memory. Supply a real open SQLite store
+        // with the same data for the production copy and validation steps.
+        let store = try TemporaryStoreHost(storeURL: temporaryDirectory.appendingPathComponent("original.sqlite"))
+        defer { store.close() }
+        try store.insertPortfolio(trades: ["ORIGINAL"], snapshots: 1, priceSnapshots: 1)
+        let selected = temporaryDirectory.appendingPathComponent("chosen.json")
+        try Data("[]".utf8).write(to: selected)
+        let blocked = BackupService(store: store, recoveryRoot: selected)
+        do {
+            _ = try await model.replacePortfolioTrades([holding("RESTORED")], keeping: selected, backupService: blocked)
+            return XCTFail("Cannot create a directory under the selected file")
+        } catch {
+            XCTAssertTrue(model.portfolioLoadFailed)
+            XCTAssertEqual(try manifest.pendingRecoveryURL(), missing)
+            let original = try await service.loadAllTrades()
+            XCTAssertEqual(original.map(\.name), ["ORIGINAL"])
+        }
+        let backup = BackupService(store: store, recoveryRoot: temporaryDirectory)
+        let copy = try await model.replacePortfolioTrades([holding("RESTORED")], keeping: selected, backupService: backup)
+        await model.flushPendingPersistence()
+        let opened = try TemporaryStoreHost(storeURL: XCTUnwrap(copy))
+        defer { opened.close() }
+        XCTAssertEqual(try opened.tradeNames(), ["ORIGINAL"])
+        XCTAssertEqual(try opened.count("PortfolioSnapshotEntity"), 1)
+        XCTAssertEqual(try opened.count("PriceSnapshotEntity"), 1)
+        let restored = try await service.loadAllTrades()
+        XCTAssertEqual(restored.map(\.name), ["RESTORED"])
+        XCTAssertFalse(model.portfolioLoadFailed)
+        XCTAssertNil(try manifest.pendingRecoveryURL())
+    }
+
+    @MainActor
+    func testInterruptedMigrationCannotReplaceRestoredOrIntentionallyEmptyPortfolio() async throws {
+        let model = try failedReadModel()
+        let service = TradeDataService()
+        let defaults = StockbarRuntimeStorage.userDefaults
+        let store = try TemporaryStoreHost(storeURL: temporaryDirectory.appendingPathComponent("migration.sqlite"))
+        defer { store.close() }
+        try store.insertPortfolio(trades: ["LEGACY"], snapshots: 0, priceSnapshots: 0)
+        let backup = BackupService(store: store, recoveryRoot: temporaryDirectory)
+        for replacement in [[holding("RESTORED")], []] {
+            model.setPortfolioLoadStateForTesting(requiresInitialLoad: true, completed: true, failed: true)
+            defaults.set(false, forKey: CoreDataPortfolioMigrationSafety.establishedKey)
+            defaults.set(false, forKey: "TradeDataMigrationCompleted")
+            defaults.set(false, forKey: "tradesMigratedToCoreData")
+            defaults.set(false, forKey: "tradingInfoMigratedToCoreData")
+            defaults.set(try JSONEncoder().encode([holding("LEGACY")]), forKey: "usertrades")
+            defaults.set(Data("corrupt".utf8), forKey: "tradingInfoData")
+            do {
+                try await DataMigrationService.shared.performFullMigration()
+                return XCTFail("The corrupt trading info should interrupt the first migration")
+            } catch TradeDataMigrationError.decodingFailed { }
+            let before = try await service.loadAllTrades()
+            XCTAssertEqual(before.map(\.name), ["LEGACY"])
+            let chosen = temporaryDirectory.appendingPathComponent("chosen.json")
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.nonConformingFloatEncodingStrategy = PortfolioExportData.nonFiniteEncoding
+            try encoder.encode(replacement.map { PortfolioExportData(from: $0) }).write(to: chosen)
+            let input = try await backup.restoreFromBackup(backupURL: chosen)
+            _ = try await model.replacePortfolioTrades(input, keeping: chosen, backupService: backup)
+            await model.flushPendingPersistence()
+            XCTAssertTrue(defaults.bool(forKey: CoreDataPortfolioMigrationSafety.establishedKey))
+            try await DataMigrationService.shared.performFullMigration()
+            let next = try await service.loadAllTrades()
+            XCTAssertEqual(next.map(\.name), replacement.map(\.name))
+            XCTAssertEqual(defaults.data(forKey: "tradingInfoData"), Data("corrupt".utf8))
+        }
+    }
+
+    @MainActor
+    func testManualAndSafetyBackupsInSameSecondPreserveBothFiles() async throws {
+        _ = try failedReadModel()
+        let service = BackupService(clock: { Date(timeIntervalSince1970: 1_800_000_000) })
+        func rows(_ symbol: String) -> [RealTimeTrade] {
+            [RealTimeTrade(trade: holding(symbol), realTimeInfo: TradingInfo())]
+        }
+        let initial = Set(service.listAvailableBackups().map(\.url))
+        let saved = await service.performManualBackup(trades: rows("CHOSEN"))
+        XCTAssertTrue(saved)
+        let chosen = try XCTUnwrap(service.listAvailableBackups().first { !initial.contains($0.url) }?.url)
+        let bytes = try Data(contentsOf: chosen)
+        _ = try await service.performPreRestoreBackup(trades: rows("CURRENT"), loadFailed: false, keeping: chosen)
+        let added = service.listAvailableBackups().filter { !initial.contains($0.url) }
+        XCTAssertEqual(added.count, 2)
+        XCTAssertEqual(try Data(contentsOf: chosen), bytes)
+        let safety = try XCTUnwrap(added.first { $0.url != chosen })
+        let copied = try await service.restoreFromBackup(backupURL: safety.url)
+        XCTAssertEqual(copied.map(\.name), ["CURRENT"])
     }
 }

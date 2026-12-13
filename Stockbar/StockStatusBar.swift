@@ -341,6 +341,12 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
         }
 
         let summary = dataModel.calculateDisplayPortfolioSummary(preferredCurrency: settings.currencyCode)
+        guard !summary.isIncomplete else {
+            showPlaceholderTitle(on: button)
+            button.toolTip = summary.coverageNotice
+            button.setAccessibilityLabel(summary.coverageNotice ?? "Incomplete portfolio value")
+            return
+        }
         let totalValue = summary.totalValue
         // The day change is the summary's: from each holding's last official close, or Folync's own.
         let dayChange = PortfolioMenuPerformanceResolver.resolve(
@@ -903,10 +909,11 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
 
     private func overnightDisplay(at now: Date) -> OvernightQuoteDisplay? {
         let symbol = realTimeTrade.trade.name
-        guard USOvernightSession.isUSEquityCandidate(symbol.uppercased()),
+        let listing = realTimeTrade.realTimeInfo.regularSession?.providerSymbol ?? symbol
+        guard USOvernightSession.isUSEquityCandidate(listing.uppercased()),
               USOvernightSession.tradeDate(at: now, schedule: .brokerEligible) != nil else { return nil }
         let info = realTimeTrade.realTimeInfo
-        return .make(symbol: symbol, currency: info.currency ?? "USD", evidence: info.overnight,
+        return .make(symbol: listing, currency: info.currency ?? "USD", evidence: info.overnight,
                      folync: realTimeTrade.sourceIdentity != nil,
                      broker: dataModel.freshTrading212BrokerValuationSnapshot()?.position(for: symbol) != nil, at: now)
     }

@@ -122,8 +122,8 @@ struct Position: Codable, Equatable {
     /// The average cost per unit in the currency the holding is quoted in.
     /// A cost entered in another currency (a US share costed in pounds) is
     /// converted at the current rate, so gains do not subtract pounds from
-    /// dollars. With no stated cost currency, or no rate, the cost is used as
-    /// entered, as before.
+    /// dollars. An unstated cost currency keeps its legacy interpretation.
+    /// A stated currency without a conversion rate has no comparable cost.
     func averageCost(
         for symbol: String,
         inQuoteCurrency quoteCurrency: String?,
@@ -142,7 +142,7 @@ struct Position: Codable, Equatable {
         let quoteMajor = Self.isPence(quote) ? "GBP" : quote.uppercased()
         guard costMajor != quoteMajor else { return normalized }
         let converted = converter.convert(amount: costInMajor, from: costMajor, to: quote)
-        return converted.isFinite && converted > 0 ? converted : normalized
+        return converted.isFinite && converted > 0 ? converted : .nan
     }
     
     /// Auto-detects the likely currency unit based on the symbol
@@ -209,7 +209,7 @@ struct TradingInfo: Codable {
                     displayTimestamp = preMarketTime ?? 0
                 }
             case "POST":
-                if validExtendedSessionPrice(postMarketPrice) != nil {
+                if verifiedPostPrice != nil {
                     displayTimestamp = postMarketTime ?? 0
                 }
             default:
@@ -276,10 +276,34 @@ struct TradingInfo: Codable {
         case "PRE":
             return validExtendedSessionPrice(preMarketPrice) ?? currentPrice
         case "POST":
-            return validExtendedSessionPrice(postMarketPrice) ?? currentPrice
+            return verifiedPostPrice ?? currentPrice
         default:
             return currentPrice
         }
+    }
+
+    private var verifiedPostPrice: Double? {
+        guard let lastUpdateTime, Self.postObservation(
+            price: postMarketPrice, timestamp: postMarketTime, regularTime: regularMarketTime,
+            zone: exchangeTimezoneName, fetched: Date(timeIntervalSince1970: Double(lastUpdateTime))
+        ) != nil else { return nil }
+        return postMarketPrice
+    }
+
+    /// Also check stored rows written before the bridge started filtering
+    /// retained after-hours fields. History and display must select the same bar.
+    static func postObservation(
+        price: Double?, timestamp: Int?, regularTime: Int?, zone: String?, fetched: Date
+    ) -> Date? {
+        guard let price, price.isFinite, price > 0, let timestamp,
+              timestamp > (regularTime ?? 0), Double(timestamp) <= fetched.timeIntervalSince1970 else { return nil }
+        let observed = Date(timeIntervalSince1970: Double(timestamp))
+        let london = zone == "Europe/London"
+        guard let market = london ? ExchangeSessionCalendar.london : ExchangeSessionCalendar.newYork,
+              let session = market.session(on: market.key(fetched)),
+              observed >= session.close,
+              fetched < session.close.addingTimeInterval(london ? 3_600 : 14_400) else { return nil }
+        return observed
     }
 
     private func validExtendedSessionPrice(_ price: Double?) -> Double? {

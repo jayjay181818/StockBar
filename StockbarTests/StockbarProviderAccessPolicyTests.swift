@@ -216,40 +216,31 @@ final class StockbarProviderAccessPolicyTests: XCTestCase {
         ))
     }
 
-    func testEnabledFolyncBenchmarkRouteSuppressesLegacyRefreshBeforeFirstOverlay() {
-        let symbols = ["AAPL", "^FTSE", "^GSPC"]
-
-        XCTAssertEqual(
-            RefreshService.filterFolyncRoutedBenchmarks(
-                from: symbols,
-                routeActive: true,
-                sourceStatus: nil
-            ),
-            ["AAPL"]
-        )
+    @MainActor
+    func testBenchmarkRefreshWaitsForExplicitLegacyFallback() {
+        for symbol in ["AAPL", "^FTSE", "^GSPC"] {
+            let row = emptyRealTimeTrade()
+            row.trade.name = symbol
+            row.trade.isWatchlistOnly = true
+            XCTAssertEqual(RefreshService.canApplyMarketQuote(
+                to: row, folyncActive: true, benchmarkRouteActive: true, benchmarkStatus: nil
+            ), symbol == "AAPL")
+            XCTAssertTrue(RefreshService.canApplyMarketQuote(
+                to: row, folyncActive: true, benchmarkRouteActive: true, benchmarkStatus: .legacy
+            ))
+        }
     }
 
+    @MainActor
     func testQuotesFetchedBeforeFolyncBecameActiveDoNotOverwriteItsHoldings() {
-        let fetched: Set<String> = ["MU", "TW.L", "^GSPC"]
-
-        XCTAssertEqual(RefreshService.symbolsToApply(targeted: fetched, folyncRefreshable: nil), fetched)
-        XCTAssertEqual(
-            RefreshService.symbolsToApply(targeted: fetched, folyncRefreshable: ["^GSPC", "^FTSE"]),
-            ["^GSPC"]
-        )
-    }
-
-    func testFolyncBenchmarkLegacyFallbackRestoresLocalRefresh() {
-        let symbols = ["AAPL", "^FTSE", "^GSPC"]
-
-        XCTAssertEqual(
-            RefreshService.filterFolyncRoutedBenchmarks(
-                from: symbols,
-                routeActive: true,
-                sourceStatus: .legacy
-            ),
-            symbols
-        )
+        let row = emptyRealTimeTrade()
+        row.trade.name = "MU"
+        XCTAssertTrue(RefreshService.canApplyMarketQuote(
+            to: row, folyncActive: false, benchmarkRouteActive: false, benchmarkStatus: nil
+        ))
+        XCTAssertFalse(RefreshService.canApplyMarketQuote(
+            to: row, folyncActive: true, benchmarkRouteActive: false, benchmarkStatus: nil
+        ))
     }
 
     func testEnabledFolyncHistoryRoutesSuppressOnlyRepresentedLegacyBackfills() {

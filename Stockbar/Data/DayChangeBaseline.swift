@@ -13,6 +13,7 @@ struct RegularSessionQuote: Codable, Equatable, Sendable {
     let previousCloseDate: String?
     /// When the quote was fetched, seconds since 1970.
     let fetchedAt: Int
+    var providerSymbol: String?
 }
 
 /// The 1D change of a standalone portfolio is measured from one moment, T:
@@ -78,7 +79,7 @@ enum DayChangeBaseline {
                         london: ExchangeSessionCalendar? = .london) -> Resolution {
         let provider = Resolution.providerPreviousClose(info.prevClosePrice)
         guard let quote = info.regularSession,
-              let market = market(symbol: symbol, timeZone: info.exchangeTimezoneName,
+              let market = market(symbol: quote.providerSymbol ?? symbol, timeZone: info.exchangeTimezoneName,
                                   newYork: newYork, london: london),
               let cutoff = lastClose(at: now, markets: [newYork, london]),
               let session = market.lastSession(closedBy: cutoff) else { return provider }

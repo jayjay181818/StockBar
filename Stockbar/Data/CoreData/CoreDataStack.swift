@@ -14,6 +14,35 @@ enum CoreDataStackError: LocalizedError {
     }
 }
 
+extension CoreDataStoreLoadState {
+    /// JSON backups can replace holdings only after Core Data has opened its store.
+    var allowsJSONPortfolioRestore: Bool {
+        self == .loaded
+    }
+
+    /// Guidance for a store that did not open. A JSON holdings file cannot repair
+    /// the SQLite database itself, so recovery must happen while Stockbar is quit.
+    var unavailableStoreRecoveryGuidance: String? {
+        let preservationDetail: String
+        switch self {
+        case .notLoaded:
+            return "Stockbar is still opening its local database. Wait until holdings are available before restoring a JSON backup."
+        case .loaded:
+            return nil
+        case .failedAndBackedUp(let backupDirectory):
+            preservationDetail = "Stockbar preserved a safety copy at:\n\(backupDirectory.path)\n\n"
+        case .failedBackup(let reason):
+            preservationDetail = "Stockbar could not create a safety copy: \(reason)\n\nKeep the original store untouched.\n\n"
+        }
+
+        return """
+        Stockbar could not open its local portfolio database. A JSON holdings backup cannot repair a database that will not open, so JSON restore is disabled.
+
+        \(preservationDetail)Quit Stockbar and restore the SQLite database with its matching -wal and -shm files from a complete app backup, following the supported file recovery procedure in Scripts/README.md (restore_stockbar_data.sh). Keep the original store and any safety copy until the portfolio has been checked.
+        """
+    }
+}
+
 final class CoreDataStack: ObservableObject, @unchecked Sendable {
     static let shared = CoreDataStack()
     private let storeRecovery = CoreDataStoreRecovery()

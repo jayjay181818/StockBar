@@ -75,9 +75,12 @@ extension HistoricalDataManager {
         }
         
         var portfolioValues: [ChartDataPoint] = []
-        let currencyConverter = CurrencyConverter.shared
+        let converter = dataModel.currencyConverter
         let preferredCurrency = dataModel.preferredCurrency
-        
+        guard !dataModel.isFolyncPortfolioActive, !dataModel.portfolioLoadFailed else { return [] }
+        let owned = createPortfolioComposition(from: dataModel).positions
+        guard !owned.isEmpty else { return [] }
+
         // Sort dates chronologically and apply sampling if needed
         let sortedAllDates = allDates.sorted()
         let sortedDates: [Date]
@@ -99,57 +102,23 @@ extension HistoricalDataManager {
             await Task.yield() // Yield between chunks
             
             for date in chunk {
-                var totalValueUSD = 0.0
-                var hasValidData = false
-                
-                // Calculate portfolio value for this date
-                for trade in dataModel.realTimeTrades {
-                    let symbol = trade.trade.name
-                    
-                    // Find the historical price for this symbol on this date
-                    let symbolSnapshots = aliasAwarePriceSnapshots(for: symbol)
-                    
-                    if !symbolSnapshots.isEmpty,
-                       let historicalSnapshot = findClosestSnapshot(in: symbolSnapshots, to: date) {
-                        
-                        let units = trade.trade.position.unitSize
-                        let historicalPrice = historicalSnapshot.price
-                        let currency = trade.realTimeInfo.currency ?? "USD"
-                        
-                        guard !historicalPrice.isNaN && historicalPrice > 0 && units > 0 else {
-                            continue
-                        }
-                        
-                        let positionValue = historicalPrice * units
-                        
-                        // Convert to USD for aggregation
-                        var valueInUSD = positionValue
-                        if currency == "GBP" {
-                            valueInUSD = currencyConverter.convert(amount: positionValue, from: "GBP", to: "USD")
-                        } else if currency != "USD" {
-                            valueInUSD = currencyConverter.convert(amount: positionValue, from: currency, to: "USD")
-                        }
-                        
-                        totalValueUSD += valueInUSD
-                        hasValidData = true
+                var total = 0.0
+                for position in owned {
+                    let snapshots = aliasAwarePriceSnapshots(for: position.symbol)
+                    guard let price = findClosestSnapshot(in: snapshots, to: date)?.price,
+                          price.isFinite, price > 0 else {
+                        total = .nan
+                        break
                     }
+                    total += converter.convert(amount: price * position.units, from: position.currency,
+                                               to: preferredCurrency)
                 }
-                
-                if hasValidData {
-                    // Convert to preferred currency
-                    var finalValue = totalValueUSD
-                    if preferredCurrency == "GBX" || preferredCurrency == "GBp" {
-                        let gbpAmount = currencyConverter.convert(amount: totalValueUSD, from: "USD", to: "GBP")
-                        finalValue = gbpAmount * 100.0
-                    } else if preferredCurrency != "USD" {
-                        finalValue = currencyConverter.convert(amount: totalValueUSD, from: "USD", to: preferredCurrency)
-                    }
-                    
-                    portfolioValues.append(ChartDataPoint(date: date, value: finalValue))
+                if total.isFinite, total > 0 {
+                    portfolioValues.append(ChartDataPoint(date: date, value: total))
                 }
             }
         }
-        
+
         Task { await logger.debug("📊 Calculated \(portfolioValues.count) historical portfolio values from \(sortedDates.count) dates") }
         return portfolioValues.sorted { $0.date < $1.date }
     }
@@ -204,48 +173,13 @@ extension HistoricalDataManager {
 
     /// Calculates the total amount the user invested (purchase cost) in preferred currency
     func calculateTotalInvestmentCost(dataModel: DataModel) -> Double {
-        let currencyConverter = CurrencyConverter.shared
-        var totalCostUSD = 0.0
-        
-        for trade in dataModel.realTimeTrades {
-            // Use normalized average cost (handles GBX to GBP conversion automatically)
-            let adjustedCost = trade.trade.position.averageCost(
-                for: trade.trade.name, inQuoteCurrency: trade.realTimeInfo.currency
-            )
-            guard !adjustedCost.isNaN, adjustedCost > 0 else { continue }
-            
-            let units = trade.trade.position.unitSize
-            let currency = trade.realTimeInfo.currency ?? "USD"
-            
-            let totalPositionCost = adjustedCost * units
-            
-            // Convert to USD for aggregation
-            var costInUSD = totalPositionCost
-            if currency == "GBP" {
-                costInUSD = currencyConverter.convert(amount: totalPositionCost, from: "GBP", to: "USD")
-            } else if currency != "USD" {
-                costInUSD = currencyConverter.convert(amount: totalPositionCost, from: currency, to: "USD")
-            }
-            
-            totalCostUSD += costInUSD
-        }
-        
-        // Convert to preferred currency
-        let preferredCurrency = dataModel.preferredCurrency
-        var finalAmount = totalCostUSD
-        
-        if preferredCurrency == "GBX" || preferredCurrency == "GBp" {
-            let gbpAmount = currencyConverter.convert(amount: totalCostUSD, from: "USD", to: "GBP")
-            finalAmount = gbpAmount * 100.0
-        } else if preferredCurrency != "USD" {
-            finalAmount = currencyConverter.convert(amount: totalCostUSD, from: "USD", to: preferredCurrency)
-        }
-        
-        return finalAmount
+        let summary = dataModel.calculateDisplayPortfolioSummary()
+        return summary.isIncomplete ? .nan : summary.totalCost
     }
 
     /// Main method to trigger retroactive portfolio calculation
     func calculateRetroactivePortfolioHistory(using dataModel: DataModel, force: Bool = false) async {
+        guard !dataModel.isFolyncPortfolioActive, !dataModel.portfolioLoadFailed else { return }
         // CRITICAL FIX: Prevent concurrent calculation overlaps
         guard !isCalculationInProgress else {
             await logger.warning("🔄 RETROACTIVE: Calculation already in progress, skipping duplicate request") 
@@ -260,6 +194,9 @@ extension HistoricalDataManager {
         
         await logger.info("🔄 RETROACTIVE: Starting comprehensive portfolio history calculation (force: \(force))") 
         
+        // A source change during the log await must not reconstruct local
+        // history from the newly visible Folync rows.
+        guard !dataModel.isFolyncPortfolioActive, !dataModel.portfolioLoadFailed else { return }
         // Initialize progress tracking
         let calculationManager = BackgroundCalculationManager.shared
         calculationManager.startCalculation(operation: "Portfolio History Calculation", totalOperations: 100)
@@ -273,6 +210,7 @@ extension HistoricalDataManager {
         let compositionChanged = hasPortfolioCompositionChanged(newComposition)
         let needsFullRecalculation = force || compositionChanged
 
+        let needsBackfill: Bool
         if needsFullRecalculation {
             if force {
                 await logger.info("🔄 RETROACTIVE: Forced full recalculation requested")
@@ -281,10 +219,14 @@ extension HistoricalDataManager {
             }
             
             calculationManager.updateProgress(completed: 30, status: "Starting full recalculation")
-            await performFullPortfolioRecalculation(using: dataModel, composition: newComposition)
+            let producedHistory = await performFullPortfolioRecalculation(using: dataModel, composition: newComposition)
+            // A recent recorded observation can otherwise make the next incremental
+            // pass skip the entire missing range after prices arrive.
+            needsBackfill = !producedHistory && !newComposition.positions.isEmpty
         } else {
             await logger.info("🔄 RETROACTIVE: Portfolio composition unchanged - incremental update")
             calculationManager.updateProgress(completed: 30, status: "Starting incremental update")
+            needsBackfill = false
             await performIncrementalPortfolioUpdate(using: dataModel)
         }
 
@@ -298,8 +240,8 @@ extension HistoricalDataManager {
         // Update composition tracking
         calculationManager.updateProgress(completed: 90, status: "Finalizing calculation")
         await MainActor.run {
-            self.currentPortfolioComposition = newComposition
-            self.lastRetroactiveCalculationDate = Date()
+            self.currentPortfolioComposition = needsBackfill ? nil : newComposition
+            self.lastRetroactiveCalculationDate = needsBackfill ? .distantPast : Date()
         }
 
         // Save updated data
@@ -312,7 +254,7 @@ extension HistoricalDataManager {
     }
 
     /// Performs full portfolio recalculation for entire history
-    func performFullPortfolioRecalculation(using dataModel: DataModel, composition: PortfolioComposition) async {
+    func performFullPortfolioRecalculation(using dataModel: DataModel, composition: PortfolioComposition) async -> Bool {
         await logger.info("🔄 FULL RECALC: Starting full portfolio history recalculation") 
         
         let calculationManager = BackgroundCalculationManager.shared
@@ -333,7 +275,7 @@ extension HistoricalDataManager {
             composition: composition
         )
         
-        guard !calculationManager.isCancellationRequested else { return }
+        guard !calculationManager.isCancellationRequested else { return false }
         calculationManager.updateProgress(completed: 85, status: "Storing portfolio snapshots")
         await MainActor.run {
             self.historicalPortfolioSnapshots = Self.mergePortfolioHistory(
@@ -343,6 +285,7 @@ extension HistoricalDataManager {
         }
         
         await logger.info("🔄 FULL RECALC: Generated \(snapshots.count) portfolio snapshots; history now holds \(historicalPortfolioSnapshots.count) (recorded days kept, gaps filled)")
+        return !snapshots.isEmpty
     }
 
     /// Loads stored price history from Core Data for the given symbols (all
@@ -450,8 +393,10 @@ extension HistoricalDataManager {
         guard !calculationManager.isCancellationRequested else { return }
         calculationManager.updateProgress(completed: 80, status: "Adding new snapshots")
         await MainActor.run {
-            self.historicalPortfolioSnapshots.append(contentsOf: newSnapshots)
-            self.historicalPortfolioSnapshots.sort { $0.date < $1.date }
+            self.historicalPortfolioSnapshots = Self.mergePortfolioHistory(
+                existing: self.historicalPortfolioSnapshots,
+                recalculated: newSnapshots
+            )
             // No count cap here: trimming to the newest points threw away the
             // long-range history the 1M/1Y/All charts and risk metrics read.
         }

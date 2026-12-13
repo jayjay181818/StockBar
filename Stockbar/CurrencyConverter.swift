@@ -249,6 +249,9 @@ public final class CurrencyConverter: @unchecked Sendable {
         }
     }
 
+    @MainActor @ObservationIgnored private var refreshGeneration = UUID()
+
+    @MainActor
     func refreshRatesFromConfiguredSource(force: Bool = false) async {
         // Throttle refresh requests to prevent excessive API calls
         let now = Date()
@@ -265,35 +268,35 @@ public final class CurrencyConverter: @unchecked Sendable {
             success: lastRefreshSuccess
         )
         setRateRefreshInFlight(true)
-        await MainActor.run { self.lastRefreshAttemptTime = now }
-        switch await supplementalRouter.routeFX() {
+        lastRefreshAttemptTime = now
+        let generation = UUID()
+        refreshGeneration = generation
+        let result = await supplementalRouter.routeFX()
+        guard generation == refreshGeneration else { return }
+        switch result {
         case .folync(let rates, let asOf, let status):
-            await MainActor.run {
-                if self.folyncOverlayBaseline == nil {
-                    self.folyncOverlayBaseline = preRouteBaseline
-                } else {
-                    self.checkForSignificantChanges(newRates: rates)
-                }
-                self.exchangeRates = rates
-                self.lastRefreshTime = asOf ?? now
-                self.lastRefreshSuccess = true
-                self.sourceStatus = status
-                self.clearFallbackUsage()
+            if self.folyncOverlayBaseline == nil {
+                self.folyncOverlayBaseline = preRouteBaseline
+            } else {
+                self.checkForSignificantChanges(newRates: rates)
             }
+            self.exchangeRates = rates
+            self.lastRefreshTime = asOf ?? now
+            self.lastRefreshSuccess = true
+            self.sourceStatus = status
+            self.clearFallbackUsage()
             setRateRefreshInFlight(false)
             await Logger.shared.info("💱 [CurrencyConverter] Using Folync USD-base rates (\(status.label))")
         case .legacy:
-            await deactivateFolyncOverlay()
+            restoreLegacyBaseline()
             refreshLegacyRates()
         case .unavailable:
-            await MainActor.run {
-                if self.folyncOverlayBaseline == nil {
-                    self.folyncOverlayBaseline = preRouteBaseline
-                }
-                self.exchangeRates = [:]
-                self.lastRefreshSuccess = false
-                self.sourceStatus = .unavailable
+            if self.folyncOverlayBaseline == nil {
+                self.folyncOverlayBaseline = preRouteBaseline
             }
+            self.exchangeRates = [:]
+            self.lastRefreshSuccess = false
+            self.sourceStatus = .unavailable
             setRateRefreshInFlight(false)
             await Logger.shared.warning(
                 "💱 [CurrencyConverter] Folync FX is unavailable and legacy fallback is disabled"
@@ -303,6 +306,13 @@ public final class CurrencyConverter: @unchecked Sendable {
 
     @MainActor
     func deactivateFolyncOverlay() {
+        refreshGeneration = UUID()
+        fallbackNoticeLock.withLock { rateRefreshInFlight = false }
+        restoreLegacyBaseline()
+    }
+
+    @MainActor
+    private func restoreLegacyBaseline() {
         guard let baseline = folyncOverlayBaseline else {
             sourceStatus = .legacy
             return
@@ -358,15 +368,28 @@ public final class CurrencyConverter: @unchecked Sendable {
         addToHistory(rates: rates)
     }
 
+    @MainActor
+    func legacyRefreshCompletion() -> @MainActor @Sendable ([String: Double]?) -> Void {
+        let generation = refreshGeneration
+        return { [weak self] rates in
+            guard let self, self.refreshGeneration == generation else { return }
+            if let rates {
+                self.finishSuccessfulLegacyRefresh(rates: rates)
+                Task { await Logger.shared.info("💱 [CurrencyConverter] Successfully fetched legacy exchange rates") }
+            } else {
+                self.finishFailedLegacyRefresh()
+            }
+        }
+    }
+
+    @MainActor
     private func refreshLegacyRates() {
         do {
             try providerPolicy.authorize(.directFX)
         } catch {
             Task { await Logger.shared.warning("💱 [CurrencyConverter] Direct FX request blocked: \(error.localizedDescription)") }
-            Task { @MainActor [weak self] in
-                self?.lastRefreshSuccess = false
-                self?.sourceStatus = .unavailable
-            }
+            lastRefreshSuccess = false
+            sourceStatus = .unavailable
             setRateRefreshInFlight(false)
             return
         }
@@ -377,7 +400,8 @@ public final class CurrencyConverter: @unchecked Sendable {
         }
         Task { await Logger.shared.info("💱 [CurrencyConverter] Fetching exchange rates from legacy API...") }
 
-        URLSession.shared.dataTask(with: url) { [weak self] data, urlResponse, _ in
+        let complete = legacyRefreshCompletion()
+        URLSession.shared.dataTask(with: url) { data, urlResponse, _ in
             // An error page can be valid JSON, and a zero or negative rate would
             // turn every converted value into nonsense or infinity.
             let succeeded = (urlResponse as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
@@ -386,25 +410,10 @@ public final class CurrencyConverter: @unchecked Sendable {
                   case let usable = decoded.rates.filter({ $0.value.isFinite && $0.value > 0 }),
                   !usable.isEmpty else {
                 Task { await Logger.shared.warning("💱 [CurrencyConverter] ❌ Failed to fetch exchange rates, using fallback rates") }
-                Task { @MainActor [weak self] in
-                    self?.finishFailedLegacyRefresh()
-                }
+                Task { @MainActor in complete(nil) }
                 return
             }
-
-            Task { @MainActor [weak self] in
-                self?.finishSuccessfulLegacyRefresh(rates: usable)
-
-                Task {
-                    await Logger.shared.info("💱 [CurrencyConverter] ✅ Successfully fetched exchange rates:")
-                    await Logger.shared.info("💱 [CurrencyConverter] USD to GBP: \(usable["GBP"] ?? 0.0)")
-                    await Logger.shared.info("💱 [CurrencyConverter] USD to EUR: \(usable["EUR"] ?? 0.0)")
-                    if let gbpRate = usable["GBP"] {
-                        let gbpToUsd = 1.0 / gbpRate
-                        await Logger.shared.debug("💱 [CurrencyConverter] GBP to USD: \(gbpToUsd) (£1 = $\(String(format: "%.4f", gbpToUsd)))")
-                    }
-                }
-            }
+            Task { @MainActor in complete(usable) }
         }.resume()
     }
     
@@ -515,82 +524,24 @@ public final class CurrencyConverter: @unchecked Sendable {
         }
         let sourceCurrency = Self.normalizedCurrencyCode(from)
         let targetCurrency = Self.normalizedCurrencyCode(to)
-        let (exchangeRates, sourceStatus) = rateState()
+        guard !sourceCurrency.isEmpty, !targetCurrency.isEmpty else { return .nan }
+        if sourceCurrency == targetCurrency { return amount }
 
-        // If same currency, return original amount
-        if sourceCurrency == targetCurrency {
-            return amount
+        let (rates, status) = rateState()
+        func perDollar(_ code: String) -> Double? {
+            if code == "USD" { return 1 }
+            guard let rate = rates[code], rate.isFinite, rate > 0 else { return nil }
+            return rate
         }
-        
-        logDebug("Converting \(amount) from \(sourceCurrency) to \(targetCurrency)")
-        
-        // Handle USD as base currency (API uses USD as base)
-        if sourceCurrency == "USD" {
-            guard let targetRate = exchangeRates[targetCurrency] else {
-                guard sourceStatus == .legacy else {
-                    logDebug("Folync rate missing for \(targetCurrency); refusing hard-coded source mixing")
-                    return .nan
-                }
-                // Fallback rates if API fails
-                guard let fallbackRate = getFallbackRate(to: targetCurrency) else {
-                    return unconvertedAmount(amount, detail: targetCurrency)
-                }
-                noteFallbackUsage("USD→\(targetCurrency)")
-                let result = amount * fallbackRate
-                logDebug("Using FALLBACK rate: \(amount) USD × \(fallbackRate) = \(result) \(targetCurrency)")
-                return result
-            }
-            let result = amount * targetRate
-            logDebug("Using API rate: \(amount) USD × \(targetRate) = \(result) \(targetCurrency)")
-            return result
-        } else if targetCurrency == "USD" {
-            guard let sourceRate = exchangeRates[sourceCurrency] else {
-                guard sourceStatus == .legacy else {
-                    logDebug("Folync rate missing for \(sourceCurrency); refusing hard-coded source mixing")
-                    return .nan
-                }
-                // Fallback rates if API fails
-                guard let fallbackRate = getFallbackRate(to: sourceCurrency), fallbackRate != 0 else {
-                    return unconvertedAmount(amount, detail: sourceCurrency)
-                }
-                noteFallbackUsage("\(sourceCurrency)→USD")
-                let result = amount / fallbackRate
-                logDebug("Using FALLBACK rate: \(amount) \(sourceCurrency) ÷ \(fallbackRate) = \(result) USD")
-                return result
-            }
-            let result = amount / sourceRate
-            logDebug("Using API rate: \(amount) \(sourceCurrency) ÷ \(sourceRate) = \(result) USD")
-            return result
-        } else {
-            // Convert from source to USD, then USD to target
-            guard let sourceRate = exchangeRates[sourceCurrency],
-                  let targetRate = exchangeRates[targetCurrency] else {
-                guard sourceStatus == .legacy else {
-                    logDebug("Folync cross-rate is incomplete; refusing hard-coded source mixing")
-                    return .nan
-                }
-                // Fallback conversion
-                guard let fallbackFromRate = getFallbackRate(to: sourceCurrency),
-                      let fallbackToRate = getFallbackRate(to: targetCurrency),
-                      fallbackFromRate != 0 else {
-                    return unconvertedAmount(amount, detail: "\(sourceCurrency)→\(targetCurrency)")
-                }
-                noteFallbackUsage("\(sourceCurrency)→\(targetCurrency)")
-                let usdAmount = amount / fallbackFromRate
-                let result = usdAmount * fallbackToRate
-                logDebug("Using FALLBACK rates: \(amount) \(sourceCurrency) ÷ \(fallbackFromRate) × \(fallbackToRate) = \(result) \(targetCurrency)")
-                return result
-            }
-            let amountInUSD = amount / sourceRate
-            let result = amountInUSD * targetRate
-            logDebug("Using API rates: \(amount) \(sourceCurrency) ÷ \(sourceRate) × \(targetRate) = \(result) \(targetCurrency)")
-            return result
+        if let source = perDollar(sourceCurrency), let target = perDollar(targetCurrency) {
+            return amount / source * target
         }
-    }
-
-    private func logDebug(_ message: String) {
-        guard Logger.isDebugLoggingEnabled else { return }
-        Task { await Logger.shared.debug("💱 [CurrencyConverter] \(message)") }
+        // Never mix an incomplete Folync rate table with estimates, or use
+        // an implicit 1:1 conversion when even the legacy table has no rate.
+        guard status == .legacy, let source = getFallbackRate(to: sourceCurrency),
+              let target = getFallbackRate(to: targetCurrency) else { return .nan }
+        noteFallbackUsage("\(sourceCurrency)→\(targetCurrency)")
+        return amount / source * target
     }
 
     private static func normalizedCurrencyCode(_ currency: String) -> String {
@@ -683,17 +634,6 @@ public final class CurrencyConverter: @unchecked Sendable {
                 "Displayed values are estimates until a refresh succeeds."
             )
         }
-    }
-
-    /// Handles a currency Stockbar has no rate for at all (an unrecognised or
-    /// empty code). The amount passes through unchanged — returning NaN here
-    /// would poison every downstream portfolio total for what is really a
-    /// data-quality problem — but the fallback flag is raised so the UI shows
-    /// the value is not a converted figure.
-    private func unconvertedAmount(_ amount: Double, detail: String) -> Double {
-        logDebug("No rate available for \(detail); returning the amount unconverted")
-        noteFallbackUsage("unsupported currency \(detail)")
-        return amount
     }
 
     /// Clears the fallback flag once real rates are in hand again.

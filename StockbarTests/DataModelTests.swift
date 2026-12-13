@@ -82,6 +82,89 @@ class DataModelTests: XCTestCase {
         XCTAssertFalse(dataModel.hasDuplicateSymbol(other))
     }
 
+    func testIncompleteTickerEditsNeverEnterTheSavedPortfolio() async {
+        let holding = makeRealTimeTrade("MSFT")
+        holding.realTimeInfo.currentPrice = 420
+        dataModel.realTimeTrades = [makeRealTimeTrade("AAPL"), holding]
+        for draft in ["", "   ", " aaPl ", "bad symbol", "-invalid", "^GSPC"] {
+            XCTAssertNotNil(dataModel.symbolEditProblem(draft, for: holding), draft)
+            XCTAssertFalse(dataModel.commitHoldingSymbol(draft, for: holding), draft)
+        }
+        await dataModel.flushPendingPersistence()
+        XCTAssertEqual(dataModel.localPortfolioTradesForBackup.map(\.trade.name), ["AAPL", "MSFT"])
+        XCTAssertEqual(holding.realTimeInfo.currentPrice, 420)
+        XCTAssertNil(dataModel.symbolEditProblem(" brk.b ", for: holding))
+        dataModel.realTimeTrades.removeLast()
+        XCTAssertFalse(dataModel.commitHoldingSymbol("NVDA", for: holding), "A stale editor cannot restore a removed row")
+    }
+
+    func testAStoredLinkLocksTheTickerEvenWithoutAFreshValuation() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = BrokerLinkStore(fileURL: folder.appendingPathComponent("links.json"))
+        var snapshot = BrokerLinkStoreSnapshot.empty()
+        snapshot.positions.append(BrokerLinkedPosition(
+            brokerAccountKey: "demo", instrumentId: "1", displaySymbol: "MSFT", displayName: nil,
+            providerTicker: "MSFT_US_EQ", manualSymbol: "msft", manualQuantityAtLink: 1,
+            brokerQuantityAtLink: 1, manualAverageCostAtLink: nil, manualCurrency: nil,
+            linkedAt: Date(), updatedAt: Date()
+        ))
+        try await store.replaceSnapshot(snapshot)
+        let model = DataModel(currencyConverter: dataModel.currencyConverter, startRuntimeServices: false,
+                              trading212BrokerLinkStore: store)
+        let linked = makeRealTimeTrade("MSFT")
+        let manual = makeRealTimeTrade("AAPL")
+        model.realTimeTrades = [linked, manual]
+        await model.reloadLinkedHoldingSymbols()
+        XCTAssertNil(model.freshTrading212BrokerValuationSnapshot())
+        XCTAssertTrue(model.positionFinancialFieldsReadOnly(for: linked))
+        XCTAssertFalse(model.positionFinancialFieldsReadOnly(for: manual))
+        XCTAssertFalse(model.commitHoldingSymbol("NVDA", for: linked))
+        XCTAssertEqual(linked.trade.name, "MSFT")
+        try await store.replaceSnapshot(.empty())
+        await model.reloadLinkedHoldingSymbols()
+        XCTAssertFalse(model.positionFinancialFieldsReadOnly(for: linked))
+    }
+
+    func testOverviewSelectionSurvivesAccountRowsBeingRebuiltAndReordered() {
+        func holding(_ account: String) -> RealTimeTrade {
+            RealTimeTrade(trade: makeRealTimeTrade("DEMX").trade, realTimeInfo: TradingInfo(),
+                          sourceIdentity: "all|\(account)|asset", displayLabel: "DEMX · \(account)")
+        }
+        let rows = [holding("ISA"), holding("GIA")]
+        let selection = rows[1].overviewHoldingID
+        XCTAssertTrue(StockbarOverviewView.selection(in: rows, id: selection) === rows[1])
+        let rebuilt = [holding("GIA"), holding("ISA")]
+        XCTAssertTrue(StockbarOverviewView.selection(in: rebuilt, id: selection) === rebuilt[0])
+        XCTAssertTrue(StockbarOverviewView.selection(in: rows, id: "removed") === rows[0])
+    }
+
+    func testRefreshReturnsOnlyThisRequestsOutcome() async throws {
+        let suite = TestDefaultsSuite.makeName("RequestOutcome-")
+        defer { TestDefaultsSuite.remove(suite) }
+        guard let defaults = InMemoryTestDefaults(suiteName: suite) else { return XCTFail("Cannot create test defaults") }
+        let cache = CacheCoordinator(defaults: defaults)
+        let network = FakeQuoteNetwork(results: [])
+        let refresh = RefreshService(networkService: network, cacheCoordinator: cache, isConnected: { false })
+        refresh.setDataModel(dataModel)
+        dataModel.quoteRefreshStatus.record(attempted: 1, failures: [], at: Date())
+        let offline = await refresh.performRefreshAllTrades()
+        XCTAssertEqual(offline, .offline)
+        let online = RefreshService(networkService: network, cacheCoordinator: cache, isConnected: { true })
+        online.setDataModel(dataModel)
+        let skipped = await online.performRefreshAllTrades(limitedTo: ["AAPL"])
+        XCTAssertEqual(skipped, .skipped)
+        dataModel.realTimeTrades = [makeRealTimeTrade("AAPL")]
+        await cache.setSuccessfulFetch(for: "AAPL", at: Date())
+        let cached = await online.performRefreshAllTrades(limitedTo: ["AAPL"])
+        XCTAssertEqual(cached, .cached)
+        await cache.recordProviderFailure(at: Date())
+        let paused = await online.performRefreshAllTrades(limitedTo: ["AAPL"])
+        XCTAssertEqual(paused, .cooldown)
+        let requests = await network.requestedSymbols
+        XCTAssertTrue(requests.isEmpty)
+    }
+
     func testBlankAndHiddenRowsDoNotCreateMenuBarItems() {
         let blank = makeRealTimeTrade("   ")
         let hidden = makeRealTimeTrade("MSFT", showInMenuBar: false)
@@ -163,8 +246,9 @@ class DataModelTests: XCTestCase {
         defer { TestDefaultsSuite.remove(suiteName) }
 
         let fetchedAt = (Date().timeIntervalSince1970 - 120).rounded()
+        let observed = Int(fetchedAt) - 300
         func quote(_ symbol: String, price: Double, fetchedAt: TimeInterval?) -> StockFetchResult {
-            var result = StockFetchResult(currency: "USD", symbol: symbol, shortName: symbol, regularMarketTime: 1_700_000_000,
+            var result = StockFetchResult(currency: "USD", symbol: symbol, shortName: symbol, regularMarketTime: observed,
                                           exchangeTimezoneName: "America/New_York", regularMarketPrice: price,
                                           regularMarketPreviousClose: 99, displayPrice: price)
             result.fetchedAt = fetchedAt
@@ -190,10 +274,13 @@ class DataModelTests: XCTestCase {
             let time = try XCTUnwrap(updated[symbol] ?? nil, symbol)
             XCTAssertTrue((before...after).contains(time), symbol)
         }
-        // The periodic snapshot, on its own schedule, may add a point at this pass as well.
-        let samples = dataModel.historicalDataManager.allPortfolioMenuPriceSnapshots(for: "FETCHCACHED")
-        XCTAssertTrue(samples.contains { $0.price == 101 && $0.timestamp == Date(timeIntervalSince1970: fetchedAt) },
-                      "the refresh's history point is at the fetch time, not at this pass")
+        // The fetch updates freshness. The bar itself predates the cache entry.
+        let manager = dataModel.historicalDataManager
+        let samples = manager.allPortfolioMenuPriceSnapshots(for: "FETCHCACHED")
+        XCTAssertFalse(samples.isEmpty)
+        XCTAssertTrue(samples.allSatisfy { $0.price == 101 && $0.timestamp == Date(timeIntervalSince1970: Double(observed)) })
+        XCTAssertEqual(manager.storedPriceSnapshots(for: "FETCHCACHED").map(\.timestamp),
+                       [Date(timeIntervalSince1970: Double(observed))])
     }
 }
 
@@ -210,11 +297,16 @@ private final class HoldingPriceProbe {
     }
 }
 
-private actor FakeQuoteNetwork: NetworkService {
+actor FakeQuoteNetwork: NetworkService {
     private let results: [StockFetchResult]
     private(set) var requestedSymbols: [[String]] = []
 
-    init(results: [StockFetchResult]) { self.results = results }
+    private let onRequest: (@MainActor @Sendable () -> Void)?
+
+    init(results: [StockFetchResult], onRequest: (@MainActor @Sendable () -> Void)? = nil) {
+        self.results = results
+        self.onRequest = onRequest
+    }
 
     func fetchQuote(for symbol: String) async throws -> StockFetchResult {
         throw NetworkError.noData("not used")
@@ -222,10 +314,43 @@ private actor FakeQuoteNetwork: NetworkService {
 
     func fetchBatchQuotes(for symbols: [String]) async throws -> [StockFetchResult] {
         requestedSymbols.append(symbols.map { $0.uppercased() })
+        await onRequest?()
         return results.filter { result in symbols.contains { $0.uppercased() == result.symbol } }
     }
 
     func fetchHistoricalData(for symbol: String, from startDate: Date, to endDate: Date) async throws -> [PriceSnapshot] { [] }
 
     func verifyAPIKey(service: String) async throws -> Bool { true }
+}
+
+extension DataModelTests {
+    func testPartialRefreshRecordsOnlySuccessfulPricesAtTheirObservationTimes() async throws {
+        let manager = HistoricalDataManager.shared
+        let suite = TestDefaultsSuite.makeName("MixedRefresh")
+        defer { TestDefaultsSuite.remove(suite) }
+        guard let defaults = InMemoryTestDefaults(suiteName: suite) else { return XCTFail("No defaults") }
+        let old = Int(Date().addingTimeInterval(-172800).timeIntervalSince1970)
+        let held = FakeTrading212Account.row("OLDER", price: 110, units: "10")
+        held.realTimeInfo.lastUpdateTime = old
+        held.realTimeInfo.regularMarketTime = old
+        held.realTimeInfo.prevClosePrice = 100
+        let fresh = FakeTrading212Account.row("FRESH", price: 60, units: "10")
+        dataModel.realTimeTrades = [held, fresh]
+        let observed = Int(Date().timeIntervalSince1970) - 3600
+        let network = FakeQuoteNetwork(results: [
+            StockFetchResult(currency: "GBP", symbol: "FRESH", shortName: "Fresh", regularMarketTime: observed,
+                             exchangeTimezoneName: "Europe/London", regularMarketPrice: 61,
+                             regularMarketPreviousClose: 60, displayPrice: 61)
+        ])
+        let service = RefreshService(networkService: network, cacheCoordinator: CacheCoordinator(defaults: defaults),
+                                     isConnected: { true })
+        service.setDataModel(dataModel)
+        let started = Date()
+        let result = await service.performRefreshAllTrades(limitedTo: ["FRESH", "OLDER"], force: true)
+        XCTAssertEqual(result, .completed(updated: 1, cached: 0, failed: 1))
+        XCTAssertEqual(manager.storedPriceSnapshots(for: "FRESH").last?.timestamp,
+                       Date(timeIntervalSince1970: Double(observed)))
+        XCTAssertEqual(held.realTimeInfo.lastUpdateTime, old)
+        XCTAssertFalse(manager.storedPriceSnapshots(for: "OLDER").contains { $0.timestamp >= started })
+    }
 }
