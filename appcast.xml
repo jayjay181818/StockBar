@@ -7,6 +7,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.4 (394.4)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-394.4</link>
+      <pubDate>Sun, 13 Dec 2026 18:36:28 +0000</pubDate>
+      <sparkle:version>394.4</sparkle:version>
+      <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 394.4 of Stockbar 3.9.4. Changes since testing-394.2:
+
+- Record the 3.9.4 lessons in the views and test guidance</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-394.4/Stockbar-394.4.zip" length="9058757" type="application/octet-stream" sparkle:edSignature="KlJBxMTbliOlGyrQTgt5gv2QBBv+IatdctnozrMfZcfAiMNFRDMmoYNjiWRYq6X92GjlWNRHgkvoFJs2Nk6aAg=="></enclosure>
+    </item>
+    <item>
       <title>3.9.4 (394.2)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-394.2</link>
       <pubDate>Sun, 13 Dec 2026 17:41:13 +0000</pubDate>
@@ -207,6 +220,6 @@ Settings → Menu Bar → **Menu Bar Schedule** has one row each for London shar
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: +eXXUWn/DLKtaiXc5JX2BputLiYgm08FlIV5O0e1meoTNphfa4tBmC8OASdR/0LwQWn2ww75tPYblUJvjWFwDQ==
-length: 16197
+edSignature: MpV29ElUcU60uo0NXTbCDZfOKWoHzKJXxxBErdgvM8nBOCLuMb0+e7huG/gT8KYYxx51grKqE8e2bPv6/52jBQ==
+length: 17112
 -->
