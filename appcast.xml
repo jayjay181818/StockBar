@@ -7,145 +7,108 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
-      <title>3.9.4 (393.49)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.49</link>
-      <pubDate>Sun, 13 Dec 2026 16:51:11 +0000</pubDate>
-      <sparkle:version>393.49</sparkle:version>
+      <title>3.9.4 (394)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.4</link>
+      <pubDate>Sun, 13 Dec 2026 16:51:54 +0000</pubDate>
+      <sparkle:version>394</sparkle:version>
       <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
       <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.49 of Stockbar 3.9.4. Changes since testing-393.45:
+      <description sparkle:format="markdown"># StockBar v3.9.4 Release Notes
 
-- Describe the portfolio and market-data fixes in the 3.9.4 notes
-- Release 3.9.4: Reminders and Glass effects</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.49/Stockbar-393.49.zip" length="9057516" type="application/octet-stream" sparkle:edSignature="vnaqIQnYS46cbjhu29PHHQt6tbnoC7ejh2h0JtlDqNfpbuTcZi2NMNG0hxQua6XyAl2F+lhLEmHZiDPhzeZTCg=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.3 (393.45)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.45</link>
-      <pubDate>Sun, 13 Dec 2026 01:35:35 +0000</pubDate>
-      <sparkle:version>393.45</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.45 of Stockbar 3.9.3. Changes since testing-393.43:
+**Status:** Implemented  
+**Date:** 2026-12-09
 
-- Protect portfolio recovery, broker sync and market data integrity</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.45/Stockbar-393.45.zip" length="9057519" type="application/octet-stream" sparkle:edSignature="rEmn7MZrxTIbkDn4GG3kzQrA4WZ947CvPc6FckQwgh40ck7Ql98l3vvSyUZRoahyHWF0EVKcXH+PmVutpDpGBw=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.3 (393.43)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.43</link>
-      <pubDate>Wed, 09 Dec 2026 00:30:30 +0000</pubDate>
-      <sparkle:version>393.43</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.43 of Stockbar 3.9.3. Changes since testing-393.38:
+Stockbar can now remind you of dividend and earnings dates, and the see-through look of the window can be turned off. This version also fixes problems found in a review of the whole app: ways a backup restore, an edit or a Trading 212 sync could lose holdings, and ways a price, a total or a chart could be wrong.
 
-- Use the same price in the rest of the Activity model's doc comments
-- Match the Activity model's doc comments to the test examples
-- Use round figures in the broker and portfolio test fixtures</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.43/Stockbar-393.43.zip" length="9004668" type="application/octet-stream" sparkle:edSignature="eRaYTweCUInijy5qie6gKS3JTDEBRstCJFmDcUnZYX/rkgib+zM/BUjpQA7t9tZCo6LVpLMVpJmohx48u6MpBA=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.3 (393.38)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.38</link>
-      <pubDate>Wed, 09 Dec 2026 00:24:39 +0000</pubDate>
-      <sparkle:version>393.38</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.38 of Stockbar 3.9.3. Changes since testing-393.36:
+## After updating
 
-- Remind on the last weekday before an ex-dividend date or earnings</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.38/Stockbar-393.38.zip" length="9004669" type="application/octet-stream" sparkle:edSignature="nvCVmPsF62ui0ljojkJW+0VO7vpiLQg0O8rgM5H4XBBObd0GtZlKGCGvjkaSjtdt9e3wXUOJQZQowzO5Ny6DCA=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.3 (393.36)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.36</link>
-      <pubDate>Wed, 09 Dec 2026 00:12:02 +0000</pubDate>
-      <sparkle:version>393.36</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.36 of Stockbar 3.9.3. Changes since testing-393.34:
+- **Nothing changes on its own.** Glass effects stays on, and every Reminders switch starts off.
+- Reminders are macOS notifications. Stockbar asks for permission only when you turn a Reminders switch on, and never when you open the page.
+- Settings export and import include Glass effects and the Reminders switches.
+- Chart history recorded before this version is kept as it is. Stockbar cannot tell an old estimate from a real value, so it does not change earlier points.
+- This version arrives through the updater. As before, allow Keychain access once after the update.
 
-- Give the solid window a light grey background in light mode</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.36/Stockbar-393.36.zip" length="9002799" type="application/octet-stream" sparkle:edSignature="zIZi5PdoAFfkPPTmAgsOxMTDhrosXsmc7B7SRWFtdvwdp2sS/RG1y+KG2G4mBywn1ESGWtbbmfx8r3ax/AfpCA=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.3 (393.34)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.34</link>
-      <pubDate>Tue, 08 Dec 2026 23:33:13 +0000</pubDate>
-      <sparkle:version>393.34</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.34 of Stockbar 3.9.3. Changes since testing-393.28:
+## Reminders
 
-- Give the card tests' held-prompt centre the delegate and category calls
-- Say on the Alerts page that it also holds reminders
-- Show the Yahoo note only with Folync off, and no offer behind the prompt
-- Add the Reminders card to the Alerts page</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.34/Stockbar-393.34.zip" length="9003221" type="application/octet-stream" sparkle:edSignature="J46NCGFuzwintoqSCHtF275SaKEWR9a9JZUmtFIGawkQnPQgEIEweDV2OoCiUDxwvNimueG0IMvRBbLuUsG/Dg=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.3 (393.28)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.28</link>
-      <pubDate>Tue, 08 Dec 2026 23:13:24 +0000</pubDate>
-      <sparkle:version>393.28</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.28 of Stockbar 3.9.3. Changes since testing-393.25:
+The Alerts page has a new **Reminders** card under the price alerts, with three switches:
 
-- Show only reminders and price alerts while Stockbar is in front
-- Show banners while Stockbar is in front, and open the right page on a click</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.28/Stockbar-393.28.zip" length="8976864" type="application/octet-stream" sparkle:edSignature="tpNw5/2oDT3RFvbEJ0cvfupJ9U2XxqSktzMVsfNdCTrnFKzDDlZ4LSSmb/lYarsh1ExHGqEUCzsBtbOzfAuEBA=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.3 (393.25)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.25</link>
-      <pubDate>Tue, 08 Dec 2026 22:48:47 +0000</pubDate>
-      <sparkle:version>393.25</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.25 of Stockbar 3.9.3. Changes since testing-393.22:
+- **The day before a holding goes ex-dividend**
+- **When a dividend is paid**
+- **The day before earnings**
 
-- Wait for the portfolio's source, and never hand a reminder over twice
-- Schedule reminders and fetch their data once a day</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.25/Stockbar-393.25.zip" length="8972354" type="application/octet-stream" sparkle:edSignature="08pdCTu0Io7v6hOh+UVD16tVpsdif5eFGYlFotsON2qsMApk9SfRoVfRaV/FwPbG9p1GYquN7PYFoxMe7Tz1Dg=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.3 (393.22)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.22</link>
-      <pubDate>Tue, 08 Dec 2026 22:43:46 +0000</pubDate>
-      <sparkle:version>393.22</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.22 of Stockbar 3.9.3. Changes since testing-393.17:
+How they work:
 
-- Give the Glass effects setting a key the window can observe
-- Test Glass off without an override; word the root comment exactly
-- Add a Glass effects switch to Settings → Appearance</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.22/Stockbar-393.22.zip" length="8935818" type="application/octet-stream" sparkle:edSignature="TDohu1WnXo3z6FDg0OJYtMqEw8NDzt8HJItbQXql+rz2LfokbsBwGd27nWgEBVyXqBr5k0skrvOQUMlcu1SxCg=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.3 (393.17)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-393.17</link>
-      <pubDate>Tue, 08 Dec 2026 22:08:14 +0000</pubDate>
-      <sparkle:version>393.17</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 393.17 of Stockbar 3.9.3. Changes since testing-393.13:
+- "The day before" is the last weekday before the date. A date on a Monday, a Saturday or a Sunday reminds you on the Friday before. A payment reminds you on its own day.
+- Reminders arrive at 09:00 on their day. One that Stockbar learns of after 09:00 that day is sent straight away. One whose day has already passed when you turn its switch on is not sent.
+- The notification names the holding and the event, and never an amount. It says "tomorrow" when the date is the next day, and names the day otherwise ("goes ex-dividend on Monday").
+- The dates are the Calendar's. Dates the Calendar marks as estimated are skipped.
+  - For a Folync portfolio, the dividend dates are Folync's.
+  - For a local or Trading 212 portfolio they come from Yahoo, which gives payment dates for US shares only and no dates for funds or investment trusts. The card says so.
+  - Earnings dates come from Yahoo for either.
+- While any switch is on, Stockbar fetches the dates once a day, as well as when you open Income or Calendar.
+- Clicking a reminder opens Calendar.
 
-- Post price alerts in the order they fired
-- Reach the notification centre through one protocol</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-393.17/Stockbar-393.17.zip" length="8929878" type="application/octet-stream" sparkle:edSignature="AktUJ7nIuTfZSwzAWYORfHGZF2BytyxeogG8Dbe9GyJ17bTbRDeEqkxBKNCK3JFOy5WPZ5N4dgGzkDN0qZAgAA=="></enclosure>
+If a switch is on but macOS has never been asked (the switches came with an import, or the request was dismissed), the card says so and offers **Allow Notifications…**. If notifications are turned off for Stockbar, the Alerts page says so, for reminders and price alerts alike.
+
+## Notifications while Stockbar is in front
+
+macOS hides an app's notifications while that app is in front. Price alerts and reminders are now shown even while the Stockbar window is in front. Clicking a price alert opens Alerts, and clicking a reminder opens Calendar.
+
+Two price alerts that fire together now arrive in the order they fired.
+
+## Glass effects
+
+**Settings → Appearance → Glass effects** is a new switch, on by default. Turned off, the window, the sidebar and the cards are solid, as with macOS's Reduce Transparency, and the layout is unchanged. The change applies at once. Menu bar popovers are not affected: macOS draws their background.
+
+In light mode, the solid window is now light grey rather than white, so the cards stand out from it. This applies to Reduce Transparency as well. Dark mode, and light mode with Increase Contrast, keep the system's window colour.
+
+## Fixes
+
+### Holdings and backups
+
+- Restoring a backup first saves a copy of your current holdings, and nothing is restored if that copy cannot be saved. Before, a portfolio Stockbar could not read was treated as empty and replaced without a copy.
+- A restored portfolio is no longer undone by an old data migration the next time Stockbar starts, and a portfolio you emptied on purpose stays empty.
+- Two backups made in the same second no longer overwrite each other.
+- Clearing a ticker while editing it, or typing one that is already in the portfolio, no longer removes a saved holding. A ticker is saved only once it is valid and not a duplicate.
+- If Stockbar cannot open its database or read the saved holdings, editing pauses and the Backups screen says how to recover.
+- While Folync provides the portfolio, a backup cannot be restored over it. Switch to the local portfolio first.
+
+### Trading 212
+
+- With automatic deletion turned off, a sync no longer deletes a local holding, including when the switch is turned off while a sync is running.
+- Relinking an instrument that Trading 212 renamed no longer deletes the holding.
+- Saved links survive a portfolio that fails to load, and sync waits until the portfolio has loaded.
+- Renaming the account, switching between Demo and Live, or changing the credentials makes an earlier **Preview Import** unusable, so it cannot import into the wrong account. A rename keeps the account's current value.
+- A price from Trading 212 holds back an ordinary price refresh only when it is recent and from the same account and holding.
+
+### Prices and totals
+
+- A London share whose quote has no currency details is converted from pence once, including through older ticker forms such as `.XC`. Before, the same quote could come out 100 times too large.
+- Historical prices from Twelve Data for London shares priced in pence are no longer 100 times too large.
+- A holding in a currency Stockbar has no exchange rate for is no longer counted as if it were in US dollars. It shows its own currency, and Overview says the total covers only the holdings it can value.
+- A total with a missing price or exchange rate is not added to the chart history, so it cannot draw a fall that did not happen.
+- An after-hours price that is out of date is not used. A price keeps the time the exchange gave it, not the time Stockbar fetched it. A pre-market price keeps its own time and is compared with the previous close.
+- A ticker set up as an alias of another listing uses that listing for quotes, charts and candlesticks, and that market's opening hours, including London's half days.
+- A watchlist refresh no longer overwrites the price of a holding Folync provides, and Folync's values no longer appear in the local portfolio's history.
+- When you change the Folync server, a request already under way can no longer use the previous server's token.
+
+### Charts and Risk
+
+- ROI on Charts counts only the holdings you own, not the watchlist.
+- A broker account's cash no longer makes a flat portfolio look as if it had gained.
+- Charts clear when you switch to another portfolio.
+- Value at risk on Charts and on Risk now agree, and a run of gains no longer shows a loss.
+- A missed trading day no longer hides a fall: the worst fall is measured across it, and Risk says how many trading sessions it has.
+
+### Alerts, refresh and Overview
+
+- A new or edited price alert that is already met waits for the price to cross its level again, rather than firing at once.
+- A price alert whose notification fails to post is tried again rather than marked as fired.
+- Reminders already scheduled are kept when Stockbar cannot load the portfolio at start-up.
+- **Refresh Now** says what happened, such as "No prices were returned" or "Offline. Prices were not refreshed.", rather than always saying prices were refreshed. With a Folync portfolio it checks Folync too.
+- Overview keeps the account you chose when two portfolios hold the same stock.
+- A refresh saves its price cache once, rather than once for each holding.</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.4/Stockbar-3.9.4.zip" length="9057513" type="application/octet-stream" sparkle:edSignature="iYMisW7fKcXFCNcCmh99tg9o4ux2tOPTIlMtazexUzP/6Hb+3Y5GuFmC8C/X4gjQa5a1XxImyFTT125yq+whDA=="></enclosure>
     </item>
     <item>
       <title>3.9.3 (393)</title>
@@ -229,55 +192,8 @@ Settings → Menu Bar → **Menu Bar Schedule** has one row each for London shar
 - **No polling.** Stockbar works out when the next item appears or disappears and wakes once at that time. It also checks after the Mac wakes and when its clock or time zone changes.</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.2/Stockbar-3.9.2.zip" length="8925276" type="application/octet-stream" sparkle:edSignature="ZHZvafTds0VHgXqN9hwU/mJgiEaaHQfCloDnVOgg9BjaSWWxCzCgY6g7wABn+bR5BDw1uppbGLRrK+toJPg4CQ=="></enclosure>
     </item>
-    <item>
-      <title>3.9.1 (391)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.1</link>
-      <pubDate>Tue, 01 Dec 2026 18:29:59 +0000</pubDate>
-      <sparkle:version>391</sparkle:version>
-      <sparkle:shortVersionString>3.9.1</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown"># StockBar v3.9.1 Release Notes
-
-**Status:** Implemented  
-**Date:** 2026-12-01
-
-Today's change now starts from the last official close, so a US share no longer shows the previous session's move as "today" before New York opens. US shares also show their overnight price, in the menu bar and in their popover.
-
-## After updating
-
-- **"Today" means something slightly different for a local or Trading 212 portfolio.** It runs from the end of the most recent trading day: the later of the New York and London official closes that day. Before, each share was compared with its provider's previous close, which for a US share before New York opened was the session before last.
-- **A US share's menu-bar item can show an overnight price.** Between New York's evening close and its early-morning pre-market, an item that shows a price shows the overnight price and its change, marked **Overnight**. See below.
-- A Folync portfolio's day figures are unchanged: they are Folync's own.
-- This version arrives through the updater. As before, allow Keychain access once after the update.
-
-## Today's change, from the last close
-
-At 09:13 on a Monday in the UK, Stockbar used to show each US share's Friday move as today's. Now:
-
-| Time (UK) | US share | London share |
-|---|---|---|
-| Monday 09:13 | About no change: New York hasn't opened since Friday's close | Its move since Friday's close |
-| Monday 17:00 (London shut, New York open) | Its move since Friday's close | Its full Monday move since Friday's close |
-| Tuesday 09:00 | About no change: measured from Monday's close | Its move since Monday's close |
-
-- **One moment for the whole portfolio.** Every holding is measured from its own market's official close at or before the end of the most recent trading day. On a day only one market trades, that market's close ends the day: after Thanksgiving, the day starts at London's Thursday close; on a UK bank holiday, at New York's.
-- **Holidays and short days are known.** Stockbar carries the New York and London calendars for 2026 to 2028, with New York's early closes and London's half days on Christmas Eve and New Year's Eve.
-- **Everywhere you see today's change:** the menu-bar total, the portfolio popover's Today figure and Today's movers, each stock's menu-bar item and popover (now labelled **1D P&amp;L** on the 24h view), Holdings, the Overview, Allocation and percentage alerts. The dotted line on the Today graph is now labelled **Last close**.
-- **Unknown is shown as unknown.** If Stockbar can't tell that a quote's previous close is the close it needs, for example because the quote is several days old, that holding's change shows "–" and is left out of the day total, and a percentage alert for it waits until a newer quote arrives.
-- **Other exchanges are as before.** A holding listed outside New York and London is still measured from its provider's previous close.
-
-## Overnight prices for US shares
-
-- **In the popover.** A US share's popover shows its overnight price from the 24-hour trading venues, the time it was seen and the trading day it belongs to, and its change from the official close of the session before. When no overnight price has been seen it says **Overnight quote unavailable** or **Overnight coverage unknown**.
-- **In the menu bar.** During the overnight session, a US share's item shows the overnight price and change, followed by **Overnight**. An item whose template shows the day's profit or loss (`{dayPL}`) keeps its figures and adds ☾ instead. Hover over the item to read the overnight price, when it was seen and its trading day.
-- **When.** From 21:00 to about 04:00 New York time (usually 02:00 to 09:00 UK time), before each US trading day, starting with the session for Monday 7 December 2026, when the US exchanges' overnight sessions begin. The calendar behind it covers 2026 to 2028, holidays and early closes included.
-- **What it doesn't change.** The overnight price doesn't change today's change, Folync's day figures or the charts.
-- A move of more than 25% either way is shown without a change, since an unannounced share split can't be told apart from a real move.
-- With Folync, the overnight price is Folync's own, from Folync servers that send it.</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.1/Stockbar-3.9.1.zip" length="8818712" type="application/octet-stream" sparkle:edSignature="oXGteRQQSFJSAJWm26bVgjNh2XX/Gkq3y/CI0HyF0Rh0Ytskw6zqjAlWf6IkmiCEos4Rhb3iik+HzIKAtcu2BQ=="></enclosure>
-    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: uedIycUVrDN3zDLsdSQyF6LqZCUAsT+pwD/Pc1ABRdQN61R7z3QxEJC2QHEh32e00Q4R8ZMdC3QhVGpR/NbYDA==
-length: 21957
+edSignature: LHTxwxh+2ECtlLsKxGtFEyt11AaPgIXnMl7VZGc0wxkiX+Sb5vEol/VpNF6lIvSNy8AtE9zlmoizSguM1BsQDQ==
+length: 15287
 -->
