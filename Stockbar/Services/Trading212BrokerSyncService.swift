@@ -8,6 +8,7 @@ struct Trading212BrokerTradeUpdate {
     let manualSymbol: String
     let trade: Trade
     let tradingInfo: TradingInfo
+    let brokerPriceUpdated: Bool
 }
 
 struct Trading212BrokerSyncPlan {
@@ -23,6 +24,11 @@ struct Trading212BrokerSyncPlan {
     }
 }
 
+enum Trading212BrokerSyncAttemptStatus: Equatable {
+    case completed
+    case skipped(reason: String)
+}
+
 struct Trading212BrokerSyncResult: Equatable {
     let updatedCount: Int
     let deletedCount: Int
@@ -31,6 +37,15 @@ struct Trading212BrokerSyncResult: Equatable {
     let skippedReason: String?
     /// Nothing was linked, so the sync valued the account from its summary alone.
     var valuedAccountOnly = false
+
+    /// Outcome of this invocation. Errors are still thrown by the async entry point.
+    /// This lets a caller report this request's result instead of reading a prior pass.
+    var status: Trading212BrokerSyncAttemptStatus {
+        if let skippedReason {
+            return .skipped(reason: skippedReason)
+        }
+        return .completed
+    }
 
     var userMessage: String {
         if let skippedReason {
@@ -114,6 +129,7 @@ struct Trading212BrokerOnlyImportPlanner {
         quarantinedProviderKeys: Set<String> = [],
         importedAt: Date = Date()
     ) -> Trading212BrokerOnlyImportPlan {
+        let quarantine = Set(quarantinedProviderKeys.map(BrokerLinkedPosition.quarantineKey(for:)))
         let existingSymbols = Set(existingTrades.map { $0.name.uppercased() })
         var plannedSymbols = Set<String>()
         var records: [Trading212BrokerOnlyImportRecord] = []
@@ -125,7 +141,7 @@ struct Trading212BrokerOnlyImportPlanner {
         for row in preview.rows where row.conflictStatus == .none {
             let normalizedProviderTicker = row.providerTicker.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
             let providerKey = "\(row.account.brokerAccountKey)|\(normalizedProviderTicker)"
-            if quarantinedProviderKeys.contains(providerKey) {
+            if quarantine.contains(BrokerLinkedPosition.quarantineKey(for: providerKey)) {
                 skippedRows.append("\(row.providerTicker): provider identity is quarantined for manual review")
                 continue
             }
@@ -317,10 +333,13 @@ struct Trading212BrokerSyncPlanner {
         quarantinedProviderKeys: Set<String> = [],
         syncedAt: Date = Date()
     ) -> Trading212BrokerSyncPlan {
-        let linkedPositions = links.positions.filter {
-            $0.brokerAccountKey == preview.account.brokerAccountKey
-                && !quarantinedProviderKeys.contains($0.id)
+        let accountPositions = links.positions.filter { $0.brokerAccountKey == preview.account.brokerAccountKey }
+        var quarantine = Set(quarantinedProviderKeys.map(BrokerLinkedPosition.quarantineKey(for:)))
+        // Rekeying can bring previously separate links together after alias repair ran.
+        for (key, group) in Dictionary(grouping: accountPositions, by: \.quarantineKey) where group.count > 1 {
+            quarantine.insert(key)
         }
+        let linkedPositions = accountPositions.filter { !quarantine.contains($0.quarantineKey) }
         let linkedInstrumentIDs = Set(linkedPositions.map(\.instrumentLinkID))
         let rowsByInstrumentLinkID = Dictionary(firstValuesFor: preview.rows.compactMap { row -> (String, Trading212ImportPreviewRow)? in
             guard let instrumentId = row.instrumentId else { return nil }
@@ -337,6 +356,13 @@ struct Trading212BrokerSyncPlanner {
             rowsByInstrumentLinkID[link.instrumentLinkID]
                 ?? rowsByProviderTicker["\(link.brokerAccountKey)|\(link.providerTicker.uppercased())"]?.first
         }
+        func isClaimedByAnotherLink(_ link: BrokerLinkedPosition) -> Bool {
+            links.positions.contains { candidate in
+                candidate.id != link.id
+                    && !quarantine.contains(candidate.quarantineKey)
+                    && candidate.manualSymbol.caseInsensitiveCompare(link.manualSymbol) == .orderedSame
+            }
+        }
         // An empty response, or one matching none of the linked positions, is far
         // more likely an outage or a re-keyed account than every linked position
         // being sold at once, so it never deletes holdings; they report as missing.
@@ -346,8 +372,9 @@ struct Trading212BrokerSyncPlanner {
 
         // Rows the broker reports that no link accounts for.
         let brokerOnlyRows = preview.rows.filter { row in
-            let providerTickerID = "\(row.account.brokerAccountKey)|\(row.providerTicker.uppercased())"
-            guard !quarantinedProviderKeys.contains(providerTickerID) else { return false }
+            let ticker = row.providerTicker.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let providerTickerID = "\(row.account.brokerAccountKey)|\(ticker)"
+            guard !quarantine.contains(BrokerLinkedPosition.quarantineKey(for: providerTickerID)) else { return false }
             guard let instrumentId = row.instrumentId else {
                 return !linkedProviderTickerIDs.contains(providerTickerID)
             }
@@ -383,7 +410,7 @@ struct Trading212BrokerSyncPlanner {
             }
 
             guard let row = row(for: link) else {
-                if deletionAllowed, !looksRenamed(link) {
+                if deletionAllowed, !looksRenamed(link), !isClaimedByAnotherLink(link) {
                     deletedSymbols.append(link.manualSymbol)
                     deletedLinkIDs.append(link.id)
                 } else {
@@ -407,10 +434,7 @@ struct Trading212BrokerSyncPlanner {
         }
 
         let brokerOnlyCount = brokerOnlyRows.count
-        let hasQuarantinedAccountPosition = links.positions.contains {
-            $0.brokerAccountKey == preview.account.brokerAccountKey
-                && quarantinedProviderKeys.contains($0.id)
-        }
+        let hasQuarantinedAccountPosition = linkedPositions.count != accountPositions.count
         let valuationSnapshot = hasQuarantinedAccountPosition ? nil : makeValuationSnapshot(
             account: preview.account,
             accountSummary: preview.accountSummary,
@@ -574,8 +598,9 @@ struct Trading212BrokerSyncPlanner {
         }
 
         var updatedInfo = existingInfo
+        let brokerPrice = normalizedBrokerPrice(row: row, link: link)
         var syncedPriceCurrency: String?
-        if let price = normalizedBrokerPrice(row: row, link: link) {
+        if let price = brokerPrice {
             updatedInfo.currentPrice = price.amount
             updatedInfo.currency = price.currency
             syncedPriceCurrency = price.currency
@@ -595,7 +620,8 @@ struct Trading212BrokerSyncPlanner {
         return Trading212BrokerTradeUpdate(
             manualSymbol: link.manualSymbol,
             trade: updatedTrade,
-            tradingInfo: updatedInfo
+            tradingInfo: updatedInfo,
+            brokerPriceUpdated: brokerPrice.map { _ in true } ?? false
         )
     }
 

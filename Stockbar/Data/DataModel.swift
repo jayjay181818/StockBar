@@ -6,7 +6,8 @@ import Foundation
 import Observation
 import Security
 
-extension String {
+extension Notification.Name {
+    static let brokerLinksDidChange = Notification.Name("Stockbar.brokerLinksDidChange")
 }
 // Removed OSLog import to avoid name clashes with our custom Logger
 
@@ -36,6 +37,9 @@ class DataModel {
     private let trading212CredentialStore: Trading212CredentialStore
     private let trading212PreviewCoordinator: Trading212PreviewCoordinator
     private let trading212BrokerLinkStore: BrokerLinkStore
+    /// A saved link owns the holding even if a quote expires or another account becomes active.
+    private(set) var linkedHoldingSymbols: Set<String>? = []
+    @ObservationIgnored private var linkReadGeneration = 0
     private let trading212BrokerSyncPlanner = Trading212BrokerSyncPlanner()
     private let trading212BrokerOnlyImportPlanner = Trading212BrokerOnlyImportPlanner()
     @ObservationIgnored private var trading212BrokerSyncTask: Task<Void, Never>?
@@ -53,7 +57,7 @@ class DataModel {
     /// Bumped whenever the Trading 212 account changes under the app: credentials saved,
     /// replaced or cleared, Trading 212 turned on or off, or another environment or account
     /// type chosen. A request started before a bump stores nothing when it returns.
-    @ObservationIgnored private var trading212AccountGeneration = 0
+    private var trading212AccountGeneration = 0
     /// The time a Trading 212 valuation is stamped with and judged fresh against. A test
     /// moves it on to age a valuation without waiting.
     @ObservationIgnored var trading212Clock: () -> Date = { Date() }
@@ -74,15 +78,15 @@ class DataModel {
     private(set) var portfolioLoadFailed = false
     /// Why the startup load failed, when the cause can be put in words.
     private(set) var portfolioLoadFailureDetail: String?
-    /// Last time a Trading 212 sync actually updated linked holdings. Market
-    /// refresh only defers to the broker while this is recent.
-    @ObservationIgnored private var lastTrading212LinkedSyncAt: Date?
+    /// A partial Trading 212 response must not make every linked holding appear current.
+    @ObservationIgnored private var lastTrading212SyncedAccountKey: String?
+    @ObservationIgnored private var trading212BrokerPriceSyncTimes: [String: [String: Date]] = [:]
     /// A trade change is waiting out the save debounce.
     @ObservationIgnored private var hasPendingDebouncedTradeSave = false
     @ObservationIgnored var legacyPortfolioTrades: [RealTimeTrade]?
     @ObservationIgnored var folyncBenchmarkBaselines: [String: TradingInfo] = [:]
     @ObservationIgnored var folyncRefreshTimer: Timer?
-    @ObservationIgnored var folyncRefreshTask: Task<Void, Never>?
+    @ObservationIgnored var folyncRefreshTask: Task<Bool, Never>?
     @ObservationIgnored var folyncRefreshGeneration = UUID()
     @ObservationIgnored var folyncRefreshRequestID: UUID?
     var folyncLastCheckedAt: Date?
@@ -99,18 +103,6 @@ class DataModel {
     @ObservationIgnored var folyncLastPollFailureCategory: String?
 
     var isFolyncPortfolioActive: Bool { folyncPortfolioSnapshot != nil }
-
-    var folyncRefreshableSymbols: Set<String> {
-        var symbols = Set((legacyPortfolioTrades ?? realTimeTrades)
-            .filter(\.trade.isWatchlistOnly)
-            .map { $0.trade.name.uppercased() })
-        if FolyncSettingsStore.shared.load().isSupplementalRouteActive(.benchmarkMarketData) {
-            if folyncSupplementalStatuses[.benchmarkMarketData] != .legacy {
-                symbols.subtract(SymbolMetadata.benchmarkSymbols)
-            }
-        }
-        return symbols
-    }
 
     // MARK: - Service Layer
     internal let cacheCoordinator = CacheCoordinator()  // Internal for UI access to suspension state
@@ -276,6 +268,7 @@ class DataModel {
             return
         }
 
+        linkedHoldingSymbols = nil
         setupPublishers() // Keep as is
         Task { await logger.info("DataModel initialized, loading trades asynchronously...") }
 
@@ -516,6 +509,7 @@ class DataModel {
                 await logger.warning("Left ambiguous instrument aliases unchanged for review: \(aliasRepair.quarantinedProviderKeys.sorted())")
             }
 
+            await reloadLinkedHoldingSymbols()
             // Create RealTimeTrade objects
             let realTimeTrades = aliasRepair.repairedTrades.map { trade in
                 RealTimeTrade(
@@ -746,6 +740,48 @@ class DataModel {
         await performRefreshAllTrades()
     }
 
+    /// User controls check the active account as well as eligible local symbols.
+    /// Scheduled and wake-up passes keep their independent provider cadences.
+    @discardableResult
+    func refreshNow() async -> String {
+        guard !isBackgroundWorkPausedForImport, !portfolioLoadFailed, isInitialPortfolioSourceResolved else {
+            return "Refresh paused while the portfolio is unavailable."
+        }
+        let portfolio = await refreshPortfolioSourceIfNeeded()
+        guard !Task.isCancelled, !isBackgroundWorkPausedForImport else { return "Refresh cancelled." }
+        let quotes = await refreshService?.performRefreshAllTrades() ?? .skipped
+        guard let portfolio else { return quotes.message }
+        return quotes == .skipped ? portfolio : "\(portfolio) \(quotes.message)"
+    }
+
+    private func refreshPortfolioSourceIfNeeded() async -> String? {
+        if isFolyncEnabled { return await checkFolyncForManualRefresh() }
+        let settings = trading212SettingsStore.load()
+        guard settings.isEnabled, settings.accountType.isSupportedByPublicAPI else { return nil }
+        guard ConnectivityMonitor.shared.isConnected else { return "Trading 212 is offline." }
+        guard Date() >= trading212NextScheduledAttempt else { return "Trading 212 sync is paused." }
+        guard !isTrading212HoldingReconciliationInProgress else { return "Trading 212 reconciliation is running." }
+        let generation = trading212AccountGeneration
+        do {
+            let result = try await syncLinkedTrading212Holdings(reason: "manual-refresh")
+            if case .skipped(let reason) = result.status {
+                return reason == Self.trading212NoLinkedHoldingsReason ? nil : reason
+            }
+            if result.valuedAccountOnly { return "Trading 212 account value updated." }
+            return "Trading 212 checked. \(result.updatedCount) updated, \(result.missingCount) missing."
+        } catch let Trading212ProviderError.rateLimited(retryAfter) {
+            if generation == trading212AccountGeneration {
+                let interval = Trading212SyncPolicy.clampedIntervalSeconds(settings.syncIntervalSeconds)
+                let delay = Trading212BackoffPolicy(configuredInterval: TimeInterval(interval))
+                    .delay(failureCount: 1, retryAfter: retryAfter)
+                trading212NextScheduledAttempt = Date().addingTimeInterval(delay)
+            }
+            return "Trading 212 requested a pause. Try again later."
+        } catch {
+            return "Trading 212 sync failed. Check the connection in Settings."
+        }
+    }
+
     /// While Folync supplies the portfolio the rows on screen are Folync's. A
     /// Trading 212 sync planned against them would find every linked holding
     /// missing and drop its link.
@@ -892,7 +928,21 @@ class DataModel {
         }
     }
 
+    nonisolated static let trading212UnreadPortfolioReason =
+        "Trading 212 sync is paused until the local portfolio has loaded successfully."
+
+    private var localPortfolioReadyForBroker: Bool {
+        !isBackgroundWorkPausedForImport && !portfolioLoadFailed
+            && (!requiresInitialTradeLoad || hasCompletedInitialTradeLoad)
+    }
+
     func syncLinkedTrading212Holdings(reason: String = "manual") async throws -> Trading212BrokerSyncResult {
+        guard localPortfolioReadyForBroker else {
+            return Trading212BrokerSyncResult(
+                updatedCount: 0, deletedCount: 0, missingCount: 0,
+                brokerOnlyCount: 0, skippedReason: Self.trading212UnreadPortfolioReason
+            )
+        }
         guard !isTrading212BrokerSyncInProgress else {
             return Trading212BrokerSyncResult(
                 updatedCount: 0,
@@ -986,6 +1036,7 @@ class DataModel {
         if try await trading212BrokerLinkStore.recordISINs(from: preview.rows) {
             links = try await trading212BrokerLinkStore.loadSnapshot()
         }
+        let syncedAt = trading212Clock()
         let plan = trading212BrokerSyncPlanner.plan(
             existingTrades: realTimeTrades.map(\.trade),
             tradingInfoBySymbol: tradingInfoBySymbol(),
@@ -993,7 +1044,7 @@ class DataModel {
             preview: preview,
             options: Trading212BrokerSyncOptions(deleteMissingLinkedHoldings: settings.deleteMissingLinkedHoldings),
             quarantinedProviderKeys: AliasIdentityMigrationService.quarantinedProviderKeys(),
-            syncedAt: trading212Clock()
+            syncedAt: syncedAt
         )
         // The link store's reads and writes above were suspension points too.
         if let skipped = try trading212SyncSkippedAfterRequest(settings: settings, generation: generation) {
@@ -1001,7 +1052,8 @@ class DataModel {
         }
 
         trading212BrokerValuationSnapshot = plan.valuationSnapshot
-        if !plan.tradeUpdates.isEmpty { lastTrading212LinkedSyncAt = Date() }
+        lastTrading212SyncedAccountKey = preview.account.brokerAccountKey
+        recordTrading212BrokerPriceSyncTimes(plan.tradeUpdates, accountKey: preview.account.brokerAccountKey, at: syncedAt)
         applyTrading212BrokerSyncPlan(plan)
         if !plan.deletedLinkIDs.isEmpty {
             _ = try await trading212BrokerLinkStore.removePositions(ids: plan.deletedLinkIDs)
@@ -1044,6 +1096,64 @@ class DataModel {
         "Trading212|\(settings.environment.rawValue)|\(settings.accountType.rawValue)|"
     }
 
+    /// The view captures this with a preview and supplies it when the user links or imports.
+    /// A settings or credential change invalidates the preview even if the user later switches
+    /// back to the same visible account fields.
+    func trading212PreviewConfigurationGeneration() -> Int {
+        trading212AccountGeneration
+    }
+
+    func isTrading212PreviewCurrent(
+        _ preview: Trading212ImportPreview,
+        generation: Int,
+        credentialFingerprint: String? = nil
+    ) -> Bool {
+        guard generation == trading212AccountGeneration, !isFolyncPortfolioActive,
+              localPortfolioReadyForBroker else { return false }
+        let settings = trading212SettingsStore.load()
+        guard settings.isEnabled,
+              settings.accountType.isSupportedByPublicAPI,
+              preview.account.broker == "Trading212",
+              preview.account.environment == settings.environment,
+              preview.account.accountType == settings.accountType else {
+            return false
+        }
+
+        let configuredLabel = settings.accountLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let expectedLabel = configuredLabel.isEmpty ? settings.accountType.displayName : configuredLabel
+        let accountKeyParts = preview.account.brokerAccountKey.components(separatedBy: "|")
+        guard preview.account.accountLabel == expectedLabel,
+              accountKeyParts.count == 6,
+              accountKeyParts[0] == "Trading212",
+              accountKeyParts[1] == settings.environment.rawValue,
+              accountKeyParts[2] == settings.accountType.rawValue,
+              accountKeyParts[3] == Trading212Hashing.sha256Hex(expectedLabel),
+              accountKeyParts[4] == preview.account.credentialFingerprint,
+              credentialFingerprint.map({ $0 == preview.account.credentialFingerprint }) ?? true else {
+            return false
+        }
+        return true
+    }
+
+    private func requireCurrentTrading212Preview(
+        _ preview: Trading212ImportPreview,
+        generation: Int
+    ) throws {
+        guard isTrading212PreviewCurrent(preview, generation: generation) else {
+            throw BrokerLinkStoreError.previewNotReady(
+                "Trading 212 settings or credentials changed after this preview. Run Preview Import again."
+            )
+        }
+    }
+
+    func linkMatchedTrading212Holdings(
+        from preview: Trading212ImportPreview,
+        expectedConfigurationGeneration: Int
+    ) async throws -> BrokerLinkSaveResult {
+        try requireCurrentTrading212Preview(preview, generation: expectedConfigurationGeneration)
+        return try await trading212BrokerLinkStore.linkMatchedHoldings(from: preview)
+    }
+
     /// Checked after every wait on the broker or the link store, before anything is stored.
     /// Cancellation throws, as it does in the request itself. Otherwise a result that says
     /// why nothing is stored, or nil when the request still applies: Folync is not active,
@@ -1066,6 +1176,7 @@ class DataModel {
         generation: Int
     ) throws -> String? {
         try Task.checkCancellation()
+        guard localPortfolioReadyForBroker else { return Self.trading212UnreadPortfolioReason }
         if isFolyncPortfolioActive { return Self.trading212SkippedForFolyncReason }
         let current = trading212SettingsStore.load()
         guard generation == trading212AccountGeneration,
@@ -1073,6 +1184,7 @@ class DataModel {
               current.accountType.isSupportedByPublicAPI,
               current.environment == settings.environment,
               current.accountType == settings.accountType,
+              current.deleteMissingLinkedHoldings == settings.deleteMissingLinkedHoldings,
               trading212CredentialStore.storageState(environment: current.environment).hasCredentials
         else {
             return Self.trading212AccountChangedReason
@@ -1084,11 +1196,14 @@ class DataModel {
         settings: Trading212StoredSettings,
         generation: Int
     ) throws -> Trading212HoldingReconciliationResult? {
-        guard let reason = try trading212RequestNoLongerApplies(settings: settings, generation: generation) else {
-            return nil
-        }
+        let current = trading212SettingsStore.load()
+        let changed = !current.autoReconcileHoldingsEnabled
+            || current.autoImportBrokerOnlyHoldings != settings.autoImportBrokerOnlyHoldings
+        let reason = try trading212RequestNoLongerApplies(settings: settings, generation: generation)
+        guard changed || reason != nil else { return nil }
         return Trading212HoldingReconciliationResult(
-            syncedCount: 0, importedCount: 0, deletedCount: 0, missingCount: 0, brokerOnlyCount: 0, skippedReason: reason
+            syncedCount: 0, importedCount: 0, deletedCount: 0, missingCount: 0,
+            brokerOnlyCount: 0, skippedReason: reason ?? Self.trading212AccountChangedReason
         )
     }
 
@@ -1097,10 +1212,16 @@ class DataModel {
     /// at once, and the menu bar, the popover and the Overview are told as a sync tells
     /// them; a request in flight stores nothing when it returns.
     func trading212AccountDidChange() {
-        trading212AccountGeneration &+= 1
+        invalidateTrading212PreviewAndMarketSyncContext()
         guard trading212BrokerValuationSnapshot != nil else { return }
         trading212BrokerValuationSnapshot = nil
         tradeContentDidChange.send()
+    }
+
+    private func invalidateTrading212PreviewAndMarketSyncContext() {
+        trading212AccountGeneration &+= 1
+        lastTrading212SyncedAccountKey = nil
+        trading212BrokerPriceSyncTimes.removeAll()
     }
 
     /// Trading 212's settings were saved. Turning it on or off, or choosing another
@@ -1109,7 +1230,14 @@ class DataModel {
     func trading212SettingsDidChange(from previous: Trading212StoredSettings, to current: Trading212StoredSettings) {
         guard previous.isEnabled != current.isEnabled
             || previous.environment != current.environment
-            || previous.accountType != current.accountType else { return }
+            || previous.accountType != current.accountType else {
+            if previous.accountLabel != current.accountLabel {
+                // Labels form part of a preview/link key, but a rename does not change the
+                // account's already-received valuation.
+                invalidateTrading212PreviewAndMarketSyncContext()
+            }
+            return
+        }
         trading212AccountDidChange()
     }
 
@@ -1132,6 +1260,7 @@ class DataModel {
             accountSummary: fetched.summary,
             syncedAt: trading212Clock()
         )
+        lastTrading212SyncedAccountKey = fetched.account.brokerAccountKey
         trading212BrokerValuationSnapshot = snapshot
         // No row changes, so nothing else tells the menu bar, the popover's chart or the
         // Overview that the totals moved; a linked sync tells them by replacing the rows.
@@ -1149,6 +1278,12 @@ class DataModel {
     }
 
     func reconcileTrading212Holdings(reason: String = "manual-reconcile") async throws -> Trading212HoldingReconciliationResult {
+        guard localPortfolioReadyForBroker else {
+            return Trading212HoldingReconciliationResult(
+                syncedCount: 0, importedCount: 0, deletedCount: 0, missingCount: 0,
+                brokerOnlyCount: 0, skippedReason: Self.trading212UnreadPortfolioReason
+            )
+        }
         guard !isTrading212HoldingReconciliationInProgress else {
             return Trading212HoldingReconciliationResult(
                 syncedCount: 0,
@@ -1267,6 +1402,7 @@ class DataModel {
             return result
         }
 
+        let syncedAt = trading212Clock()
         let syncPlan = trading212BrokerSyncPlanner.plan(
             existingTrades: realTimeTrades.map(\.trade),
             tradingInfoBySymbol: tradingInfoBySymbol(),
@@ -1274,28 +1410,31 @@ class DataModel {
             preview: preview,
             options: Trading212BrokerSyncOptions(deleteMissingLinkedHoldings: settings.deleteMissingLinkedHoldings),
             quarantinedProviderKeys: AliasIdentityMigrationService.quarantinedProviderKeys(),
-            syncedAt: trading212Clock()
+            syncedAt: syncedAt
         )
         if let skipped = try trading212ReconciliationSkippedAfterRequest(settings: settings, generation: generation) {
             return skipped
         }
         trading212BrokerValuationSnapshot = syncPlan.valuationSnapshot
-        if !syncPlan.tradeUpdates.isEmpty { lastTrading212LinkedSyncAt = Date() }
+        lastTrading212SyncedAccountKey = preview.account.brokerAccountKey
+        recordTrading212BrokerPriceSyncTimes(
+            syncPlan.tradeUpdates,
+            accountKey: preview.account.brokerAccountKey,
+            at: syncedAt
+        )
         applyTrading212BrokerSyncPlan(syncPlan)
-        if !syncPlan.deletedLinkIDs.isEmpty {
-            _ = try await trading212BrokerLinkStore.removePositions(ids: syncPlan.deletedLinkIDs)
-        }
-
+        // Plan and apply the imports in the same main-actor turn as the
+        // permission check. Link-store I/O must not split those mutations.
         let importPlan = settings.autoImportBrokerOnlyHoldings
             ? trading212BrokerOnlyImportPlanner.plan(
                 existingTrades: realTimeTrades.map(\.trade),
                 existingLinks: links,
                 preview: preview,
                 quarantinedProviderKeys: AliasIdentityMigrationService.quarantinedProviderKeys(),
-                importedAt: Date()
+                importedAt: trading212Clock()
             )
             : Trading212BrokerOnlyImportPlan(records: [], skippedRows: [])
-        let importedAt = Date()
+        let importedAt = trading212Clock()
         for record in importPlan.records {
             realTimeTrades.append(RealTimeTrade(trade: record.trade, realTimeInfo: record.tradingInfo))
             let displayPrice = record.tradingInfo.getCurrentDisplayPrice()
@@ -1308,12 +1447,20 @@ class DataModel {
                 )
             }
         }
+        if !syncPlan.deletedLinkIDs.isEmpty {
+            _ = try await trading212BrokerLinkStore.removePositions(ids: syncPlan.deletedLinkIDs)
+        }
         if !importPlan.records.isEmpty {
             _ = try await trading212BrokerLinkStore.upsertImportedPositions(
                 account: preview.account,
                 positions: importPlan.records.map(\.linkedPosition),
                 linkedAt: importedAt
             )
+            let pricedSymbols = importPlan.records.filter { record in
+                let price = record.tradingInfo.getCurrentDisplayPrice()
+                return price.isFinite && price > 0
+            }.map(\.manualSymbol)
+            recordTrading212BrokerPriceSyncTimes(pricedSymbols, accountKey: preview.account.brokerAccountKey, at: importedAt)
             // The account had nothing linked when it was valued; now its holdings are
             // imported and linked, so the valuation stands beside them as it did before an
             // account-only valuation existed, until the next sync values them one by one.
@@ -1340,9 +1487,14 @@ class DataModel {
         return result
     }
 
-    func importBrokerOnlyTrading212Holdings(from preview: Trading212ImportPreview) async throws -> Trading212BrokerOnlyImportResult {
-        let importedAt = Date()
+    func importBrokerOnlyTrading212Holdings(
+        from preview: Trading212ImportPreview,
+        expectedConfigurationGeneration generation: Int
+    ) async throws -> Trading212BrokerOnlyImportResult {
+        try requireCurrentTrading212Preview(preview, generation: generation)
+        let importedAt = trading212Clock()
         let links = try await trading212BrokerLinkStore.loadSnapshot()
+        try requireCurrentTrading212Preview(preview, generation: generation)
         let plan = trading212BrokerOnlyImportPlanner.plan(
             existingTrades: realTimeTrades.map(\.trade),
             existingLinks: links,
@@ -1361,6 +1513,24 @@ class DataModel {
             )
         }
 
+        let linkResult = try await trading212BrokerLinkStore.upsertImportedPositions(
+            account: preview.account,
+            positions: plan.records.map(\.linkedPosition),
+            linkedAt: importedAt
+        )
+        guard isTrading212PreviewCurrent(preview, generation: generation) else {
+            _ = try? await trading212BrokerLinkStore.removePositions(ids: plan.records.map { $0.linkedPosition.id })
+            throw BrokerLinkStoreError.previewNotReady(
+                "Trading 212 settings or credentials changed during import. No holdings were imported; run Preview Import again."
+            )
+        }
+
+        lastTrading212SyncedAccountKey = preview.account.brokerAccountKey
+        let pricedSymbols = plan.records.filter { record in
+            let price = record.tradingInfo.getCurrentDisplayPrice()
+            return price.isFinite && price > 0
+        }.map(\.manualSymbol)
+        recordTrading212BrokerPriceSyncTimes(pricedSymbols, accountKey: preview.account.brokerAccountKey, at: importedAt)
         for record in plan.records {
             realTimeTrades.append(RealTimeTrade(trade: record.trade, realTimeInfo: record.tradingInfo))
             let displayPrice = record.tradingInfo.getCurrentDisplayPrice()
@@ -1373,12 +1543,6 @@ class DataModel {
                 )
             }
         }
-
-        let linkResult = try await trading212BrokerLinkStore.upsertImportedPositions(
-            account: preview.account,
-            positions: plan.records.map(\.linkedPosition),
-            linkedAt: importedAt
-        )
         persistPortfolioAfterUserEdit(allowEmptyPortfolio: true)
         restartTrading212LinkedSyncScheduler(runImmediately: false, keepBackoff: true)
 
@@ -1396,35 +1560,41 @@ class DataModel {
     func trading212LinkedMarketRefreshPlan() async -> BrokerLinkedMarketRefreshPlan {
         let settings = trading212SettingsStore.load()
         let credentialState = trading212CredentialStore.storageState(environment: settings.environment)
+        let now = trading212Clock()
         guard settings.isEnabled,
               settings.autoSyncEnabled,
-              credentialState.isReadyForBackgroundAccess else {
+              credentialState.isReadyForBackgroundAccess,
+              let activeAccountKey = lastTrading212SyncedAccountKey,
+              activeAccountKey.hasPrefix(Self.trading212AccountKeyPrefix(settings)) else {
             return .empty
         }
-        // Defer to the broker only while its sync is actually updating linked
-        // holdings. If sync stops matching (revoked key, outage), market prices
-        // resume instead of freezing.
-        let freshnessWindow = max(15 * 60, TimeInterval(3 * settings.syncIntervalSeconds))
-        guard let lastSync = lastTrading212LinkedSyncAt,
-              Date().timeIntervalSince(lastSync) < freshnessWindow else {
-            return .empty
-        }
+        // Only prices the broker actually supplied for this account and position
+        // suppress a market quote. Missing positions in a partial feed stay eligible.
+        let freshnessWindow = max(15 * 60, 3 * TimeInterval(settings.syncIntervalSeconds))
+        let generation = trading212AccountGeneration
 
         do {
             let snapshot = try await trading212BrokerLinkStore.loadSnapshot()
-            let accountKeys = Set(snapshot.accounts.filter { $0.broker == "Trading212" }.map(\.brokerAccountKey))
+            guard generation == trading212AccountGeneration,
+                  lastTrading212SyncedAccountKey == activeAccountKey else { return .empty }
             let infoBySymbol = tradingInfoBySymbol()
-            let linkedPositions = snapshot.positions.filter { accountKeys.contains($0.brokerAccountKey) }
             var skipSymbols: Set<String> = []
             var extendedSessionSymbols: Set<String> = []
 
-            for position in linkedPositions {
+            for position in snapshot.positions where position.brokerAccountKey == activeAccountKey {
                 let symbol = position.manualSymbol.uppercased()
                 let tradingInfo = infoBySymbol[symbol]
+                let brokerPriceUpdatedAt = trading212BrokerPriceSyncTimes[activeAccountKey]?[symbol]
+                let brokerPriceIsFresh = brokerPriceUpdatedAt.map { updatedAt in
+                    let age = now.timeIntervalSince(updatedAt)
+                    return age >= 0 && age < freshnessWindow
+                } ?? false
 
-                if BrokerLinkedMarketDataRefreshPolicy.shouldSkipMarketRefresh(
+                if brokerPriceIsFresh,
+                   BrokerLinkedMarketDataRefreshPolicy.shouldSkipMarketRefresh(
                     symbol: position.manualSymbol,
-                    tradingInfo: tradingInfo
+                    tradingInfo: tradingInfo,
+                    now: now
                 ) {
                     skipSymbols.insert(symbol)
                 } else {
@@ -1440,6 +1610,29 @@ class DataModel {
             await logger.warning("Failed to load Trading 212 links for market-refresh skip list: \(LogRedactor.redact(error.localizedDescription))")
             return .empty
         }
+    }
+
+    private func recordTrading212BrokerPriceSyncTimes(
+        _ updates: [Trading212BrokerTradeUpdate],
+        accountKey: String,
+        at syncedAt: Date
+    ) {
+        let pricedSymbols = updates.filter(\.brokerPriceUpdated).map { $0.manualSymbol.uppercased() }
+        recordTrading212BrokerPriceSyncTimes(pricedSymbols, accountKey: accountKey, at: syncedAt)
+    }
+
+    private func recordTrading212BrokerPriceSyncTimes(
+        _ symbols: [String],
+        accountKey: String,
+        at syncedAt: Date
+    ) {
+        let pricedSymbols = symbols.map { $0.uppercased() }
+        guard !pricedSymbols.isEmpty else { return }
+        var accountTimes = trading212BrokerPriceSyncTimes[accountKey, default: [:]]
+        for symbol in pricedSymbols {
+            accountTimes[symbol] = syncedAt
+        }
+        trading212BrokerPriceSyncTimes[accountKey] = accountTimes
     }
 
     /// Price alerts used to be checked only by the market-quote refresh, so
@@ -1489,6 +1682,7 @@ class DataModel {
             let summary = calculateDisplayPortfolioSummary(
                 preferredCurrency: portfolioMenuBarDisplaySettings.currencyCode
             )
+            guard canRecordPortfolioSample(summary) else { return }
             historicalDataManager.recordLivePortfolioSample(
                 totalValue: summary.totalValue,
                 totalGains: summary.totalGain,
@@ -1783,6 +1977,12 @@ class DataModel {
         return freshTrading212BrokerValuationSnapshot() != nil ? .brokerProvided : .localCalculationFallback
     }
 
+    func canRecordPortfolioSample(_ summary: DisplayPortfolioSummary) -> Bool {
+        guard !portfolioLoadFailed, isInitialPortfolioSourceResolved, summary.canRecordValue else { return false }
+        // Local history has no account or scope key. Folync supplies its own series.
+        return !isFolyncPortfolioActive && summary.valuationSource != .folyncProvided
+    }
+
     func calculateDisplayPortfolioSummary(preferredCurrency overrideCurrency: String? = nil) -> DisplayPortfolioSummary {
         if let snapshot = folyncPortfolioSnapshot,
            let totalValue = snapshot.totalValue.value,
@@ -1830,8 +2030,12 @@ class DataModel {
     /// keeps only the first row per symbol (`TradeDataService`), so editors
     /// must flag duplicates before the second row is silently dropped.
     func hasDuplicateSymbol(_ trade: RealTimeTrade) -> Bool {
-        let key = Self.symbolKey(trade.trade.name)
-        guard !key.isEmpty, !isBenchmarkTrade(trade) else { return false }
+        hasDuplicateSymbol(trade, proposed: trade.trade.name)
+    }
+
+    private func hasDuplicateSymbol(_ trade: RealTimeTrade, proposed: String) -> Bool {
+        let key = Self.symbolKey(proposed)
+        guard !key.isEmpty, !isBenchmarkSymbol(key) else { return false }
         return realTimeTrades.contains { other in
             other !== trade && !isBenchmarkTrade(other) && Self.symbolKey(other.trade.name) == key
         }
@@ -1848,10 +2052,46 @@ class DataModel {
             .filter { $0.sourceIdentity == nil }
     }
 
-    /// Preserve provider-owned position valuations in window tables and inspectors.
+    func reloadLinkedHoldingSymbols() async {
+        linkReadGeneration += 1
+        let generation = linkReadGeneration
+        let snapshot = try? await trading212BrokerLinkStore.loadSnapshotPreservingDuplicates()
+        guard generation == linkReadGeneration else { return }
+        linkedHoldingSymbols = snapshot.map { Set($0.positions.map { Self.symbolKey($0.manualSymbol) }) }
+    }
+
+    /// An unreadable link file must not silently turn linked positions into manual ones.
     func positionFinancialFieldsReadOnly(for trade: RealTimeTrade) -> Bool {
         isFolyncPortfolioActive || trade.sourceIdentity != nil
+            || linkedHoldingSymbols?.contains(Self.symbolKey(trade.trade.name)) != false
             || freshTrading212BrokerValuationSnapshot()?.position(for: trade.trade.name) != nil
+    }
+
+    func symbolEditProblem(_ draft: String, for trade: RealTimeTrade) -> String? {
+        let key = Self.symbolKey(draft)
+        guard PythonConfiguration.validateSymbol(key) else {
+            return "Enter a ticker using letters, digits, . ^ = or -. It cannot start with a hyphen."
+        }
+        guard !isBenchmarkSymbol(key) else { return "This symbol is reserved for a benchmark." }
+        guard !hasDuplicateSymbol(trade, proposed: key) else { return "This ticker is already in your portfolio." }
+        guard linkedHoldingSymbols?.contains(key) == false else { return "This ticker belongs to a linked position." }
+        return nil
+    }
+
+    /// Drafts never enter the debounced save or the quit-time flush. Recheck the row,
+    /// ownership and uniqueness together before changing either the ticker or its quote.
+    @discardableResult
+    func commitHoldingSymbol(_ draft: String, for trade: RealTimeTrade) -> Bool {
+        let key = Self.symbolKey(draft)
+        guard !portfolioLoadFailed, realTimeTrades.contains(where: { $0 === trade }),
+              !positionFinancialFieldsReadOnly(for: trade),
+              symbolEditProblem(key, for: trade) == nil else { return false }
+        guard key != trade.trade.name else { return true }
+        trade.trade.name = key
+        trade.realTimeInfo = TradingInfo()
+        persistPortfolioAfterUserEdit()
+        Task { await refreshSymbolsImmediately([key], reason: "holding rename", force: true) }
+        return true
     }
 
     func setPositionMenuBarVisibility(_ visible: Bool, for trade: RealTimeTrade) {
@@ -2103,6 +2343,16 @@ class DataModel {
     }
 
     private func setupPublishers() {
+        NotificationCenter.default.publisher(for: .brokerLinksDidChange)
+            .compactMap { $0.object as? BrokerLinkStore }
+            .sink { [weak self] store in
+                Task { @MainActor [weak self] in
+                    guard let self, store === trading212BrokerLinkStore else { return }
+                    await reloadLinkedHoldingSymbols()
+                }
+            }
+            .store(in: &cancellables)
+
         // Save after array changes and explicit content-edit triggers.
         Publishers.Merge(
             ObservationPublisher.values(self, \.realTimeTrades).map { _ in () },
@@ -2141,6 +2391,10 @@ class DataModel {
         // Filter on main actor to avoid crossing actor boundaries in detached task.
         let tradesToSave = trades.filter { !$0.trade.name.isEmpty && !isBenchmarkTrade($0) }
         let tradeModels = tradesToSave.map { $0.trade }
+        guard Set(tradeModels.map { Self.symbolKey($0.name) }).count == tradeModels.count else {
+            Task { await logger.warning("Skipped portfolio replacement with duplicate symbols") }
+            return
+        }
 
         guard !tradeModels.isEmpty || allowEmptyPortfolio else {
             Task { await logger.debug("Skipped Core Data save because only benchmark/internal rows were present") }
@@ -2185,7 +2439,13 @@ class DataModel {
         }
     }
 
-    func replacePortfolioTrades(_ trades: [Trade], source: String, allowEmptyPortfolio: Bool = false) async throws {
+    /// Returns the SQLite recovery location when the original portfolio was unreadable.
+    func replacePortfolioTrades(
+        _ trades: [Trade], keeping restoreURL: URL, backupService: BackupService = .shared
+    ) async throws -> URL? {
+        guard !requiresInitialTradeLoad || hasCompletedInitialTradeLoad else {
+            throw BackupRestoreError.safetyBackupFailed
+        }
         // While Folync is active the displayed rows are Folync's and the local
         // portfolio is set aside; a restore here would be undone on deactivation.
         guard !isFolyncPortfolioActive else { throw PortfolioRestoreError.folyncPortfolioActive }
@@ -2193,11 +2453,18 @@ class DataModel {
             .filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .filter { !SymbolMetadata.isBenchmarkSymbol($0.name) }
 
-        guard !portfolioTrades.isEmpty || allowEmptyPortfolio || trades.isEmpty else {
+        guard !portfolioTrades.isEmpty || trades.isEmpty else {
             throw PortfolioRestoreError.noRestorablePortfolioTrades
         }
 
+        await flushPendingPersistence()
+        let recoveryCopy = try await backupService.performPreRestoreBackup(
+            trades: localPortfolioTradesForBackup, loadFailed: portfolioLoadFailed, keeping: restoreURL
+        )
+        guard !isFolyncPortfolioActive else { throw PortfolioRestoreError.folyncPortfolioActive }
         try await tradeDataService.saveAllTrades(portfolioTrades)
+        // Also covers an intentional empty restore after an interrupted migration.
+        StockbarRuntimeStorage.userDefaults.set(true, forKey: Self.coreDataPortfolioEstablishedKey)
         if portfolioLoadFailed { aliasIdentityMigrationService.setAsideUnreadablePendingRecovery() }
         portfolioLoadFailed = false
         portfolioLoadFailureDetail = nil
@@ -2218,8 +2485,9 @@ class DataModel {
         saveTradingInfo()
         ensureBenchmarkTracking()
 
-        await logger.info("Replaced portfolio with \(portfolioTrades.count) trades from \(source)")
-        await refreshCriticalSymbols(reason: source)
+        await logger.info("Replaced portfolio with \(portfolioTrades.count) trades from backup")
+        await refreshCriticalSymbols(reason: "backup-restore")
+        return recoveryCopy
     }
 
     private static func loadUserData(decoder: JSONDecoder) -> UserData {
@@ -2384,8 +2652,8 @@ extension RealTimeTrade {
     }
 
     @MainActor
-    private func resolvePreviousCloseFromSnapshots(symbol: String, referenceDate: Date, cutoff: Double, epsilon: Double) -> Double? {
-        let timeZone = TimeZone(identifier: SymbolMetadata.defaultTimezone(for: symbol)) ?? TimeZone.current
+    private func resolvePreviousCloseFromSnapshots(symbol: String, listing: String, referenceDate: Date, cutoff: Double, epsilon: Double) -> Double? {
+        let timeZone = TimeZone(identifier: SymbolMetadata.defaultTimezone(for: listing)) ?? TimeZone.current
         var calendar = Calendar.current
         calendar.timeZone = timeZone
 
@@ -2444,7 +2712,7 @@ extension RealTimeTrade {
                     updatedInfo.marketState = newMarketState
                 } else {
                     // When FMP fallback is used (no market state), infer based on current time
-                    updatedInfo.marketState = inferMarketState(for: self.trade.name)
+                    updatedInfo.marketState = inferMarketState(for: result.providerSymbol ?? self.trade.name)
                 }
 
                 // Also update pre/post market times if available
@@ -2464,7 +2732,8 @@ extension RealTimeTrade {
         }
 
         let symbol = result.symbol
-        let currency = SymbolMetadata.normalizeCurrency(result.currency) ?? SymbolMetadata.defaultCurrency(for: symbol)
+        let listing = result.providerSymbol ?? symbol
+        let currency = SymbolMetadata.normalizeCurrency(result.currency) ?? SymbolMetadata.defaultCurrency(for: listing)
         
         // IMPORTANT: Our Python script already converts pence to pounds for .L stocks
         // So we should NOT do any additional conversion here
@@ -2479,14 +2748,14 @@ extension RealTimeTrade {
             var resolvedPrevClose = finalPrevClose
 
             // UK symbols sometimes return previousClose == currentPrice; fall back to prior-day snapshot if available.
-            if SymbolMetadata.isUKSymbol(symbol),
+            if SymbolMetadata.isUKSymbol(listing),
                finalRegularPrice.isFinite,
                finalRegularPrice > 0,
                resolvedPrevClose.isFinite,
                resolvedPrevClose > 0 {
                 let epsilon = max(0.0001, finalRegularPrice * 0.0001)
                 if abs(resolvedPrevClose - finalRegularPrice) <= epsilon {
-                    if let fallbackPrev = resolvePreviousCloseFromSnapshots(symbol: symbol, referenceDate: Date(), cutoff: finalRegularPrice, epsilon: epsilon) {
+                    if let fallbackPrev = resolvePreviousCloseFromSnapshots(symbol: symbol, listing: listing, referenceDate: Date(), cutoff: finalRegularPrice, epsilon: epsilon) {
                         resolvedPrevClose = fallbackPrev
                         Task { await Logger.shared.info("Resolved prev close from snapshots for \(symbol): \(fallbackPrev)") }
                     }
@@ -2502,7 +2771,8 @@ extension RealTimeTrade {
                 regularMarketPrice: finalRegularPrice,
                 previousClose: resolvedPrevClose,
                 previousCloseDate: resolvedPrevClose == finalPrevClose ? result.previousCloseDate : nil,
-                fetchedAt: Int(result.updateDate(now: Date()).timeIntervalSince1970)
+                fetchedAt: Int(result.updateDate(now: Date()).timeIntervalSince1970),
+                providerSymbol: result.providerSymbol
             )
             updatedInfo.currency = currency // Now always GBP for GBX/GBp or .L stocks that were converted
             
@@ -2541,7 +2811,7 @@ extension RealTimeTrade {
             updatedInfo.marketState = newMarketState
         } else {
             // When FMP fallback is used (no market state), infer based on current time
-            updatedInfo.marketState = inferMarketState(for: self.trade.name)
+            updatedInfo.marketState = inferMarketState(for: result.providerSymbol ?? self.trade.name)
         }
 
         let logger = Logger.shared // Already defined in DataModel, but ok for local scope too

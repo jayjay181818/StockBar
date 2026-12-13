@@ -266,7 +266,7 @@ class StockMenuBarController: NSObject {
     }
     
     private func refreshPortfolio() {
-        Task { await data.refreshAllTrades() }
+        Task { await data.refreshNow() }
     }
     
     private func setupNotifications() {
@@ -329,7 +329,7 @@ class StockMenuBarController: NSObject {
     }
 
     @objc private func refreshRequested(_ notification: Notification) {
-        Task { await data.refreshAllTrades() }
+        Task { await data.refreshNow() }
     }
 
     @objc private func screenParametersChanged(_ notification: Notification) {

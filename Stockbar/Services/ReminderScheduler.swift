@@ -53,6 +53,7 @@ final class ReminderScheduler {
     private let defaults: UserDefaults
     private let now: () -> Date
     private let calendar: Calendar
+    private let isReady: @MainActor () async -> Bool
     private let rows: RowsReader
     private let fetch: Fetch
     private let holdings: HoldingsReader?
@@ -73,6 +74,7 @@ final class ReminderScheduler {
          defaults: UserDefaults = StockbarRuntimeStorage.userDefaults,
          now: @escaping () -> Date = Date.init,
          calendar: Calendar = .autoupdatingCurrent,
+         isReady: @escaping @MainActor () async -> Bool = { true },
          rows: @escaping RowsReader,
          fetch: @escaping Fetch,
          holdings: HoldingsReader? = nil) {
@@ -80,6 +82,7 @@ final class ReminderScheduler {
         self.defaults = defaults
         self.now = now
         self.calendar = calendar
+        self.isReady = isReady
         self.rows = rows
         self.fetch = fetch
         self.holdings = holdings
@@ -173,7 +176,7 @@ final class ReminderScheduler {
         await reconcileNow(settings: settings)
     }
 
-    /// True when it fetched (and so reconciled).
+    /// True when the pass is complete, including when readiness timed out.
     private func dailyFetchNow(settings known: StockbarReminderSettings? = nil) async -> Bool {
         let settings = known ?? StockbarReminderSettings.load(defaults: defaults)
         guard settings.anyOn else { return false }
@@ -183,9 +186,10 @@ final class ReminderScheduler {
            last <= moment, moment.timeIntervalSince(last) < Self.fetchInterval {
             return false
         }
+        guard await isReady() else { return true }
         // Recorded first, so a fetch that fails is not tried again on the next
         // pass: Folync rebuilds its whole report for each call.
-        defaults.set(moment, forKey: Self.lastFetchAttemptKey)
+        defaults.set(now(), forKey: Self.lastFetchAttemptKey)
         await fetch()
         await reconcileNow()
         return true
@@ -202,6 +206,7 @@ final class ReminderScheduler {
 
         var planned: [PlannedReminder] = []
         if settings.anyOn {
+            guard await isReady() else { return }
             let day = FolyncLedgerDay(now(), in: calendar.timeZone)
             // Not ready: planning from nothing would remove every pending reminder.
             guard let upcoming = await rows(day) else { return }
@@ -348,8 +353,12 @@ extension ReminderScheduler {
     /// Folync portfolio that has not been applied yet.
     static func live(dataModel: DataModel) -> ReminderScheduler {
         ReminderScheduler(
+            isReady: { [weak dataModel] in
+                guard let dataModel else { return false }
+                return await portfolioIsReady(dataModel)
+            },
             rows: { [weak dataModel] today in
-                guard let dataModel, await portfolioIsReady(dataModel) else { return nil }
+                guard let dataModel else { return nil }
                 let target = dataModel.preferredCurrency
                 let converter = dataModel.currencyConverter
                 return await StockbarNextUpModel.savedUpcomingRows(
@@ -359,7 +368,7 @@ extension ReminderScheduler {
                 )
             },
             fetch: { [weak dataModel] in
-                guard let dataModel, await portfolioIsReady(dataModel) else { return }
+                guard let dataModel else { return }
                 await fetchUpcoming(.current(dataModel), today: FolyncLedgerDay(Date(), in: .current),
                                     router: FolyncSupplementalCoordinator.shared,
                                     events: InstrumentEventsService.shared,
@@ -377,8 +386,9 @@ extension ReminderScheduler {
     /// (local, Trading 212 or Folync) is settled. The trade load finishes
     /// first, and for a moment a Folync portfolio then reads as another
     /// portfolio. False if that takes longer than `initialLoadWait`.
-    private static func portfolioIsReady(_ dataModel: DataModel) async -> Bool {
-        guard await dataModel.waitForInitialTradeLoad(timeout: initialLoadWait) else { return false }
+    static func portfolioIsReady(_ dataModel: DataModel) async -> Bool {
+        guard await dataModel.waitForInitialTradeLoad(timeout: initialLoadWait),
+              !dataModel.portfolioLoadFailed else { return false }
         let deadline = Date().addingTimeInterval(initialLoadWait)
         while !dataModel.isInitialPortfolioSourceResolved && Date() < deadline {
             do {
@@ -387,7 +397,7 @@ extension ReminderScheduler {
                 return false
             }
         }
-        return dataModel.isInitialPortfolioSourceResolved
+        return dataModel.isInitialPortfolioSourceResolved && !dataModel.portfolioLoadFailed
     }
 
     /// The daily fetch: only what the Calendar's upcoming view asks for,

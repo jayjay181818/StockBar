@@ -178,6 +178,29 @@ final class RecordingNotificationCenter: StockbarNotificationCentering, @uncheck
 
 struct MadeUpNotificationError: Error {}
 
+private actor NotificationAddGate {
+    private var isOpen = false
+    private var hasHeldFirstRequest = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func holdFirstRequest() -> Bool {
+        guard !hasHeldFirstRequest else { return false }
+        hasHeldFirstRequest = true
+        return true
+    }
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters.removeAll()
+    }
+}
+
 /// Which centre the app uses, and what the inert one answers.
 final class NotificationCenterSeamTests: XCTestCase {
     func testATestRunUsesTheInertCentre() {
@@ -345,9 +368,22 @@ final class StockbarNotificationPosterTests: XCTestCase {
 /// asks for permission, and what it records about the answer.
 @MainActor
 final class PriceAlertNotificationTests: XCTestCase {
-    private func makeService(center: RecordingNotificationCenter) -> PriceAlertService {
+    private func makeDefaults() -> UserDefaults {
+        let suite = TestDefaultsSuite.makeName("PriceAlertNotificationTests-")
+        addTeardownBlock { TestDefaultsSuite.remove(suite) }
+        return InMemoryTestDefaults(suiteName: suite)!
+    }
+
+    private func makeService(
+        center: RecordingNotificationCenter,
+        defaults: UserDefaults? = nil,
+        storeLoadStateOverride: CoreDataStoreLoadState? = nil
+    ) -> PriceAlertService {
+        let isolatedDefaults = defaults ?? makeDefaults()
         var dependencies = PriceAlertService.Dependencies()
         dependencies.notificationCenter = { center }
+        dependencies.userDefaults = { isolatedDefaults }
+        dependencies.storeLoadStateOverride = { storeLoadStateOverride }
         return PriceAlertService(fixture: nil, dependencies: dependencies)
     }
 
@@ -475,9 +511,6 @@ final class PriceAlertNotificationTests: XCTestCase {
     func testAMetAlertAsksAndPostsThroughTheSeam() async throws {
         let center = RecordingNotificationCenter()
         let service = makeService(center: center)
-        let defaults = StockbarRuntimeStorage.userDefaults
-        let key = PriceAlertService.lastKnownPricesKey
-        let storedBefore = defaults.object(forKey: key)
         let alert = PriceAlert(symbol: "FAKESEAM", condition: .above, threshold: 150)
         let check = PriceAlertService.PriceCheck(
             symbol: "FAKESEAM", currentPrice: 151.25, previousPrice: 149, currency: "GBP"
@@ -489,7 +522,6 @@ final class PriceAlertNotificationTests: XCTestCase {
         defer {
             service.removeAlert(id: alert.id)
             service.checkAlerts([check])  // Forgets the price of a symbol without alerts.
-            defaults.set(storedBefore, forKey: key)
         }
         await fulfillment(of: [asked], timeout: 5)
         XCTAssertEqual(center.requestedOptions, [[.alert, .sound, .badge]])
@@ -498,6 +530,7 @@ final class PriceAlertNotificationTests: XCTestCase {
         center.onAdd = { posted.fulfill() }
         service.checkAlerts([check])
         await fulfillment(of: [posted], timeout: 5)
+        await service.waitForNotificationPosts()
 
         let request = try XCTUnwrap(center.addedRequests.first)
         XCTAssertEqual(center.addedRequests.count, 1)
@@ -514,9 +547,6 @@ final class PriceAlertNotificationTests: XCTestCase {
         let center = RecordingNotificationCenter()
         center.status = .authorized
         let service = makeService(center: center)
-        let defaults = StockbarRuntimeStorage.userDefaults
-        let key = PriceAlertService.lastKnownPricesKey
-        let storedBefore = defaults.object(forKey: key)
         let first = PriceAlert(symbol: "FAKEONE", condition: .above, threshold: 150)
         let second = PriceAlert(symbol: "FAKETWO", condition: .above, threshold: 150)
         let checks = ["FAKEONE", "FAKETWO"].map {
@@ -528,7 +558,6 @@ final class PriceAlertNotificationTests: XCTestCase {
             service.removeAlert(id: first.id)
             service.removeAlert(id: second.id)
             service.checkAlerts(checks)  // Forgets the prices of symbols without alerts.
-            defaults.set(storedBefore, forKey: key)
         }
 
         // The first post is held back. Unchained, the second would arrive first.
@@ -541,7 +570,202 @@ final class PriceAlertNotificationTests: XCTestCase {
         center.onAdd = { posted.fulfill() }
         service.checkAlerts(checks)
         await fulfillment(of: [posted], timeout: 5)
+        await service.waitForNotificationPosts()
 
         XCTAssertEqual(center.addedRequests.map(\.identifier), [first.id.uuidString, second.id.uuidString])
+    }
+
+    func testNewAboveAndBelowAlertsStartAtTheirOwnPriceWithoutChangingExistingAlerts() async {
+        let center = RecordingNotificationCenter()
+        center.status = .authorized
+        let service = makeService(center: center)
+        let existingAbove = PriceAlert(symbol: "FAKEUP", condition: .above, threshold: 103)
+        let newAbove = PriceAlert(symbol: "FAKEUP", condition: .above, threshold: 100)
+        let existingBelow = PriceAlert(symbol: "FAKEDN", condition: .below, threshold: 97)
+        let newBelow = PriceAlert(symbol: "FAKEDN", condition: .below, threshold: 100)
+        let checks: (Double, Double) -> [PriceAlertService.PriceCheck] = { above, below in
+            [
+                .init(symbol: "FAKEUP", currentPrice: above, previousPrice: .nan, currency: "GBP"),
+                .init(symbol: "FAKEDN", currentPrice: below, previousPrice: .nan, currency: "GBP")
+            ]
+        }
+
+        service.addAlert(existingAbove, initialPrice: 101)
+        service.addAlert(newAbove, initialPrice: 105)
+        service.addAlert(existingBelow, initialPrice: 99)
+        service.addAlert(newBelow, initialPrice: 95)
+        defer {
+            for alert in [existingAbove, newAbove, existingBelow, newBelow] {
+                service.removeAlert(id: alert.id)
+            }
+        }
+
+        service.checkAlerts(checks(105, 95))
+        await service.waitForNotificationPosts()
+        let existingAlertIDs = [existingAbove.id.uuidString, existingBelow.id.uuidString]
+        XCTAssertEqual(center.addedRequests.map(\.identifier), existingAlertIDs)
+
+        service.checkAlerts(checks(105, 95))
+        await service.waitForNotificationPosts()
+        XCTAssertEqual(center.addedRequests.count, 2, "an unchanged price does not immediately fire either new alert")
+
+        service.checkAlerts(checks(99, 101))
+        await service.waitForNotificationPosts()
+        XCTAssertEqual(center.addedRequests.count, 2, "moving to the other side only arms the new alerts")
+
+        service.checkAlerts(checks(101, 99))
+        await service.waitForNotificationPosts()
+        XCTAssertEqual(
+            center.addedRequests.map(\.identifier),
+            [existingAbove.id.uuidString, existingBelow.id.uuidString, newAbove.id.uuidString, newBelow.id.uuidString]
+        )
+    }
+
+    func testFailedAlertPostStaysPendingDeduplicatesAndRetriesUntilAccepted() async {
+        let center = RecordingNotificationCenter()
+        center.status = .authorized
+        let defaults = makeDefaults()
+        let service = makeService(center: center, defaults: defaults)
+        let alert = PriceAlert(symbol: "FAKERETRY", condition: .above, threshold: 150)
+        center.failingIdentifiers = [alert.id.uuidString]
+        service.addAlert(alert, initialPrice: 149)
+        defer { service.removeAlert(id: alert.id) }
+        let crossing = PriceAlertService.PriceCheck(
+            symbol: "FAKERETRY", currentPrice: 151, previousPrice: .nan, currency: "GBP"
+        )
+
+        // Repeated refreshes while the handoff is queued share one in-flight post.
+        service.checkAlerts([crossing])
+        service.checkAlerts([crossing])
+        service.checkAlerts([crossing])
+        await service.waitForNotificationPosts()
+
+        XCTAssertEqual(center.addedRequests.map(\.identifier), [alert.id.uuidString])
+        XCTAssertNil(service.alerts.first(where: { $0.id == alert.id })?.lastTriggered)
+        XCTAssertNotNil(defaults.data(forKey: PriceAlertService.pendingNotificationsKey))
+
+        center.failingIdentifiers = []
+        service.checkAlerts([crossing])
+        await service.waitForNotificationPosts()
+
+        XCTAssertEqual(center.addedRequests.map(\.identifier), [alert.id.uuidString, alert.id.uuidString])
+        XCTAssertNotNil(service.alerts.first(where: { $0.id == alert.id })?.lastTriggered)
+        guard let pendingData = defaults.data(forKey: PriceAlertService.pendingNotificationsKey),
+              let pending = try? JSONSerialization.jsonObject(with: pendingData) as? [String: Any] else {
+            XCTFail("the pending notification ledger should remain readable")
+            return
+        }
+        XCTAssertTrue(pending.isEmpty, "acceptance clears the persisted pending crossing")
+
+        service.checkAlerts([crossing])
+        await service.waitForNotificationPosts()
+        XCTAssertEqual(center.addedRequests.count, 2, "an accepted crossing is not repeated")
+    }
+
+    func testQueuedOldPostCannotConsumeAnEditedAlertsNewCrossing() async {
+        let center = RecordingNotificationCenter()
+        center.status = .authorized
+        let service = makeService(center: center)
+        let slowAlert = PriceAlert(symbol: "FAKESLOW", condition: .above, threshold: 100)
+        let editedAlert = PriceAlert(symbol: "FAKEEDIT", condition: .above, threshold: 100)
+        let slowAlertIdentifier = slowAlert.id.uuidString
+        let gate = NotificationAddGate()
+        let firstPostStarted = expectation(description: "first post is held")
+        center.beforeAdd = { identifier in
+            guard identifier == slowAlertIdentifier, await gate.holdFirstRequest() else { return }
+            firstPostStarted.fulfill()
+            await gate.wait()
+        }
+        service.addAlert(slowAlert, initialPrice: 90)
+        service.addAlert(editedAlert, initialPrice: 90)
+        defer {
+            service.removeAlert(id: slowAlert.id)
+            service.removeAlert(id: editedAlert.id)
+        }
+
+        service.checkAlerts([
+            .init(symbol: "FAKESLOW", currentPrice: 101, previousPrice: .nan, currency: "GBP"),
+            .init(symbol: "FAKEEDIT", currentPrice: 101, previousPrice: .nan, currency: "GBP")
+        ])
+        await fulfillment(of: [firstPostStarted], timeout: 5)
+
+        service.updateAlert(id: editedAlert.id, condition: .above, threshold: 110, initialPrice: 105)
+        service.checkAlerts([
+            .init(symbol: "FAKEEDIT", currentPrice: 111, previousPrice: .nan, currency: "GBP")
+        ])
+        await gate.open()
+        await service.waitForNotificationPosts()
+
+        XCTAssertEqual(center.addedRequests.map(\.identifier), [slowAlert.id.uuidString, editedAlert.id.uuidString])
+        XCTAssertEqual(center.addedRequests.last?.content.body, "Price rose above £110.00. Current: £111.00")
+        XCTAssertNotNil(service.alerts.first(where: { $0.id == editedAlert.id })?.lastTriggered)
+    }
+
+    func testInFlightOldPostCompletionCannotConsumeEditedCrossing() async {
+        let center = RecordingNotificationCenter()
+        center.status = .authorized
+        let service = makeService(center: center)
+        let symbol = "FAKEEDITPOST"
+        let alert = PriceAlert(symbol: symbol, condition: .above, threshold: 100)
+        let alertID = alert.id
+        let alertIdentifier = alertID.uuidString
+        let gate = NotificationAddGate()
+        let oldPostStarted = expectation(description: "old request reached the centre")
+        center.beforeAdd = { identifier in
+            guard identifier == alertIdentifier, await gate.holdFirstRequest() else { return }
+            oldPostStarted.fulfill()
+            await gate.wait()
+        }
+        service.addAlert(alert, initialPrice: 90)
+        defer { service.removeAlert(id: alert.id) }
+
+        service.checkAlerts([
+            .init(symbol: symbol, currentPrice: 101, previousPrice: .nan, currency: "GBP")
+        ])
+        await fulfillment(of: [oldPostStarted], timeout: 5)
+
+        service.updateAlert(id: alert.id, condition: .above, threshold: 110, initialPrice: 105)
+        service.checkAlerts([
+            .init(symbol: symbol, currentPrice: 111, previousPrice: .nan, currency: "GBP")
+        ])
+        await gate.open()
+        await service.waitForNotificationPosts()
+
+        XCTAssertEqual(center.addedRequests.map(\.identifier), [alert.id.uuidString, alert.id.uuidString])
+        XCTAssertEqual(center.addedRequests.map { $0.content.body }, [
+            "Price rose above £100.00. Current: £101.00",
+            "Price rose above £110.00. Current: £111.00"
+        ])
+        XCTAssertNotNil(service.alerts.first(where: { $0.id == alert.id })?.lastTriggered)
+    }
+
+    func testFailedStoreLoadPreservesStoredAlertsAndAlertLedgers() throws {
+        let center = RecordingNotificationCenter()
+        let defaults = makeDefaults()
+        let alert = PriceAlert(symbol: "FAKESTORE", condition: .above, threshold: 100)
+        let legacyAlerts = try JSONEncoder().encode([alert])
+        let pending = try JSONSerialization.data(withJSONObject: [
+            alert.id.uuidString: [
+                "token": UUID().uuidString,
+                "currentPrice": 101.0,
+                "currency": "GBP"
+            ]
+        ])
+        let baselines: [String: Double] = [alert.id.uuidString: 95]
+        defaults.set(legacyAlerts, forKey: "priceAlerts")
+        defaults.set(pending, forKey: PriceAlertService.pendingNotificationsKey)
+        defaults.set(baselines, forKey: PriceAlertService.alertBaselinePricesKey)
+
+        let service = makeService(
+            center: center,
+            defaults: defaults,
+            storeLoadStateOverride: .failedBackup("simulated load failure")
+        )
+
+        XCTAssertTrue(service.alerts.isEmpty, "unavailable Core Data rows are not presented as loaded")
+        XCTAssertTrue(center.isUntouched)
+        XCTAssertEqual(defaults.data(forKey: "priceAlerts"), legacyAlerts)
+        XCTAssertEqual(defaults.data(forKey: PriceAlertService.pendingNotificationsKey), pending)
+        XCTAssertEqual(defaults.dictionary(forKey: PriceAlertService.alertBaselinePricesKey) as? [String: Double], baselines)
     }
 }

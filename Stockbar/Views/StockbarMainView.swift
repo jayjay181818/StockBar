@@ -82,7 +82,7 @@ struct StockbarMainView: View {
         guard !isRefreshing else { return }
         isRefreshing = true
         Task {
-            await dataModel.refreshAllTrades()
+            await dataModel.refreshNow()
             isRefreshing = false
         }
     }
@@ -364,12 +364,40 @@ private struct StockbarHoldingsView: View {
         dataModel.realTimeTrades.filter { !SymbolMetadata.isBenchmarkSymbol($0.trade.name) }
     }
 
-    private var canEditPortfolio: Bool { !dataModel.isFolyncPortfolioActive && !dataModel.portfolioLoadFailed }
+    private var canEditPortfolio: Bool {
+        !dataModel.isFolyncPortfolioActive && !dataModel.portfolioLoadFailed && dataModel.linkedHoldingSymbols != nil
+    }
+
+    private var recoveryBannerMessage: String? {
+        guard dataModel.portfolioLoadFailed else { return nil }
+        let storeState = CoreDataStack.shared.storeLoadState
+        if let guidance = storeState.unavailableStoreRecoveryGuidance {
+            return guidance
+        }
+        switch storeState {
+        case .loaded:
+            return "Stockbar opened the local database but could not read your saved holdings. Editing is paused to protect them. A valid JSON backup can replace the unreadable holdings in this open database."
+        case .notLoaded:
+            return "Stockbar has not finished opening the local database. Editing is paused while the saved holdings are checked."
+        case .failedAndBackedUp, .failedBackup:
+            return nil
+        }
+    }
 
     private var subtitle: String {
         if dataModel.portfolioLoadFailed {
-            return dataModel.portfolioLoadFailureDetail.map { "\($0) Editing is paused to avoid overwriting your saved holdings." }
-                ?? "Your saved holdings could not be loaded, so editing is paused to avoid overwriting them. Restart Stockbar or restore a backup."
+            switch CoreDataStack.shared.storeLoadState {
+            case .failedAndBackedUp, .failedBackup:
+                return "The local database could not be opened. Editing is paused while its files are recovered."
+            case .loaded:
+                return dataModel.portfolioLoadFailureDetail.map { "\($0) Editing is paused to protect your saved holdings." }
+                    ?? "The database opened, but Stockbar could not read your saved holdings. Editing is paused to protect them."
+            case .notLoaded:
+                return "Your saved holdings could not be loaded. Editing is paused while the database is checked."
+            }
+        }
+        if !dataModel.isFolyncPortfolioActive && dataModel.linkedHoldingSymbols == nil {
+            return "Editing is paused until Stockbar can verify your Trading 212 links."
         }
         return dataModel.isFolyncPortfolioActive
             ? "Read-only Folync holdings. Visibility and alerts remain local to Stockbar."
@@ -404,6 +432,14 @@ private struct StockbarHoldingsView: View {
                 }
             }
 
+            if let recoveryBannerMessage {
+                StockbarNotice(message: recoveryBannerMessage)
+                    .accessibilityLabel("Portfolio recovery: \(recoveryBannerMessage)")
+            }
+
+            if let coverage = dataModel.calculateDisplayPortfolioSummary().coverageNotice {
+                StockbarNotice(message: coverage)
+            }
             if currencyConverter.isUsingFallbackRates {
                 // Converted values are estimates until a live FX refresh lands —
                 // never present them as if they were live figures.
@@ -761,7 +797,8 @@ private struct StockbarHoldingsView: View {
     private func remove(id: UUID) {
         // Look the row up by identity: the portfolio may have been replaced
         // between render and confirmation (e.g. a Folync activation).
-        guard let index = dataModel.realTimeTrades.firstIndex(where: { $0.id == id }) else { return }
+        guard canEditPortfolio, let index = dataModel.realTimeTrades.firstIndex(where: { $0.id == id }),
+              !dataModel.positionFinancialFieldsReadOnly(for: dataModel.realTimeTrades[index]) else { return }
         withAnimation(StockbarMotion.animation(StockbarMotion.quick, reduceMotion: reduceMotion)) {
             _ = dataModel.realTimeTrades.remove(at: index)
         }
@@ -829,27 +866,16 @@ private struct HoldingsEditableRow: View {
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var symbolFieldFocused: Bool
-    /// The symbol when its field gained focus, to detect a rename on commit.
-    @State private var symbolAtFocus: String?
+    @State private var symbolDraft: String?
 
-    /// An empty field is still being typed into, so only flag real violations.
-    private var isSymbolAcceptable: Bool {
-        let name = realTimeTrade.trade.name
-        return name.isEmpty || PythonConfiguration.validateSymbol(name)
+    private var symbolBinding: Binding<String> {
+        Binding(get: { symbolDraft ?? realTimeTrade.trade.name },
+                set: { symbolDraft = $0.uppercased() })
     }
 
-    private var isDuplicateSymbol: Bool {
-        dataModel.hasDuplicateSymbol(realTimeTrade)
-    }
-
-    private var symbolHelp: String {
-        if !isSymbolAcceptable {
-            return "Only A–Z, 0–9, . ^ = - are allowed, and a symbol cannot start with '-'"
-        }
-        if isDuplicateSymbol {
-            return "This symbol is already in your portfolio. Only the first row is kept when saved — combine the units into one row."
-        }
-        return "Ticker symbol"
+    private var symbolProblem: String? {
+        guard let symbolDraft else { return nil }
+        return dataModel.symbolEditProblem(symbolDraft, for: realTimeTrade)
     }
 
     /// Every supported currency plus pence; a stored legacy code stays selectable.
@@ -879,40 +905,25 @@ private struct HoldingsEditableRow: View {
             }
             .frame(width: layout.visibleWidth, alignment: .leading)
 
-            if let displayLabel = realTimeTrade.displayLabel, realTimeTrade.sourceIdentity != nil {
-                Text(displayLabel)
+            if financialFieldsReadOnly {
+                Text(realTimeTrade.displayLabel ?? realTimeTrade.trade.name)
                     .lineLimit(2)
                     .frame(width: layout.symbolWidth, alignment: .leading)
+                    .help("This ticker is managed by the portfolio source.")
             } else {
-                TextField("Symbol", text: $realTimeTrade.trade.name)
+                TextField("Symbol", text: symbolBinding)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: layout.symbolWidth)
-                    .holdingsFieldProblem(
-                        isSymbolAcceptable && !isDuplicateSymbol ? nil : symbolHelp,
-                        help: symbolHelp
-                    )
+                    .holdingsFieldProblem(symbolProblem, help: symbolProblem ?? "Ticker symbol")
                     .focused($symbolFieldFocused)
                     .onAppear {
                         if focusSymbolOnAppear { symbolFieldFocused = true }
                     }
-                    .onSubmit { commitSymbolChange() }
+                    .onSubmit { commitSymbolChange(discardInvalid: false) }
                     .onChange(of: symbolFieldFocused) { _, focused in
-                        if focused {
-                            symbolAtFocus = realTimeTrade.trade.name
-                        } else {
-                            commitSymbolChange()
-                        }
+                        if !focused { commitSymbolChange(discardInvalid: true) }
                     }
-                    .onChange(of: realTimeTrade.trade.name) { _, newValue in
-                        // Normalise as the user types so an unusable ticker never
-                        // reaches the Python bridge in the first place.
-                        let normalized = newValue.uppercased()
-                        if normalized != newValue {
-                            realTimeTrade.trade.name = normalized
-                            return
-                        }
-                        dataModel.triggerTradeUpdate()
-                    }
+                    .onDisappear { commitSymbolChange(discardInvalid: true) }
             }
 
             if financialFieldsReadOnly {
@@ -1002,15 +1013,11 @@ private struct HoldingsEditableRow: View {
         }
     }
 
-    /// A renamed holding must not keep showing the previous symbol's price: drop the stale quote
-    /// and ask for a refresh once the edit is committed (Return or focus change).
-    private func commitSymbolChange() {
-        guard let original = symbolAtFocus, original != realTimeTrade.trade.name else { return }
-        symbolAtFocus = realTimeTrade.trade.name
-        guard !realTimeTrade.trade.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        realTimeTrade.realTimeInfo = TradingInfo()
-        dataModel.persistPortfolioAfterUserEdit(allowEmptyPortfolio: true)
-        NotificationCenter.default.post(name: .refreshRequested, object: nil)
+    private func commitSymbolChange(discardInvalid: Bool) {
+        guard let symbolDraft else { return }
+        if dataModel.commitHoldingSymbol(symbolDraft, for: realTimeTrade) || discardInvalid {
+            self.symbolDraft = nil
+        }
     }
 
     private var currencyBinding: Binding<String> {

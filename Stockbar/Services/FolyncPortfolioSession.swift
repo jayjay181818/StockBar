@@ -61,8 +61,8 @@ struct FolyncSessionDependencies {
     var supplementalCoordinator: FolyncSupplementalCoordinator
     var urlSession: URLSession
     var providerPolicy: StockbarProviderAccessPolicy
-    /// The stored token, if it was saved for the server in the saved settings.
-    var loadToken: @Sendable () async -> String?
+    /// Every read is bound to the endpoint captured before the Keychain can suspend.
+    var loadToken: @Sendable (_ baseURL: String) async -> String?
     /// Stores a token for the server at the given base URL.
     var saveToken: @Sendable (_ token: String, _ baseURL: String) throws -> Void
     var hasToken: @Sendable () async -> Bool
@@ -78,9 +78,8 @@ struct FolyncSessionDependencies {
         supplementalCoordinator: .shared,
         urlSession: .shared,
         providerPolicy: .current,
-        loadToken: {
+        loadToken: { baseURL in
             await Task.detached(priority: .userInitiated) {
-                let baseURL = FolyncSettingsStore.shared.load().baseURL
                 FolyncCredentialStore.shared.recordServerIfMissing(baseURL)
                 return try? FolyncCredentialStore.shared.load(for: baseURL)
             }.value
@@ -153,20 +152,22 @@ extension DataModel {
         guard storedFolyncTokenApplies(to: baseURL) else {
             throw FolyncPortfolioSourceError.missingToken
         }
-        if let stored = await folyncSessionDependencies.loadToken()?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !stored.isEmpty {
+        let deps = folyncSessionDependencies
+        let settings = deps.settingsStore.load()
+        let generation = folyncRefreshGeneration
+        let stored = await deps.loadToken(baseURL.absoluteString)
+        guard !Task.isCancelled, generation == folyncRefreshGeneration,
+              deps.settingsStore.load() == settings, storedFolyncTokenApplies(to: baseURL) else {
+            throw CancellationError()
+        }
+        if let stored = stored?.trimmingCharacters(in: .whitespacesAndNewlines), !stored.isEmpty {
             return (stored, false)
         }
         throw FolyncPortfolioSourceError.missingToken
     }
 
     func testFolyncConnection(baseURL: URL, token: String) async throws -> [FolyncPortfolio] {
-        let previousState = folyncConnectionState
-        let previousCapabilities = folyncCapabilities
-        defer {
-            folyncConnectionState = previousState
-            folyncCapabilities = previousCapabilities
-        }
+        // This read-only request must not restore old state over a newer active session.
         let resolved = try await resolveFolyncToken(token, baseURL: baseURL)
         let deps = folyncSessionDependencies
         let source = try FolyncPortfolioSource(
@@ -179,12 +180,7 @@ extension DataModel {
     }
 
     func previewFolyncPortfolio(baseURL: URL, token: String, scopeID: String) async throws -> FolyncPortfolioSnapshot {
-        let previousState = folyncConnectionState
-        let previousCapabilities = folyncCapabilities
-        defer {
-            folyncConnectionState = previousState
-            folyncCapabilities = previousCapabilities
-        }
+        // This read-only request must not restore old state over a newer active session.
         let resolved = try await resolveFolyncToken(token, baseURL: baseURL)
         let deps = folyncSessionDependencies
         let source = try FolyncPortfolioSource(
@@ -238,6 +234,8 @@ extension DataModel {
         folyncNetDepositsCheckedAt = nil
         folyncNetDepositsReadAt = nil
         await deps.supplementalCoordinator.clearInMemoryState()
+        // Invalidate any timer refresh started while the old settings were still visible.
+        currencyConverter.deactivateFolyncOverlay()
         deps.settingsStore.save(FolyncStoredSettings(
             isEnabled: true,
             baseURL: baseURL.absoluteString,
@@ -324,7 +322,7 @@ extension DataModel {
                   self.folyncConnectionState == .notConfigured else { return }
             self.folyncConnectionState = .waitingForKeychain
         }
-        _ = await deps.loadToken()
+        _ = await deps.loadToken(deps.settingsStore.load().baseURL)
         notice.cancel()
         if generation == folyncRefreshGeneration, folyncConnectionState == .waitingForKeychain {
             folyncConnectionState = .connecting
@@ -380,20 +378,42 @@ extension DataModel {
         return folyncBackoffUntil > Date()
     }
 
-    private func refreshFolyncPortfolio(allowCatchUp: Bool) async {
-        // Manual and scheduled refreshes share the same in-flight request.
-        if let task = folyncRefreshTask {
-            await task.value
-            return
+    /// The general refresh control respects the provider's retry interval. Only the
+    /// dedicated connection control explicitly resets a backoff.
+    func checkFolyncForManualRefresh() async -> String {
+        let settings = folyncSessionDependencies.settingsStore.load()
+        guard settings.isEnabled, let url = URL(string: settings.baseURL) else {
+            return "Folync is not configured."
         }
+        guard ConnectivityMonitor.shared.isConnected || FolyncRefreshSchedule.isLoopback(url) else {
+            return "Folync is offline."
+        }
+        let generation = folyncRefreshGeneration
+        let paused = await folyncSessionDependencies.supplementalCoordinator.isBackingOff()
+        guard isFolyncSessionCurrent(generation: generation, settings: settings) else {
+            return "Folync refresh cancelled."
+        }
+        guard !isFolyncBackingOff, !paused else { return "Folync is waiting for the retry interval." }
+        let succeeded = await refreshFolyncPortfolio(allowCatchUp: false)
+        guard isFolyncSessionCurrent(generation: generation, settings: settings) else {
+            return "Folync refresh cancelled."
+        }
+        if succeeded { return "Folync portfolio checked." }
+        return folyncPortfolioSnapshot == nil ? "Folync refresh failed." : "Folync refresh failed. Showing saved values."
+    }
+
+    @discardableResult
+    private func refreshFolyncPortfolio(allowCatchUp: Bool) async -> Bool {
+        // Manual and scheduled refreshes share both the request and its outcome.
+        if let task = folyncRefreshTask { return await task.value }
         let deps = folyncSessionDependencies
         let settings = deps.settingsStore.load()
-        guard settings.isEnabled, let baseURL = URL(string: settings.baseURL) else { return }
+        guard settings.isEnabled, let baseURL = URL(string: settings.baseURL) else { return false }
         let generation = folyncRefreshGeneration
         let requestID = UUID()
         folyncRefreshRequestID = requestID
         let task = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self else { return false }
             defer {
                 if folyncRefreshRequestID == requestID {
                     folyncRefreshTask = nil
@@ -401,8 +421,8 @@ extension DataModel {
                 }
             }
             let startedAt = Date()
-            let token = await deps.loadToken()
-            guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return }
+            let token = await deps.loadToken(settings.baseURL)
+            guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
             var succeeded = false
             if let token, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 succeeded = await refreshFolyncPortfolio(
@@ -415,7 +435,7 @@ extension DataModel {
                 markFolyncRefreshFailure(FolyncPortfolioSourceError.missingToken)
                 noteFolyncPollFailure(FolyncPortfolioSourceError.missingToken)
             }
-            guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return }
+            guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
             let completedAt = Date()
             if succeeded { folyncLastCheckedAt = completedAt }
             let providerSyncAt = folyncPortfolioSnapshot?.freshness.sources.provider.lastSuccessfulSyncAt
@@ -429,9 +449,10 @@ extension DataModel {
             scheduleFolyncCheck(at: next, isCatchUp: catchUp)
             await logFolyncPollOutcome(succeeded: succeeded, next: next)
             await Logger.shared.debug("Folync poll: success=\(succeeded), providerSync=\(providerSyncAt?.ISO8601Format() ?? "unknown"), next=\(next.ISO8601Format()), catchUp=\(catchUp), backoff=\(isFolyncBackingOff)")
+            return succeeded
         }
         folyncRefreshTask = task
-        await task.value
+        return await task.value
     }
 
     private func noteFolyncPollFailure(_ error: Error) {
@@ -580,7 +601,8 @@ extension DataModel {
             restoreFolyncBenchmarkOverlays()
             folyncSupplementalStatuses.removeValue(forKey: .benchmarkMarketData)
         }
-        if previous.exchangeRates && !supplemental.exchangeRates {
+        if previous.exchangeRates != supplemental.exchangeRates ||
+            (supplemental.exchangeRates && previous.allowLegacyFallback != supplemental.allowLegacyFallback) {
             currencyConverter.deactivateFolyncOverlay()
             folyncSupplementalStatuses.removeValue(forKey: .exchangeRates)
         }

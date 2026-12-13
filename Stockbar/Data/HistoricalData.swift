@@ -184,6 +184,9 @@ struct HistoricalPortfolioSnapshot: Codable, Identifiable, Sendable {
     let totalCost: Double // Initial investment amount
     let currency: String
     let portfolioComposition: PositionSnapshots // Track individual positions
+    // Recalculations fill the in-memory chart only. Treat all previously stored
+    // rows as recorded because older data does not identify estimates.
+    var isReconstructed = false
 
     private enum CodingKeys: String, CodingKey {
         case date, totalValue, totalGains, totalCost, currency, portfolioComposition

@@ -54,11 +54,6 @@ extension HistoricalDataManager {
         series.append(snapshot)
     }
 
-    /// Recorded snapshots are the record of what the portfolio was actually
-    /// worth, so a recalculation only fills calendar days that have none. It
-    /// must never replace them: it is limited by the price history available
-    /// and works from today's holdings, and replacing recorded days with it
-    /// threw away intraday history and real past values.
     /// Days of portfolio history kept in memory at full resolution.
     nonisolated static let fullResolutionPortfolioDays = 90
 
@@ -89,13 +84,26 @@ extension HistoricalDataManager {
         return result
     }
 
+    /// Keep every recorded intraday observation. A later backfill can improve
+    /// estimates, but only for days it actually recomputed.
     nonisolated static func mergePortfolioHistory(
         existing: [HistoricalPortfolioSnapshot],
         recalculated: [HistoricalPortfolioSnapshot],
         calendar: Calendar = .current
     ) -> [HistoricalPortfolioSnapshot] {
-        let recordedDays = Set(existing.map { calendar.startOfDay(for: $0.date) })
-        let fills = recalculated.filter { !recordedDays.contains(calendar.startOfDay(for: $0.date)) }
-        return (existing + fills).sorted { $0.date < $1.date }
+        let recordedDays = Set(existing.compactMap { point in
+            point.isReconstructed ? nil : calendar.startOfDay(for: point.date)
+        })
+        let recomputedDays = Set(recalculated.map { calendar.startOfDay(for: $0.date) })
+        var merged = existing.filter { point in
+            guard point.isReconstructed else { return true }
+            let day = calendar.startOfDay(for: point.date)
+            return !recordedDays.contains(day) && !recomputedDays.contains(day)
+        }
+        for var point in recalculated where !recordedDays.contains(calendar.startOfDay(for: point.date)) {
+            point.isReconstructed = true
+            merged.append(point)
+        }
+        return merged.sorted { $0.date < $1.date }
     }
 }

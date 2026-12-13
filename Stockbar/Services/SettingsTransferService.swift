@@ -438,6 +438,9 @@ final class SettingsTransferService: Sendable {
                 rollback.restoreStoreFrom = safetyCopyURL
                 try CoreDataStoreTransfer.copyStore(from: stagedStoreURL, to: liveStoreURL, model: host.transferModel)
                 try Self.writeFile(prepared.brokerLinks, to: dependencies.brokerLinksURL)
+                // A full import supersedes legacy trades even when the imported
+                // store is empty and an older export omitted its marker.
+                defaults.set(true, forKey: CoreDataPortfolioMigrationSafety.establishedKey)
             }
         } catch {
             let restoredEverything = restore(rollback, liveStoreURL: liveStoreURL)

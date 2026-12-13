@@ -111,6 +111,11 @@ enum FolyncCredentialStoreError: Error, LocalizedError, Equatable {
     }
 }
 
+protocol FolyncCredentialAccess: Sendable {
+    func recordServerIfMissing(_ baseURL: String)
+    func load(for baseURL: String) throws -> String
+}
+
 /// Keeps the Folync client token in the Keychain together with the server it
 /// was saved for, in the item all credentials share (`CredentialVault`). The
 /// token is only handed out for that server, so changing the endpoint (in
@@ -119,7 +124,7 @@ enum FolyncCredentialStoreError: Error, LocalizedError, Equatable {
 ///
 /// Calls other than `hasToken()` can wait on a Keychain prompt; make them off
 /// the main actor.
-final class FolyncCredentialStore: Sendable {
+final class FolyncCredentialStore: FolyncCredentialAccess {
     static let shared = FolyncCredentialStore()
     private static let tokenKey = "folync.token"
     private static let serverKey = "folync.server"
@@ -176,8 +181,14 @@ final class FolyncCredentialStore: Sendable {
 
     /// The stored token, if it was saved for the server at `baseURL`.
     func load(for baseURL: String) throws -> String {
-        let token = try load()
-        guard let wanted = Self.server(of: baseURL), try savedServer() == wanted else {
+        guard let wanted = Self.server(of: baseURL) else {
+            throw FolyncCredentialStoreError.savedForAnotherServer
+        }
+        let credentials = try values()
+        guard let token = credentials[Self.tokenKey] else {
+            throw FolyncCredentialStoreError.missingToken
+        }
+        guard credentials[Self.serverKey] == wanted else {
             throw FolyncCredentialStoreError.savedForAnotherServer
         }
         return token
@@ -225,11 +236,16 @@ final class FolyncCredentialStore: Sendable {
     private static let keys = [tokenKey, serverKey]
 
     private func value(_ key: String) throws -> String? {
+        try values()[key]
+    }
+
+    /// Reads the token and its server association from one vault snapshot.
+    private func values() throws -> [String: String] {
         try keychain {
             try vault.importLegacy(into: Self.keys) {
                 [.text(legacyToken, key: Self.tokenKey), .text(legacyServer, key: Self.serverKey)]
             }
-            return try vault.values()[key]
+            return try vault.values()
         }
     }
 

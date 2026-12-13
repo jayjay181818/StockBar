@@ -37,6 +37,31 @@ class CacheCoordinatorTests: XCTestCase {
         return CacheCoordinator(defaults: defaults)
     }
 
+    func testLargeMixedBatchPersistsOnceAndRestoresBreakerState() async throws {
+        let store = try XCTUnwrap(defaults as? InMemoryTestDefaults)
+        let now = Date()
+        let symbols = (0..<100).map { "S\($0)" }
+        for _ in 0..<4 {
+            await cacheCoordinator.recordBatch(successful: [], failed: ["S0", "BAD"], at: now)
+        }
+        let before = store.writeCount
+        await cacheCoordinator.recordBatch(successful: symbols, failed: ["BAD", "RETRY"], at: now)
+        XCTAssertEqual(store.writeCount - before, 1)
+        let restored = makeCoordinator()
+        let suspended = await restored.isSuspended(symbol: "BAD", at: now)
+        let due = await restored.shouldRetry(symbol: "RETRY", at: now.addingTimeInterval(60))
+        let successFailures = await restored.getLastFailedFetch(for: "S0")
+        XCTAssertTrue(suspended)
+        XCTAssertTrue(due)
+        XCTAssertNil(successFailures)
+        for symbol in symbols {
+            let needsRefresh = await restored.shouldRefresh(symbol: symbol, at: now)
+            XCTAssertFalse(needsRefresh, symbol)
+        }
+        await restored.recordBatch(successful: [], failed: [], at: now)
+        XCTAssertEqual(store.writeCount - before, 1)
+    }
+
     // MARK: - Cache Status Tests
 
     func testNeverFetchedStatus() async {
