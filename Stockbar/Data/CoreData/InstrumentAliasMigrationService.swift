@@ -45,7 +45,7 @@ struct InstrumentAliasRepairPlanner {
             let linkedTrades = symbols.compactMap { tradesBySymbol[$0] }
             guard linkedTrades.count == Set(symbols).count,
                   economicallyEquivalent(linkedTrades) else {
-                quarantined.insert(survivor.id)
+                quarantined.insert(survivor.quarantineKey)
                 continue
             }
             let survivorSymbol = symbols
@@ -166,7 +166,7 @@ struct InstrumentAliasRepairPlanner {
         quarantined: Set<String>
     ) -> BrokerLinkStoreSnapshot {
         let positions = Dictionary(grouping: snapshot.positions, by: \.id).values.flatMap { group -> [BrokerLinkedPosition] in
-            guard let first = group.first, !quarantined.contains(first.id), group.count > 1 else { return group }
+            guard let first = group.first, !quarantined.contains(first.quarantineKey), group.count > 1 else { return group }
             let earliest = group.min { $0.linkedAt < $1.linkedAt }!
             let latest = group.max { $0.updatedAt < $1.updatedAt }!
             return [BrokerLinkedPosition(

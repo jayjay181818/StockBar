@@ -620,14 +620,8 @@ struct StockbarSettingsView: View {
         isRefreshingNow = true
         nowStatus = nil
         Task {
-            await dataModel.refreshAllTrades()
+            nowStatus = await dataModel.refreshNow()
             isRefreshingNow = false
-            let time = Date().formatted(date: .omitted, time: .shortened)
-            if let problem = dataModel.quoteRefreshStatus.problemSummary {
-                nowStatus = "Refresh at \(time) had a problem: \(problem)"
-            } else {
-                nowStatus = "Prices refreshed at \(time)."
-            }
         }
     }
 

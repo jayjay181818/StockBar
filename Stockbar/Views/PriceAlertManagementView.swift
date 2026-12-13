@@ -454,7 +454,12 @@ struct AddPriceAlertView: View {
         }
 
         if let editing {
-            alertService.updateAlert(id: editing.id, condition: selectedCondition, threshold: threshold)
+            alertService.updateAlert(
+                id: editing.id,
+                condition: selectedCondition,
+                threshold: threshold,
+                initialPrice: currentPrice
+            )
             isPresented = false
             return
         }
@@ -466,7 +471,7 @@ struct AddPriceAlertView: View {
             isEnabled: true
         )
 
-        alertService.addAlert(alert)
+        alertService.addAlert(alert, initialPrice: currentPrice)
         isPresented = false
     }
 }

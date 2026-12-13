@@ -134,6 +134,7 @@ final class SettingsTransferTests: XCTestCase {
         XCTAssertEqual(try target.store?.count("PriceSnapshotEntity"), 4)
         XCTAssertTrue(target.store?.writesSuspended == true, "The replaced store stays read-only until relaunch")
         XCTAssertEqual(try Data(contentsOf: target.brokerLinksURL), brokerLinks)
+        XCTAssertTrue(target.defaults.bool(forKey: DataModel.coreDataPortfolioEstablishedKey))
         XCTAssertEqual(target.defaults.integer(forKey: "coreDataMigrationVersion"), 3)
         XCTAssertEqual(target.defaults.integer(forKey: "ohlc.pence-rescale.version"), 1)
         XCTAssertEqual(target.defaults.stringArray(forKey: "stockDisplayOrder"), ["AAPL", "VOD.L", "MSFT"])
@@ -827,7 +828,7 @@ private struct SharedTestDefaults: @unchecked Sendable {
 
 /// A SQLite store opened the way `CoreDataStack` opens the real one, using
 /// the app's already-loaded model so entity classes are not registered twice.
-private final class TemporaryStoreHost: SettingsTransferStoreHost, @unchecked Sendable {
+final class TemporaryStoreHost: SettingsTransferStoreHost, @unchecked Sendable {
     let container: NSPersistentContainer
     private let lock = NSLock()
     private var suspended = false

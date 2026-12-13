@@ -1401,6 +1401,47 @@ final class FolyncPortfolioSourceTests: XCTestCase {
     }
 
     @MainActor
+    func testQuoteAppliesOnlyToLocalWatchlistEvenWhenProviderRowsAppearDuringFetch() async throws {
+        let suite = TestDefaultsSuite.makeName("QuoteOwnership-")
+        defer { TestDefaultsSuite.remove(suite) }
+        let model = DataModel(
+            currencyConverter: CurrencyConverter(refreshOnInit: false, loadHistoryOnInit: false),
+            startRuntimeServices: false
+        )
+        let watch = emptyRealTimeTrade()
+        watch.trade.name = "VOD"
+        watch.trade.isWatchlistOnly = true
+        let snapshot = try FolyncPortfolioDecoder().decodeSnapshot(Data(snapshotJSON.utf8))
+        model.realTimeTrades = [watch]
+        let network = FakeQuoteNetwork(results: [
+            StockFetchResult(currency: "USD", symbol: "VOD", shortName: "Vodafone", regularMarketTime: 1_700_000_000,
+                             exchangeTimezoneName: "America/New_York", regularMarketPrice: 115,
+                             regularMarketPreviousClose: 101, displayPrice: 115)
+        ], onRequest: {
+            model.folyncPortfolioSnapshot = snapshot
+            model.realTimeTrades = makeFolyncPortfolioTrades(snapshot: snapshot, preserving: [watch], overlays: [:])
+        })
+        guard let defaults = InMemoryTestDefaults(suiteName: suite) else { return XCTFail("Cannot create test defaults") }
+        let service = RefreshService(networkService: network, cacheCoordinator: CacheCoordinator(defaults: defaults),
+                                     isConnected: { true })
+        service.setDataModel(model)
+        for _ in 0..<2 {
+            let result = await service.performRefreshAllTrades(limitedTo: ["VOD"], force: true)
+            XCTAssertEqual(result, .completed(updated: 1, cached: 0, failed: 0))
+            XCTAssertEqual(model.quoteRefreshStatus.attemptedCount, 1)
+            let provider = try XCTUnwrap(model.realTimeTrades.first)
+            XCTAssertNotNil(provider.sourceIdentity)
+            XCTAssertEqual(provider.realTimeInfo.currentPrice, 3)
+            XCTAssertEqual(model.calculateDisplayPortfolioSummary().dayGain, 100)
+            XCTAssertEqual(provider.realTimeInfo.currency, "GBP")
+            XCTAssertEqual(watch.realTimeInfo.currentPrice, 115)
+            XCTAssertEqual(watch.realTimeInfo.currency, "USD")
+        }
+        let requests = await network.requestedSymbols
+        XCTAssertEqual(requests, [["VOD"], ["VOD"]])
+    }
+
+    @MainActor
     func testSlowKeychainReadIsReportedAsWaitingForKeychainAccess() async throws {
         let env = try makeIsolatedSessionEnvironment()
         defer { env.cleanup() }
@@ -1408,7 +1449,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         let (prompt, answer) = AsyncStream<Void>.makeStream()
         var dependencies = env.dependencies
         dependencies.keychainWaitNoticeDelay = 0.01
-        dependencies.loadToken = {
+        dependencies.loadToken = { _ in
             for await _ in prompt { break }
             return "test-token"
         }
@@ -1472,6 +1513,89 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         _ = await reading.value
     }
 
+    func testSupplementalCredentialReadUsesCapturedEndpointAndDiscardsSupersededConfiguration() async throws {
+        let suiteName = TestDefaultsSuite.makeName("FolyncCredentialBinding-")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
+        addTeardownBlock { TestDefaultsSuite.remove(suiteName) }
+        let settingsStore = FolyncSettingsStore(defaults: defaults)
+        let oldEndpoint = "https://old-folync.test"
+        let newEndpoint = "https://new-folync.test"
+        func settings(_ endpoint: String) -> FolyncStoredSettings {
+            FolyncStoredSettings(
+                isEnabled: true, baseURL: endpoint, scopeID: "all", pollingIntervalSeconds: 60
+            )
+        }
+        settingsStore.save(settings(oldEndpoint))
+
+        let cacheDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("folync-credential-binding-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        stub.handler = { request in Self.httpResponse(request, status: 404, body: "{}") }
+
+        let credentialReadStarted = expectation(description: "Credential lookup started for the captured endpoint")
+        let continueCredentialRead = DispatchSemaphore(value: 0)
+        let credentials = FolyncCredentialStoreStub { endpoint in
+            if endpoint == oldEndpoint {
+                credentialReadStarted.fulfill()
+                continueCredentialRead.wait()
+                return "old-endpoint-token"
+            }
+            return "new-endpoint-token"
+        }
+        let coordinator = FolyncSupplementalCoordinator(
+            settingsStore: settingsStore,
+            credentialStore: credentials,
+            cache: FolyncSupplementalCache(directory: cacheDirectory),
+            session: Self.stubSession(),
+            providerPolicy: Self.testProviderPolicy
+        )
+
+        let oldOperation = Task { await coordinator.capabilitiesForCurrentSettings() }
+        await fulfillment(of: [credentialReadStarted], timeout: 2)
+        settingsStore.save(settings(newEndpoint))
+        continueCredentialRead.signal()
+
+        let oldResult = await oldOperation.value
+        XCTAssertNil(oldResult, "A token read for the old connection must be discarded")
+        XCTAssertTrue(stub.requests.isEmpty, "The superseded connection must not start an HTTP request")
+
+        _ = await coordinator.capabilitiesForCurrentSettings()
+        XCTAssertEqual(credentials.requestedEndpoints, [oldEndpoint, newEndpoint])
+        let request = try XCTUnwrap(stub.requests.first)
+        XCTAssertEqual(request.url?.host, "new-folync.test")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer new-endpoint-token")
+    }
+
+    @MainActor
+    func testPreviewDiscardsAStoredTokenReadOvertakenByAnEndpointChange() async throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        let store = env.settingsStore
+        let original = "https://old-folync.test"
+        store.save(FolyncStoredSettings(isEnabled: true, baseURL: original, scopeID: "all", pollingIntervalSeconds: 60))
+        var deps = env.dependencies
+        deps.loadToken = { endpoint in
+            XCTAssertEqual(endpoint, original)
+            var replacement = store.load()
+            replacement.baseURL = "https://new-folync.test"
+            store.save(replacement)
+            return "test-token"
+        }
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        stub.handler = { request in Self.httpResponse(request, status: 404, body: "{}") }
+        let model = makeTestDataModel(dependencies: deps)
+        do {
+            _ = try await model.previewFolyncPortfolio(
+                baseURL: XCTUnwrap(URL(string: original)), token: "", scopeID: "all"
+            )
+            XCTFail("The superseded preview should have been cancelled")
+        } catch is CancellationError {}
+        XCTAssertTrue(stub.requests.isEmpty)
+    }
+
     @MainActor
     func testFastKeychainReadDoesNotShowTheWaitingNotice() async throws {
         let env = try makeIsolatedSessionEnvironment()
@@ -1484,6 +1608,30 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         try await Task.sleep(nanoseconds: 20_000_000)
 
         XCTAssertEqual(dataModel.folyncConnectionState, .notConfigured)
+    }
+
+    @MainActor
+    func testManualRefreshChecksFolyncAndRespectsBackoff() async throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        let body = versionTwoSnapshotJSON
+        stub.handler = { request in
+            Self.httpResponse(request, status: 200, body: body, etag: "\"new\"")
+        }
+        env.settingsStore.save(FolyncStoredSettings(isEnabled: true, baseURL: "https://folync.example.invalid",
+                                                   scopeID: "all", pollingIntervalSeconds: 60))
+        let model = makeTestDataModel(dependencies: env.dependencies)
+        defer { model.deactivateFolyncPortfolio() }
+        let message = await model.refreshNow()
+        XCTAssertEqual(message, "Folync portfolio checked.")
+        XCTAssertEqual(model.folyncPortfolioSnapshot?.scope.id, "all")
+        XCTAssertEqual(stub.requests.filter { $0.url?.path.contains("/snapshot") == true }.count, 1)
+        model.folyncBackoffUntil = Date().addingTimeInterval(120)
+        let paused = await model.refreshNow()
+        XCTAssertTrue(paused.contains("retry interval"))
+        XCTAssertEqual(stub.requests.filter { $0.url?.path.contains("/snapshot") == true }.count, 1)
     }
 
     @MainActor
@@ -2319,7 +2467,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
             supplementalCoordinator: coordinator,
             urlSession: Self.stubSession(),
             providerPolicy: Self.testProviderPolicy,
-            loadToken: { storedToken },
+            loadToken: { _ in storedToken },
             saveToken: { _, _ in },
             hasToken: { !storedToken.isEmpty }
         )
@@ -3700,6 +3848,29 @@ private final class FolyncHTTPStub: @unchecked Sendable {
         }
         guard let handler else { throw URLError(.badServerResponse) }
         return try handler(request)
+    }
+}
+
+private final class FolyncCredentialStoreStub: FolyncCredentialAccess, @unchecked Sendable {
+    typealias LoadHandler = @Sendable (String) throws -> String
+
+    private let lock = NSLock()
+    private let loadHandler: LoadHandler
+    private var storedEndpoints: [String] = []
+
+    init(loadHandler: @escaping LoadHandler) {
+        self.loadHandler = loadHandler
+    }
+
+    var requestedEndpoints: [String] {
+        lock.withLock { storedEndpoints }
+    }
+
+    func recordServerIfMissing(_ baseURL: String) {}
+
+    func load(for baseURL: String) throws -> String {
+        lock.withLock { storedEndpoints.append(baseURL) }
+        return try loadHandler(baseURL)
     }
 }
 
@@ -5197,5 +5368,218 @@ extension FolyncPortfolioSourceTests {
             changed[keyPath: keyPath] = true
             XCTAssertFalse(base.hasSameMarketDataRoutes(as: changed), "\(keyPath)")
         }
+    }
+}
+
+extension FolyncPortfolioSourceTests {
+    func testMissingCredentialsRespectFallbackAndLocalWatchlist() async throws {
+        let suite = TestDefaultsSuite.makeName("MissingMarketCredentials")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
+        defer { TestDefaultsSuite.remove(suite) }
+        let store = FolyncSettingsStore(defaults: defaults)
+        var settings = marketRoutingSettings()
+        store.save(settings)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        stub.handler = { request in Self.httpResponse(request, status: 200, body: Self.capabilitiesJSON) }
+        let coordinator = FolyncSupplementalCoordinator(
+            settingsStore: store, cache: FolyncSupplementalCache(directory: directory),
+            session: Self.stubSession(), providerPolicy: Self.testProviderPolicy,
+            tokenProvider: { throw FolyncCredentialStoreError.missingToken }
+        )
+        try await assertMarketRoutesUnavailable(coordinator)
+        XCTAssertTrue(stub.requests.isEmpty)
+
+        _ = try await coordinator.fetchCapabilities(baseURL: XCTUnwrap(URL(string: settings.baseURL)), token: "fixture")
+        try await assertMarketRoutesUnavailable(coordinator)
+        guard case .legacy = try await coordinator.routeOHLC(symbol: "AAPL", period: "1mo", interval: "1d"),
+              case .legacy = await coordinator.routeLineHistory(symbol: "AAPL", range: "1mo") else {
+            return XCTFail("A known local watchlist symbol must stay local")
+        }
+        settings.supplemental.allowLegacyFallback = true
+        store.save(settings)
+        guard case .legacy = try await coordinator.routeOHLC(symbol: "DEMX", period: "1mo", interval: "1d"),
+              case .legacy = await coordinator.routeLineHistory(symbol: "DEMX", range: "1mo"),
+              case .legacy = await coordinator.routeFX() else {
+            return XCTFail("Explicit fallback must remain available")
+        }
+        XCTAssertEqual(stub.requests.count, 1)
+    }
+
+    func testSupersededCredentialReadsCannotStartLegacyMarketRoutes() async throws {
+        let suite = TestDefaultsSuite.makeName("SupersededMarketCredentials")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
+        defer { TestDefaultsSuite.remove(suite) }
+        let store = FolyncSettingsStore(defaults: defaults)
+        let settings = marketRoutingSettings()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        stub.handler = { request in Self.httpResponse(request, status: 404, body: "{}") }
+        for route in [FolyncSupplementalRoute.candlestickCharts, .historicalLineCharts, .exchangeRates] {
+            store.save(settings)
+            let waiting = expectation(description: "Waiting for credentials")
+            let release = DispatchSemaphore(value: 0)
+            let coordinator = FolyncSupplementalCoordinator(
+                settingsStore: store, cache: FolyncSupplementalCache(directory: directory),
+                session: Self.stubSession(), providerPolicy: Self.testProviderPolicy,
+                tokenProvider: {
+                    waiting.fulfill()
+                    release.wait()
+                    return "fixture"
+                }
+            )
+            let operation = Task { () throws -> Bool in
+                switch route {
+                case .candlestickCharts:
+                    if case .unavailable = try await coordinator.routeOHLC(symbol: "DEMX", period: "1mo", interval: "1d") { return true }
+                case .historicalLineCharts:
+                    if case .unavailable = await coordinator.routeLineHistory(symbol: "DEMX", range: "1mo") { return true }
+                case .exchangeRates:
+                    if case .unavailable = await coordinator.routeFX() { return true }
+                case .benchmarkMarketData:
+                    break
+                }
+                return false
+            }
+            await fulfillment(of: [waiting], timeout: 5)
+            var replacement = settings
+            replacement.baseURL = "https://replacement.test"
+            replacement.supplemental.allowLegacyFallback = true
+            store.save(replacement)
+            release.signal()
+            let stopped = try await operation.value
+            XCTAssertTrue(stopped, "Superseded route must stop: \(route)")
+        }
+        XCTAssertTrue(stub.requests.isEmpty)
+    }
+
+    private func marketRoutingSettings() -> FolyncStoredSettings {
+        FolyncStoredSettings(
+            isEnabled: true, baseURL: "https://folync.test", scopeID: "all", pollingIntervalSeconds: 60,
+            supplemental: FolyncSupplementalSettings(
+                historicalLineCharts: true, candlestickCharts: true, benchmarkMarketData: false,
+                exchangeRates: true, allowLegacyFallback: false
+            )
+        )
+    }
+
+    private func assertMarketRoutesUnavailable(_ coordinator: FolyncSupplementalCoordinator) async throws {
+        guard case .unavailable = try await coordinator.routeOHLC(symbol: "DEMX", period: "1mo", interval: "1d"),
+              case .unavailable = await coordinator.routeLineHistory(symbol: "DEMX", range: "1mo"),
+              case .unavailable = await coordinator.routeFX() else {
+            return XCTFail("Missing credentials must respect disabled fallback")
+        }
+    }
+}
+
+extension FolyncPortfolioSourceTests {
+    @MainActor
+    func testVisibleChartKeepsSameScopeRefreshButClearsOnScopeOrEndpointChange() async throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        var settings = FolyncStoredSettings(isEnabled: true, baseURL: "https://folync.test",
+                                            scopeID: "all", pollingIntervalSeconds: 60)
+        env.settingsStore.save(settings)
+        let previousStub = FolyncURLProtocolStub.stub
+        defer { FolyncURLProtocolStub.stub = previousStub }
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        stub.handler = { request in
+            let isa = request.url?.path.contains("/pf_isa/") == true
+            var json = Self.portfolioHistoryJSON(netContribution: [1, 2], scopeID: isa ? "pf_isa" : "all",
+                                                 range: ChartTimeRange.week.folyncRange)
+            json = json.replacingOccurrences(of: "\"complete\":false", with: "\"complete\":true")
+            if isa { json = json.replacingOccurrences(of: "1100.0", with: "2200.0") }
+            return Self.httpResponse(request, status: 200, body: json)
+        }
+        let model = PortfolioMenuChartViewModel(
+            currentValue: 1_100, currentTrades: [], preferredCurrency: "GBP", valuationSource: .folyncProvided,
+            initialRange: .week, folyncCoordinator: env.supplementalCoordinator, folyncSettingsStore: env.settingsStore
+        )
+        defer { model.deactivate() }
+        let first = expectation(description: "All portfolios loaded")
+        let ready = model.$isLoading.dropFirst().filter { !$0 }.first().sink { _ in first.fulfill() }
+        model.activate()
+        await fulfillment(of: [first], timeout: 5)
+        ready.cancel()
+        XCTAssertEqual(model.chartData.map(\.price), [1_000, 1_100])
+        XCTAssertTrue(model.hasRangeCoverage)
+
+        model.loadChartData()
+        XCTAssertTrue(model.isLoading)
+        XCTAssertEqual(model.chartData.map(\.price), [1_000, 1_100])
+        XCTAssertTrue(model.hasRangeCoverage)
+
+        settings.scopeID = "pf_isa"
+        env.settingsStore.save(settings)
+        let next = expectation(description: "ISA loaded")
+        let done = model.$isLoading.dropFirst().filter { !$0 }.first().sink { _ in next.fulfill() }
+        model.update(currentValue: 2_200, currentTrades: [], preferredCurrency: "GBP", valuationSource: .folyncProvided)
+        XCTAssertTrue(model.chartData.isEmpty)
+        XCTAssertNil(model.loadedRange)
+        XCTAssertFalse(model.hasRangeCoverage)
+        XCTAssertNil(model.observedSpan)
+        XCTAssertTrue(model.coverageLabel.isEmpty)
+        await fulfillment(of: [next], timeout: 5)
+        done.cancel()
+        XCTAssertEqual(model.chartData.map(\.price), [1_000, 2_200])
+
+        settings.baseURL = "https://other.folync.test"
+        env.settingsStore.save(settings)
+        model.update(currentValue: 2_200, currentTrades: [], preferredCurrency: "GBP", valuationSource: .folyncProvided)
+        XCTAssertTrue(model.isLoading)
+        XCTAssertTrue(model.chartData.isEmpty)
+        XCTAssertFalse(model.hasRangeCoverage)
+        XCTAssertNil(model.loadedRange)
+    }
+}
+
+extension FolyncPortfolioSourceTests {
+    @MainActor
+    func testFolyncTotalsStayOutOfLocalHistoryWhileWatchlistKeepsItsQuote() async throws {
+        let suite = TestDefaultsSuite.makeName("IsolatedLocalHistory")
+        guard let defaults = InMemoryTestDefaults(suiteName: suite) else { return XCTFail("No defaults") }
+        defer { TestDefaultsSuite.remove(suite) }
+        let model = DataModel(currencyConverter: CurrencyConverter(exchangeRates: ["USD": 1, "GBP": 0.8],
+                            refreshOnInit: false, loadHistoryOnInit: false), startRuntimeServices: false)
+        let oldCurrency = model.preferredCurrency
+        defer { model.preferredCurrency = oldCurrency }
+        model.preferredCurrency = "GBP"
+        let watch = emptyRealTimeTrade()
+        watch.trade.name = "WATCH"
+        watch.trade.isWatchlistOnly = true
+        let held = FakeTrading212Account.row("LOCAL", price: 10, units: "10")
+        model.realTimeTrades = [held, watch]
+        let snapshot = try FolyncPortfolioDecoder().decodeSnapshot(Data(snapshotJSON.utf8))
+        model.applyFolyncSnapshot(snapshot, evaluatingAlerts: false)
+        let observed = Int(Date().timeIntervalSince1970) - 300
+        let network = FakeQuoteNetwork(results: [
+            StockFetchResult(currency: "USD", symbol: "WATCH", shortName: "Watch", regularMarketTime: observed,
+                             exchangeTimezoneName: "America/New_York", regularMarketPrice: 115,
+                             regularMarketPreviousClose: 101, displayPrice: 115)
+        ])
+        let service = RefreshService(networkService: network, cacheCoordinator: CacheCoordinator(defaults: defaults),
+                                     isConnected: { true })
+        service.setDataModel(model)
+        let result = await service.performRefreshAllTrades(limitedTo: ["WATCH"], force: true)
+        XCTAssertEqual(result, .completed(updated: 1, cached: 0, failed: 0))
+        XCTAssertEqual(model.calculateDisplayPortfolioSummary().totalValue, 1100)
+        let manager = HistoricalDataManager.shared
+        XCTAssertFalse(model.canRecordPortfolioSample(model.calculateDisplayPortfolioSummary()))
+        XCTAssertEqual(manager.storedPriceSnapshots(for: "WATCH").last?.timestamp,
+                       Date(timeIntervalSince1970: Double(observed)))
+        manager.forceSnapshot(from: model)
+        model.deactivateFolyncPortfolio(persistSetting: false)
+        XCTAssertEqual(model.calculateDisplayPortfolioSummary().totalValue, 100)
+        let local = manager.getPortfolioMenuValues(for: .day, currentTrades: model.realTimeTrades, preferredCurrency: "GBP",
+                    scheduleMissingHistoryFetches: false, allowSyntheticPositionHistory: false)
+        let week = await manager.loadPortfolioValuesFromCoreData(timeRange: .week)
+        let weekly = PortfolioMenuChartDataBuilder.matchingCurrencyPoints(week, currency: "GBP")
+        XCTAssertFalse(local.contains { $0.value == 1100 } || weekly.contains { $0.value == 1100 },
+                       "Local holding worth 100. Day \(local.map(\.value)), week \(weekly.map(\.value))")
     }
 }

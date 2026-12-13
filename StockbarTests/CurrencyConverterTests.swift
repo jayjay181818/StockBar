@@ -120,24 +120,39 @@ class CurrencyConverterTests: XCTestCase {
 
     // MARK: - Invalid Currency Tests
 
-    func testInvalidSourceCurrency() {
-        let result = converter.convert(amount: 100, from: "XXX", to: "USD")
-        XCTAssertEqual(result, 100.0, "Unknown source currency should return original amount")
+    func testUnknownSourceTargetAndCrossRatesAreUnavailable() {
+        for (from, to) in [("XXX", "USD"), ("USD", "XXX"), ("", "USD"), ("USD", ""),
+                           ("ZAR", "GBP"), ("ILS", "ZAR"), ("ZAc", "USD")] {
+            XCTAssertTrue(converter.convert(amount: 100, from: from, to: to).isNaN, "\(from) → \(to)")
+        }
+        XCTAssertEqual(converter.convert(amount: 100, from: "ZAR", to: "ZAR"), 100)
     }
 
-    func testInvalidTargetCurrency() {
-        let result = converter.convert(amount: 100, from: "USD", to: "XXX")
-        XCTAssertEqual(result, 100.0, "Unknown target currency should return original amount")
-    }
-
-    func testEmptySourceCurrency() {
-        let result = converter.convert(amount: 100, from: "", to: "USD")
-        XCTAssertEqual(result, 100.0)
-    }
-
-    func testEmptyTargetCurrency() {
-        let result = converter.convert(amount: 100, from: "USD", to: "")
-        XCTAssertEqual(result, 100.0)
+    @MainActor
+    func testUnsupportedLegacyCurrencyLeavesNativePriceAndMarksSubtotalIncomplete() {
+        let fx = CurrencyConverter(exchangeRates: [:], refreshOnInit: false, loadHistoryOnInit: false)
+        let service = PortfolioCalculationService(currencyConverter: fx)
+        let rand = makeTrade(symbol: "RAND", currency: "ZAR", price: 180, previousClose: 170)
+        let dollars = makeTrade(symbol: "USDH", currency: "USD", price: 110, previousClose: 100)
+        let unknown = service.calculateDisplayPortfolioSummary(trades: [rand], preferredCurrency: "USD")
+        XCTAssertTrue(unknown.totalValue.isNaN)
+        XCTAssertFalse(unknown.canRecordValue)
+        XCTAssertEqual(unknown.unvaluedPositionCount, 1)
+        XCTAssertEqual(rand.realTimeInfo.getCurrentDisplayPrice(), 180)
+        XCTAssertEqual(service.calculateDisplayPortfolioSummary(trades: [rand], preferredCurrency: "ZAR").totalValue, 1_800)
+        let mixed = service.calculateDisplayPortfolioSummary(trades: [rand, dollars], preferredCurrency: "USD")
+        XCTAssertEqual(mixed.totalValue, 1_100, accuracy: 0.001)
+        XCTAssertEqual(mixed.totalGain, 100, accuracy: 0.001)
+        XCTAssertEqual(mixed.unvaluedPositionCount, 1)
+        XCTAssertNotNil(mixed.coverageNotice)
+        XCTAssertTrue(mixed.chartValue.isNaN)
+        XCTAssertNil(PortfolioMenuFigures.lastClose(summary: mixed, range: .day))
+        XCTAssertFalse(mixed.canRecordValue)
+        XCTAssertNil(PortfolioMenuPerformanceResolver.resolve(summary: mixed, range: .day, chartChange: nil))
+        XCTAssertEqual(service.calculateNetValue(trades: [rand, dollars], preferredCurrency: "USD").amount, 1_100)
+        dollars.trade.position.costCurrency = "ZAR"
+        XCTAssertTrue(service.calculatePositionProfitLoss(for: dollars).totalAmount.isNaN)
+        XCTAssertTrue(service.calculateNetGains(trades: [dollars], preferredCurrency: "USD").amount.isNaN)
     }
 
     // MARK: - Rate Availability Tests
@@ -482,5 +497,64 @@ final class UKPriceScaleRepairTests: XCTestCase {
         let repaired = UKPriceSnapshotScaleMigrationService.repairedRows(rows, symbol: "IAG.L", savedQuote: 8.7)
         XCTAssertEqual(repaired?.map(\.price), [8.5, 8.62])
         XCTAssertEqual(repaired?.map(\.previousClose), [8.4, 8.5])
+    }
+}
+
+private actor HeldFXRouter: FolyncSupplementalFXRouting {
+    let waiting: XCTestExpectation
+    private var held: CheckedContinuation<FolyncRoutedFXResult, Never>?
+    init(_ waiting: XCTestExpectation) { self.waiting = waiting }
+    func routeFX() async -> FolyncRoutedFXResult {
+        await withCheckedContinuation { continuation in
+            held = continuation
+            waiting.fulfill()
+        }
+    }
+    func reply() {
+        held?.resume(returning: .folync(rates: ["USD": 1, "GBP": 0.80], asOf: Date(timeIntervalSince1970: 1700000000), status: .current))
+        held = nil
+    }
+}
+extension CurrencyConverterTests {
+    @MainActor
+    func testFXDeactivationDiscardsPendingFolyncResponse() async {
+        let waiting = expectation(description: "FX route waiting")
+        let router = HeldFXRouter(waiting)
+        let fx = CurrencyConverter(exchangeRates: ["USD": 1.0, "GBP": 0.75], refreshOnInit: false,
+            loadHistoryOnInit: false, supplementalRouter: router, legacyRefreshObserver: {})
+        let baselineTime = fx.lastRefreshTime
+        let baselineSuccess = fx.lastRefreshSuccess
+        let task = Task { await fx.refreshRatesFromConfiguredSource(force: true) }
+        await fulfillment(of: [waiting], timeout: 5)
+        fx.deactivateFolyncOverlay()
+        XCTAssertEqual(fx.sourceStatus, .legacy)
+        await router.reply()
+        await task.value
+        XCTAssertEqual(fx.exchangeRates["GBP"], 0.75)
+        XCTAssertEqual(fx.lastRefreshTime, baselineTime)
+        XCTAssertEqual(fx.lastRefreshSuccess, baselineSuccess)
+        XCTAssertEqual(fx.sourceStatus, .legacy)
+    }
+
+    @MainActor
+    func testLateLegacySuccessAndFailureCannotReplaceNewFolyncRates() async throws {
+        let suite = TestDefaultsSuite.makeName("LateLegacyRates")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
+        defer { TestDefaultsSuite.remove(suite) }
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
+        let router = FixedFolyncFXRouter(result: .folync(
+            rates: ["USD": 1, "GBP": 0.8], asOf: timestamp, status: .current
+        ))
+        let fx = CurrencyConverter(
+            refreshOnInit: false, loadHistoryOnInit: false, supplementalRouter: router, defaults: defaults
+        )
+        let oldCompletion = fx.legacyRefreshCompletion()
+        await fx.refreshRatesFromConfiguredSource(force: true)
+        oldCompletion(["USD": 1, "GBP": 0.7])
+        oldCompletion(nil)
+        XCTAssertEqual(fx.exchangeRates["GBP"], 0.8)
+        XCTAssertEqual(fx.lastRefreshTime, timestamp)
+        XCTAssertTrue(fx.lastRefreshSuccess)
+        XCTAssertEqual(fx.sourceStatus, .current)
     }
 }

@@ -577,6 +577,41 @@ class PortfolioCalculationTests: XCTestCase {
         XCTAssertEqual(summary.ownedPositionCount, 1)
     }
 
+    func testSnapshotRequiresEveryOwnedQuoteAndCurrencyButRetainsSymbolHistory() {
+        let model = DataModel(currencyConverter: currencyConverter, startRuntimeServices: false)
+        let manager = model.historicalDataManager
+        let owned = makeRealTimeTrade(symbol: "MISSING", units: "2", avgCost: "20", currentPrice: .nan, previousClose: 20)
+        let priced = makeRealTimeTrade(symbol: "PRICED", units: "1", avgCost: "50", currentPrice: 60, previousClose: 50)
+        let watch = makeRealTimeTrade(symbol: "ONLYWATCH", units: "10", avgCost: "1", currentPrice: 25, previousClose: 23)
+        watch.trade.isWatchlistOnly = true
+        model.realTimeTrades = [owned, watch]
+        let start = Date()
+        let observed = start.addingTimeInterval(-120)
+        manager.recordSnapshot(from: model, observations: [
+            PriceSnapshot(timestamp: observed, price: 25, previousClose: 23, symbol: "ONLYWATCH")
+        ])
+        manager.forceSnapshot(from: model)
+        XCTAssertEqual(manager.storedPriceSnapshots(for: "ONLYWATCH").map(\.timestamp), [observed])
+        XCTAssertTrue(manager.portfolioSnapshots.filter { $0.timestamp >= start }.isEmpty)
+        XCTAssertEqual(manager.allPortfolioMenuPriceSnapshots(for: "ONLYWATCH").last?.price, 25)
+        model.realTimeTrades.append(priced)
+        manager.forceSnapshot(from: model)
+        XCTAssertFalse(model.canRecordPortfolioSample(model.calculateDisplayPortfolioSummary()))
+        XCTAssertTrue(manager.portfolioMenuPositions(from: model.realTimeTrades, preferredCurrency: "USD").isEmpty)
+        owned.realTimeInfo.currentPrice = 30
+        owned.realTimeInfo.currency = nil
+        manager.forceSnapshot(from: model)
+        XCTAssertTrue(manager.portfolioSnapshots.filter { $0.timestamp >= start }.isEmpty)
+        owned.realTimeInfo.currency = "USD"
+        model.preferredCurrency = "USD"
+        XCTAssertEqual(manager.portfolioMenuPositions(from: model.realTimeTrades, preferredCurrency: "USD").count, 2)
+        XCTAssertEqual(manager.calculateTotalInvestmentCost(dataModel: model), 90)
+        manager.forceSnapshot(from: model)
+        XCTAssertEqual(manager.portfolioSnapshots.filter { $0.timestamp >= start }.map(\.totalValue), [120])
+        model.realTimeTrades = [watch]
+        XCTAssertFalse(model.canRecordPortfolioSample(model.calculateDisplayPortfolioSummary()))
+    }
+
     func testPositionProfitLossSummaryIncludesDayAndTotalAmountAndPercent() {
         // Given
         let trade = makeRealTimeTrade(
@@ -2331,6 +2366,43 @@ class PortfolioCalculationTests: XCTestCase {
         XCTAssertGreaterThan(model.chartData.count, 1)
         model.deactivate()
         withExtendedLifetime(subscription) {}
+    }
+
+    @MainActor
+    func testBrokerDayChartNeedsAccountObservationsEvenWithFlatHoldingsAndCash() async {
+        let manager = HistoricalDataManager.shared
+        let symbol = "CASH-\(UUID().uuidString)"
+        let now = Date()
+        let stored = manager.historicalPortfolioSnapshots
+        let live = manager.livePortfolioValueSamples
+        defer {
+            manager.priceSnapshots.removeValue(forKey: symbol)
+            manager.historicalPortfolioSnapshots = stored
+            manager.livePortfolioValueSamples = live
+        }
+        manager.historicalPortfolioSnapshots = []
+        manager.livePortfolioValueSamples = []
+        manager.priceSnapshots[symbol] = [24, 18, 12].map { minutes in
+            makePriceSnapshot(timestamp: now.addingTimeInterval(-60 * Double(minutes)), price: 60, symbol: symbol)
+        }
+        let holding = makeRealTimeTrade(symbol: symbol, units: 10, currentPrice: 60, currency: "USD")
+        let reconstructed = manager.getPortfolioMenuValues(
+            for: .day, currentTrades: [holding], preferredCurrency: "USD", now: now, scheduleMissingHistoryFetches: false
+        )
+        XCTAssertEqual(reconstructed.map(\.value), [600, 600, 600])
+
+        for trades in [[holding], []] {
+            let model = PortfolioMenuChartViewModel(currentValue: 1_000, currentTrades: trades,
+                                                   preferredCurrency: "USD", valuationSource: .brokerProvided)
+            let loaded = expectation(description: "Broker day chart loaded")
+            let subscription = model.$isLoading.dropFirst().filter { !$0 }.first().sink { _ in loaded.fulfill() }
+            model.activate()
+            await fulfillment(of: [loaded], timeout: 2)
+            subscription.cancel()
+            model.deactivate()
+            XCTAssertTrue(model.chartData.isEmpty)
+            XCTAssertFalse(model.hasRangeCoverage)
+        }
     }
 
     @MainActor
