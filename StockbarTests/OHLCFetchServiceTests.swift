@@ -3,6 +3,23 @@ import XCTest
 @testable import Stockbar
 
 final class OHLCFetchServiceTests: XCTestCase {
+    func testUnavailableFolyncRouteNeverStartsPython() async throws {
+        let runner = FailingPythonProcessRunner()
+        let service = OHLCFetchService(
+            pythonScriptPath: "/tmp/get_ohlc_data.py",
+            processRunner: runner,
+            ohlcDataStore: FixtureOHLCStore(),
+            supplementalProvider: FixtureSupplementalOHLCProvider(result: .unavailable)
+        )
+        do {
+            _ = try await service.fetchOHLCData(symbol: "DEMX")
+            XCTFail("Expected an unavailable history error")
+        } catch OHLCFetchError.fetchFailed {
+            let calls = await runner.callCount()
+            XCTAssertEqual(calls, 0)
+        }
+    }
+
     func testFolyncOHLCOverlayDoesNotRunPythonOrPersistSnapshots() async throws {
         let point = OHLCSnapshot(
             symbol: "DEMX",
@@ -97,6 +114,45 @@ final class OHLCFetchServiceTests: XCTestCase {
         XCTAssertEqual(saved.first?.volume, 12345)
         let capturedArguments = await runner.capturedArguments()
         XCTAssertEqual(capturedArguments, ["/tmp/get_ohlc_data.py", "AAPL", "1mo", "1d"])
+    }
+
+    func testFetchKeepsRequestedAliasAsLocalCandleIdentity() async throws {
+        let json = """
+        {
+          "success": true,
+          "symbol": "REAL.L",
+          "period": "1mo",
+          "interval": "1d",
+          "data": [
+            {
+              "timestamp": "2026-04-24T00:00:00Z",
+              "open": 2.0,
+              "high": 3.0,
+              "low": 1.0,
+              "close": 2.5,
+              "volume": 1234
+            }
+          ],
+          "error": null
+        }
+        """
+        let runner = FixturePythonProcessRunner(
+            result: PythonProcessResult(stdout: Data(json.utf8), stderr: Data(), exitCode: 0)
+        )
+        let store = FixtureOHLCStore()
+        let service = OHLCFetchService(
+            pythonScriptPath: "/tmp/get_ohlc_data.py",
+            processRunner: runner,
+            ohlcDataStore: store
+        )
+
+        let snapshots = try await service.fetchOHLCData(symbol: "MYUK", period: "1mo", interval: "1d")
+
+        XCTAssertEqual(snapshots.map(\.symbol), ["MYUK"])
+        let saved = await store.savedSnapshots()
+        XCTAssertEqual(saved.map(\.symbol), ["MYUK"])
+        let capturedArguments = await runner.capturedArguments()
+        XCTAssertEqual(capturedArguments, ["/tmp/get_ohlc_data.py", "MYUK", "1mo", "1d"])
     }
 }
 
@@ -282,6 +338,57 @@ final class PythonNetworkServiceTests: XCTestCase {
             capturedArguments,
             ["/tmp/get_stock_data.py", "--json", "--deadline-seconds", "30", "AAPL", "BAD", "MSFT"]
         )
+    }
+
+    @MainActor
+    func testPremarketBarKeepsItsOwnTimeAndPriorCloseThroughTheSwiftBridge() async throws {
+        // Monday 08:20 New York, retrieved at 08:45. No regular-session timestamp was supplied.
+        let response = """
+        [{"symbol":"AAPL","success":true,"quote":{"price":102,"regularMarketPrice":100,"previousClose":100,
+        "previousCloseDate":"2026-12-04","marketState":"PRE","timestamp":1796649600,"regularMarketTime":null,
+        "preMarketPrice":102,"preMarketTime":1796649600,"fetchedAt":1796651100,"currency":"USD"}}]
+        """
+        let runner = FixturePythonProcessRunner(result: .init(stdout: Data(response.utf8), stderr: Data(), exitCode: 0))
+        let service = PythonNetworkService(config: PythonConfiguration(interpreterPath: "/usr/bin/python3"),
+                                           processRunner: runner, scriptPath: "/tmp/get_stock_data.py")
+        let result = try await service.fetchQuote(for: "AAPL")
+        let trade = RealTimeTrade(trade: Trade(name: "AAPL", position: Position(unitSize: "1", positionAvgCost: "96")),
+                                  realTimeInfo: TradingInfo())
+        XCTAssertTrue(trade.updateWithResult(result))
+        let now = try XCTUnwrap(FolyncSupplementalDateParser.instant("2026-12-07T13:45:00Z"))
+        XCTAssertEqual(trade.realTimeInfo.getCurrentDisplayPrice(), 102)
+        XCTAssertNil(result.regularMarketTime)
+        XCTAssertEqual(trade.realTimeInfo.preMarketTime, 1_796_649_600)
+        XCTAssertEqual(result.historySampleDate(now: now)?.timeIntervalSince1970, 1_796_649_600)
+        XCTAssertEqual(result.updateDate(now: now), now)
+        XCTAssertEqual(trade.dayChangeBaseline(at: now), 100)
+        XCTAssertEqual(result.preMarketChangePercent, 2)
+    }
+
+    @MainActor
+    func testQuoteAliasesUseTheResolvedExchangeAndKeepTheirLocalIdentity() async throws {
+        let response = """
+        [{"symbol":"MYUS.L","success":true,"quote":{"providerSymbol":"AAPL","price":100,"previousClose":98,
+          "timestamp":1796418000,"regularMarketTime":1796418000,"currency":"USD"}},
+         {"symbol":"MYUK","success":true,"quote":{"providerSymbol":"REAL.L","price":2.5,"previousClose":2.4,
+          "timestamp":1796401800,"regularMarketTime":1796401800,"currency":"GBP"}}]
+        """
+        let runner = FixturePythonProcessRunner(result: .init(stdout: Data(response.utf8), stderr: Data(), exitCode: 0))
+        let service = PythonNetworkService(config: PythonConfiguration(interpreterPath: "/usr/bin/python3"),
+                                           processRunner: runner, scriptPath: "/tmp/get_stock_data.py")
+        let results = try await service.fetchBatchQuotes(for: ["MYUS.L", "MYUK"])
+        XCTAssertEqual(results.map(\.symbol), ["MYUS.L", "MYUK"])
+        XCTAssertEqual(results.map(\.providerSymbol), ["AAPL", "REAL.L"])
+        XCTAssertEqual(results.map(\.exchangeTimezoneName), ["America/New_York", "Europe/London"])
+        let now = try XCTUnwrap(FolyncSupplementalDateParser.instant("2026-12-07T02:07:00Z"))
+        for result in results {
+            let row = RealTimeTrade(trade: Trade(name: result.symbol, position: Position(unitSize: "1", positionAvgCost: "1")),
+                                    realTimeInfo: TradingInfo())
+            XCTAssertTrue(row.updateWithResult(result))
+            XCTAssertEqual(row.trade.name, result.symbol)
+            XCTAssertEqual(row.realTimeInfo.regularSession?.providerSymbol, result.providerSymbol)
+            XCTAssertEqual(row.dayChangeBaseline(at: now), result.regularMarketPrice)
+        }
     }
 
     @MainActor

@@ -134,6 +134,7 @@ final class SettingsTransferTests: XCTestCase {
         XCTAssertEqual(try target.store?.count("PriceSnapshotEntity"), 4)
         XCTAssertTrue(target.store?.writesSuspended == true, "The replaced store stays read-only until relaunch")
         XCTAssertEqual(try Data(contentsOf: target.brokerLinksURL), brokerLinks)
+        XCTAssertTrue(target.defaults.bool(forKey: DataModel.coreDataPortfolioEstablishedKey))
         XCTAssertEqual(target.defaults.integer(forKey: "coreDataMigrationVersion"), 3)
         XCTAssertEqual(target.defaults.integer(forKey: "ohlc.pence-rescale.version"), 1)
         XCTAssertEqual(target.defaults.stringArray(forKey: "stockDisplayOrder"), ["AAPL", "VOD.L", "MSFT"])
@@ -818,36 +819,6 @@ private final class TransferSide {
     }
 }
 
-/// `UserDefaults` kept in a dictionary, so a test reads back exactly what was
-/// last written. The typed getters and setters (`bool`, `string`,
-/// `set(_:forKey:)` with an `Int`, and so on) go through these overrides.
-/// Like the real thing, it accepts only property-list values.
-private final class InMemoryTestDefaults: UserDefaults {
-    private let lock = NSLock()
-    private var values: [String: Any] = [:]
-
-    override func object(forKey defaultName: String) -> Any? {
-        lock.withLock { values[defaultName] }
-    }
-
-    override func set(_ value: Any?, forKey defaultName: String) {
-        guard let value else { return removeObject(forKey: defaultName) }
-        precondition(
-            PropertyListSerialization.propertyList(value, isValidFor: .binary),
-            "UserDefaults accepts only property-list values; \(defaultName) is \(type(of: value))"
-        )
-        lock.withLock { values[defaultName] = value }
-    }
-
-    override func removeObject(forKey defaultName: String) {
-        lock.withLock { _ = values.removeValue(forKey: defaultName) }
-    }
-
-    override func dictionaryRepresentation() -> [String: Any] {
-        lock.withLock { values }
-    }
-}
-
 /// Lets a `@Sendable` closure hand out one `UserDefaults` object, which is
 /// safe to use from any thread but is not marked `Sendable`.
 private struct SharedTestDefaults: @unchecked Sendable {
@@ -857,7 +828,7 @@ private struct SharedTestDefaults: @unchecked Sendable {
 
 /// A SQLite store opened the way `CoreDataStack` opens the real one, using
 /// the app's already-loaded model so entity classes are not registered twice.
-private final class TemporaryStoreHost: SettingsTransferStoreHost, @unchecked Sendable {
+final class TemporaryStoreHost: SettingsTransferStoreHost, @unchecked Sendable {
     let container: NSPersistentContainer
     private let lock = NSLock()
     private var suspended = false
@@ -968,30 +939,24 @@ private final class Counter: @unchecked Sendable {
 /// Settings → Advanced → Memory → Roll Digits When Figures Change.
 @MainActor
 final class RollingDigitsSettingTests: XCTestCase {
-    func testAFigureRollsUnlessTheSwitchIsTurnedOff() {
-        // Under XCTest the app's store is an isolated suite. The switch in
-        // Settings writes to it, and each window's root view reads it.
-        guard StockbarRuntimeStorage.acceptance.defaultsSuiteName != nil else {
-            return XCTFail("Tests must not run against the real defaults")
-        }
-        let defaults = StockbarRuntimeStorage.userDefaults
+    func testAFigureRollsUnlessTheSwitchIsTurnedOff() throws {
+        // A store of the test's own, in memory: the switch is turned off and
+        // back on, and each change is read straight back.
+        let suiteName = TestDefaultsSuite.makeName("RollingDigits-")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
+        defer { TestDefaultsSuite.remove(suiteName) }
         let key = StockbarRollingDigits.key
-        let original = defaults.object(forKey: key)
-        defer {
-            if let original { defaults.set(original, forKey: key) } else { defaults.removeObject(forKey: key) }
-        }
         let rolling = ContentTransition.numericText()
 
-        defaults.removeObject(forKey: key)
-        XCTAssertEqual(figureTransition(), rolling, "Never set, a figure must roll as it always has")
+        XCTAssertEqual(figureTransition(in: defaults), rolling, "Never set, a figure must roll as it always has")
 
         defaults.set(false, forKey: key)
-        let turnedOff = figureTransition()
+        let turnedOff = figureTransition(in: defaults)
         XCTAssertNotNil(turnedOff, "SwiftUI never drew the figure")
         XCTAssertNotEqual(turnedOff, rolling, "Turned off, a figure must not be given the rolling transition")
 
         defaults.set(true, forKey: key)
-        XCTAssertEqual(figureTransition(), rolling)
+        XCTAssertEqual(figureTransition(in: defaults), rolling)
     }
 
     func testTheSwitchIsOnTheSettingsExportList() {
@@ -999,14 +964,14 @@ final class RollingDigitsSettingTests: XCTestCase {
     }
 
     /// The content transition a figure is drawn with, under a root that
-    /// reads the setting the way the app's window and popovers do. Nil if
-    /// SwiftUI never drew the figure.
-    private func figureTransition() -> ContentTransition? {
+    /// reads the setting from `store` the way the app's window and popovers
+    /// read it from the app's. Nil if SwiftUI never drew the figure.
+    private func figureTransition(in store: UserDefaults) -> ContentTransition? {
         let seen = RollingDigitsSeen()
         let host = NSHostingView(
             rootView: RollingDigitsProbe(seen: seen)
                 .stockbarRollingDigits()
-                .stockbarRollingDigitsSetting()
+                .stockbarRollingDigitsSetting(store: store)
         )
         host.frame = NSRect(x: 0, y: 0, width: 20, height: 20)
         _ = host.fittingSize
@@ -1027,6 +992,232 @@ private struct RollingDigitsProbe: View {
 
     var body: some View {
         let _ = (seen.value = transition)
+        Color.clear
+    }
+}
+
+/// Settings → Appearance → Glass effects: off draws the main window as under
+/// Reduce Transparency, and the menu-bar popovers never read it.
+@MainActor
+final class GlassEffectsSettingTests: XCTestCase {
+    func testTheHelperTurnsGlassOffIntoReduceTransparencyAndLeavesContrastAlone() {
+        typealias Accessibility = StockbarSurfaceAccessibility
+        for contrast in [ColorSchemeContrast.standard, .increased] {
+            for reduceTransparency in [false, true] {
+                let system = Accessibility(increasedContrast: contrast == .increased,
+                                           reduceTransparency: reduceTransparency)
+                let off = Accessibility.resolved(override: nil, contrast: contrast,
+                                                 reduceTransparency: reduceTransparency, glassEffects: false)
+                XCTAssertTrue(off.reduceTransparency, "\(contrast) \(reduceTransparency)")
+                XCTAssertEqual(off.increasedContrast, contrast == .increased,
+                               "Glass off must never replace the system's Increase Contrast")
+                XCTAssertEqual(Accessibility.resolved(override: nil, contrast: contrast,
+                                                      reduceTransparency: reduceTransparency, glassEffects: true),
+                               system, "Glass on reads the system as before")
+
+                for override in [Accessibility(), .init(increasedContrast: true), .init(reduceTransparency: true)] {
+                    XCTAssertEqual(Accessibility.resolved(override: override, contrast: contrast,
+                                                          reduceTransparency: reduceTransparency, glassEffects: true),
+                                   override, "Glass on: the override wins, unchanged")
+                    let overriddenOff = Accessibility.resolved(override: override, contrast: contrast,
+                                                               reduceTransparency: reduceTransparency, glassEffects: false)
+                    XCTAssertEqual(overriddenOff, .init(increasedContrast: override.increasedContrast, reduceTransparency: true))
+                }
+            }
+        }
+    }
+
+    func testGlassOffDrawsTheCardsThePanelAndTheWindowSolid() throws {
+        let suiteName = TestDefaultsSuite.makeName("GlassEffects-")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
+        defer { TestDefaultsSuite.remove(suiteName) }
+        defaults.set(false, forKey: StockbarGlassEffects.key)
+
+        for scheme in [ColorScheme.light, .dark] {
+            let card = try XCTUnwrap(drawnCard(store: defaults, scheme: scheme, accessibility: .init()))
+            XCTAssertEqual(card, StockbarSurfaceStyle.resolve(.card, scheme: scheme,
+                                                              accessibility: .init(reduceTransparency: true)))
+            XCTAssertEqual(card.drawnOpacity, 1, accuracy: 0.001)
+            XCTAssertNil(card.highlight)
+            XCTAssertEqual(card.shadow, .clear)
+        }
+        XCTAssertEqual(drawnPanel(store: defaults, accessibility: .init(), glassAvailable: true)?.kind, .solid)
+        XCTAssertEqual(drawnPanel(store: defaults, accessibility: .init(), glassAvailable: false)?.kind, .solid)
+        XCTAssertEqual(visualEffectViewCount(windowBackgroundIn: defaults), 0,
+                       "the window paints its solid background and never builds the behind-window blur")
+
+        // Increase Contrast still applies with Glass off.
+        let strong = StockbarSurfaceAccessibility(increasedContrast: true)
+        XCTAssertEqual(drawnCard(store: defaults, scheme: .light, accessibility: strong),
+                       StockbarSurfaceStyle.resolve(.card, scheme: .light,
+                                                    accessibility: .init(increasedContrast: true, reduceTransparency: true)))
+        let strongPanel = try XCTUnwrap(drawnPanel(store: defaults, accessibility: strong, glassAvailable: true))
+        XCTAssertEqual(strongPanel.kind, .solid)
+        XCTAssertTrue(strongPanel.strongText)
+
+        // As in the app, with no override: solid whatever this Mac's own settings are.
+        let systemCard = try XCTUnwrap(drawnCard(store: defaults, scheme: .light, accessibility: nil))
+        XCTAssertEqual(systemCard.drawnOpacity, 1, accuracy: 0.001)
+        XCTAssertNil(systemCard.highlight)
+        XCTAssertEqual(drawnPanel(store: defaults, accessibility: nil, glassAvailable: true)?.kind, .solid)
+    }
+
+    /// The solid window is light grey in light mode, so the white solid cards
+    /// stand out from it; dark mode and Increase Contrast keep the system's
+    /// window colour.
+    func testTheSolidWindowIsLightGreyInLightModeOnly() throws {
+        let plain = StockbarSurfaceAccessibility(reduceTransparency: true)
+        let strong = StockbarSurfaceAccessibility(increasedContrast: true, reduceTransparency: true)
+        let system = Color(nsColor: .windowBackgroundColor)
+        let grey = StockbarWindowBackground.solidLightFill
+
+        XCTAssertEqual(StockbarWindowBackground.solidFill(scheme: .light, accessibility: plain), grey)
+        XCTAssertEqual(StockbarWindowBackground.solidFill(scheme: .dark, accessibility: plain), system)
+        XCTAssertEqual(StockbarWindowBackground.solidFill(scheme: .light, accessibility: strong), system)
+        XCTAssertEqual(StockbarWindowBackground.solidFill(scheme: .dark, accessibility: strong), system)
+
+        // Opaque, and darker than white but still a light grey.
+        let drawn = try XCTUnwrap(NSColor(grey).usingColorSpace(.sRGB))
+        XCTAssertEqual(drawn.alphaComponent, 1, accuracy: 0.001)
+        XCTAssertEqual(drawn.redComponent, drawn.greenComponent, accuracy: 0.001)
+        XCTAssertEqual(drawn.redComponent, drawn.blueComponent, accuracy: 0.001)
+        XCTAssertGreaterThan(drawn.redComponent, 0.9)
+        XCTAssertLessThan(drawn.redComponent, 0.96)
+    }
+
+    func testGlassOnOrNeverSetLeavesTheWindowAsItIs() throws {
+        let suiteName = TestDefaultsSuite.makeName("GlassEffects-")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
+        defer { TestDefaultsSuite.remove(suiteName) }
+
+        for value in [nil, true] as [Bool?] {
+            if let value { defaults.set(value, forKey: StockbarGlassEffects.key) }
+            let label = value.map { "set to \($0)" } ?? "never set"
+            for scheme in [ColorScheme.light, .dark] {
+                XCTAssertEqual(drawnCard(store: defaults, scheme: scheme, accessibility: .init()),
+                               StockbarSurfaceStyle.resolve(.card, scheme: scheme), "\(label) \(scheme)")
+            }
+            XCTAssertEqual(drawnPanel(store: defaults, accessibility: .init(), glassAvailable: true)?.kind, .glass, label)
+            XCTAssertEqual(drawnPanel(store: defaults, accessibility: .init(), glassAvailable: false)?.kind, .material, label)
+            XCTAssertEqual(drawnPanel(store: defaults, accessibility: .init(reduceTransparency: true),
+                                      glassAvailable: true)?.kind, .solid, "\(label): Reduce Transparency still applies")
+            XCTAssertEqual(visualEffectViewCount(windowBackgroundIn: defaults), 1, "\(label): the desktop shows through")
+        }
+    }
+
+    func testWithoutTheRootModifierTheSettingChangesNothing() throws {
+        // A popover's case: its root does not read the setting, so turning it off leaves it alone.
+        let suiteName = TestDefaultsSuite.makeName("GlassEffects-")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
+        defer { TestDefaultsSuite.remove(suiteName) }
+        defaults.set(false, forKey: StockbarGlassEffects.key)
+
+        XCTAssertTrue(EnvironmentValues().stockbarGlassEffects, "on unless a root says otherwise")
+        XCTAssertEqual(drawnCard(store: nil, scheme: .light, accessibility: .init()),
+                       StockbarSurfaceStyle.resolve(.card, scheme: .light))
+        XCTAssertEqual(drawnPanel(store: nil, accessibility: .init(), glassAvailable: true)?.kind, .glass)
+    }
+
+    func testOnlyTheMainWindowRootReadsTheSetting() throws {
+        // Read from the sources: hosting either popover needs a running data model.
+        let appSources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Stockbar", isDirectory: true)
+        func source(_ path: String) throws -> String {
+            try String(contentsOf: appSources.appendingPathComponent(path), encoding: .utf8)
+        }
+        let call = ".stockbarGlassEffectsSetting("
+        XCTAssertTrue(try source("Views/StockbarMainView.swift").contains(call))
+        for popover in ["Charts/PortfolioMenuPopoverView.swift", "Charts/MenuPriceChartView.swift"] {
+            let text = try source(popover)
+            XCTAssertTrue(text.contains(".stockbarRollingDigitsSetting()"), "\(popover) is still a popover root")
+            XCTAssertFalse(text.contains(call), "\(popover): macOS draws the popover's backing; Glass effects must not reach it")
+        }
+
+        let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: appSources, includingPropertiesForKeys: nil))
+        var callers: [String] = []
+        for case let url as URL in enumerator where url.pathExtension == "swift" {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            if text.contains(call) { callers.append(url.lastPathComponent) }
+        }
+        XCTAssertEqual(callers, ["StockbarMainView.swift"], "only the main window's root reads Glass effects")
+    }
+
+    func testTheSwitchIsOnTheSettingsExportList() {
+        XCTAssertEqual(SettingsTransferKeys.settingsKeys[StockbarGlassEffects.key], .bool)
+        XCTAssertEqual(StockbarGlassEffects.key, "appearanceGlassEffects")
+        // A key with a dot cannot be observed, so the window would not follow the switch.
+        XCTAssertFalse(StockbarGlassEffects.key.contains("."))
+        XCTAssertTrue(StockbarGlassEffects.defaultValue)
+    }
+
+    // Each probe is hosted afresh: the in-memory store sends no change notifications.
+
+    private func host<V: View>(_ view: V) -> NSHostingView<V> {
+        let host = NSHostingView(rootView: view)
+        host.frame = NSRect(x: 0, y: 0, width: 80, height: 40)
+        _ = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        return host
+    }
+
+    /// The card a probe sits on, under a root reading `store` the way the
+    /// main window does, or under no such root when `store` is nil.
+    private func drawnCard(store: UserDefaults?, scheme: ColorScheme,
+                           accessibility: StockbarSurfaceAccessibility?) -> StockbarSurfaceStyle? {
+        let seen = SurfaceSeen()
+        let card = SurfaceProbe(seen: seen)
+            .stockbarCard()
+            .environment(\.stockbarSurfaceAccessibilityOverride, accessibility)
+            .environment(\.colorScheme, scheme)
+        if let store {
+            _ = host(card.stockbarGlassEffectsSetting(store: store))
+        } else {
+            _ = host(card)
+        }
+        return seen.value
+    }
+
+    private func drawnPanel(store: UserDefaults?, accessibility: StockbarSurfaceAccessibility?,
+                            glassAvailable: Bool) -> StockbarShellPanelStyle? {
+        let seen = GlassPanelSeen()
+        let panel = GlassPanelProbe(seen: seen)
+            .stockbarSidebarPanel()
+            .environment(\.stockbarSurfaceAccessibilityOverride, accessibility)
+            .environment(\.stockbarGlassAvailableOverride, glassAvailable)
+        if let store {
+            _ = host(panel.stockbarGlassEffectsSetting(store: store))
+        } else {
+            _ = host(panel)
+        }
+        return seen.value
+    }
+
+    /// How many behind-window blurs the window's background builds.
+    private func visualEffectViewCount(windowBackgroundIn store: UserDefaults) -> Int {
+        let hosted = host(
+            StockbarWindowBackground()
+                .environment(\.stockbarSurfaceAccessibilityOverride, StockbarSurfaceAccessibility())
+                .stockbarGlassEffectsSetting(store: store)
+        )
+        func count(_ view: NSView) -> Int {
+            (view is NSVisualEffectView ? 1 : 0) + view.subviews.reduce(0) { $0 + count($1) }
+        }
+        return count(hosted)
+    }
+}
+
+@MainActor
+private final class GlassPanelSeen {
+    var value: StockbarShellPanelStyle?
+}
+
+private struct GlassPanelProbe: View {
+    @Environment(\.stockbarShellPanelStyle) private var style
+    let seen: GlassPanelSeen
+
+    var body: some View {
+        let _ = (seen.value = style)
         Color.clear
     }
 }

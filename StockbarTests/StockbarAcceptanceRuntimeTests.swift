@@ -540,6 +540,7 @@ final class StockbarAutosavePolicyTests: XCTestCase {
 final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
     private let allOptions = [
         "STOCKBAR_ACCEPTANCE_APPEARANCE": "light",
+        "STOCKBAR_ACCEPTANCE_GLASS": "Off",
         "STOCKBAR_ACCEPTANCE_SECTION": "risk",
         "STOCKBAR_ACCEPTANCE_CURRENCY": "gbp",
         "STOCKBAR_ACCEPTANCE_WINDOW": "min",
@@ -559,6 +560,7 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
         let options = StockbarAcceptanceLaunchOptions.resolve(environment: allOptions, runtime: explicitRun)
 
         XCTAssertEqual(options.appearance, .light)
+        XCTAssertEqual(options.glass, .off)
         XCTAssertEqual(options.section, StockbarMainSection.risk.rawValue)
         XCTAssertEqual(options.currency, "GBP")
         XCTAssertTrue(options.opensAtMinimumSize)
@@ -566,6 +568,20 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
         XCTAssertEqual(options.calendarMode, CalendarMode.past.rawValue)
         XCTAssertEqual(options.settingsTab, SettingsTab.advanced.rawValue)
         XCTAssertEqual(options.earningsFigures, ["FAKEUS": "EUR", "FAKEGR": "hide"])
+    }
+
+    func testTheGlassOptionIsOnOrOffInAnyCase() {
+        func glass(_ value: String) -> StockbarAcceptanceLaunchOptions.Glass? {
+            StockbarAcceptanceLaunchOptions.resolve(
+                environment: [StockbarAcceptanceLaunchOptions.glassKey: value], runtime: explicitRun
+            ).glass
+        }
+        XCTAssertEqual(StockbarAcceptanceLaunchOptions.glassKey, "STOCKBAR_ACCEPTANCE_GLASS")
+        for value in ["on", "ON", "On", " on "] { XCTAssertEqual(glass(value), .on, value) }
+        for value in ["off", "OFF", "oFf", "off\n"] { XCTAssertEqual(glass(value), .off, value) }
+        for value in ["", "  ", "yes", "no", "1", "0", "true", "false", "onn", "glass"] {
+            XCTAssertNil(glass(value), "\(value) is ignored")
+        }
     }
 
     func testTheEarningsFiguresPresetTakesMadeUpSymbolsAndKnownChoicesOnly() {
@@ -604,6 +620,7 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
     func testEachUnknownValueIsDroppedOnItsOwn() {
         let unknown: [(key: String, value: String)] = [
             ("STOCKBAR_ACCEPTANCE_APPEARANCE", "sepia"),
+            ("STOCKBAR_ACCEPTANCE_GLASS", "frosted"),
             ("STOCKBAR_ACCEPTANCE_SECTION", "performance"),
             ("STOCKBAR_ACCEPTANCE_CURRENCY", "XYZ"),
             ("STOCKBAR_ACCEPTANCE_WINDOW", "max"),
@@ -619,6 +636,7 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
             var withoutIt = expected
             switch key {
             case StockbarAcceptanceLaunchOptions.appearanceKey: withoutIt.appearance = nil
+            case StockbarAcceptanceLaunchOptions.glassKey: withoutIt.glass = nil
             case StockbarAcceptanceLaunchOptions.sectionKey: withoutIt.section = nil
             case StockbarAcceptanceLaunchOptions.currencyKey: withoutIt.currency = nil
             case StockbarAcceptanceLaunchOptions.popoverKey: withoutIt.opensPortfolioPopover = false
@@ -637,13 +655,14 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
 
     @MainActor
     func testApplyingWritesOnlyTheSettingsTheOptionsName() throws {
-        let suite = "StockbarAcceptanceLaunchOptionsTests-\(UUID().uuidString)"
+        let suite = TestDefaultsSuite.makeName("StockbarAcceptanceLaunchOptionsTests-")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { TestDefaultsSuite.remove(suite) }
         defaults.set("USD", forKey: "preferredCurrency")
 
         StockbarAcceptanceLaunchOptions(appearance: .dark, section: "holdings").apply(to: defaults)
         XCTAssertNil(defaults.object(forKey: "settings.selectedTab"))
+        XCTAssertNil(defaults.object(forKey: StockbarGlassEffects.key), "Glass effects untouched unless asked")
         XCTAssertNil(defaults.object(forKey: EarningsFiguresSettings.key))
 
         XCTAssertEqual(defaults.string(forKey: "appearanceMode"), "dark")
@@ -658,6 +677,19 @@ final class StockbarAcceptanceLaunchOptionsTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "settings.selectedTab"), "advanced")
         XCTAssertEqual(EarningsFiguresSettings(defaults: defaults).choices,
                        ["FAKEUS": .currency("EUR"), "FAKEGR": .hidden])
+    }
+    func testApplyingTheGlassOptionWritesTheSwitch() throws {
+        // In memory: the switch is written off, then on, and read back each time.
+        let suite = TestDefaultsSuite.makeName("StockbarAcceptanceLaunchOptionsTests-")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
+        defer { TestDefaultsSuite.remove(suite) }
+
+        StockbarAcceptanceLaunchOptions(glass: .off).apply(to: defaults)
+        XCTAssertEqual(defaults.object(forKey: StockbarGlassEffects.key) as? Bool, false)
+        XCTAssertNil(defaults.object(forKey: "appearanceMode"), "only the switch is written")
+
+        StockbarAcceptanceLaunchOptions(glass: .on).apply(to: defaults)
+        XCTAssertEqual(defaults.object(forKey: StockbarGlassEffects.key) as? Bool, true)
     }
 }
 
@@ -998,7 +1030,7 @@ final class StockbarAcceptanceHoldingsFixtureTests: XCTestCase {
         XCTAssertEqual(mode.intValue & 0o777, 0o600)
         try FileManager.default.removeItem(at: source)
 
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
         let folync = FolyncSettingsStore(defaults: defaults)
         folync.save(FolyncStoredSettings(isEnabled: true, baseURL: "http://127.0.0.1:9", scopeID: "all",
                                          pollingIntervalSeconds: 60))
@@ -1084,12 +1116,12 @@ final class StockbarMainWindowShellTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "StockbarMainWindowShellTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
+        suiteName = TestDefaultsSuite.makeName("StockbarMainWindowShellTests-")
+        defaults = InMemoryTestDefaults(suiteName: suiteName)
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        TestDefaultsSuite.remove(suiteName)
         defaults = nil
         super.tearDown()
     }
@@ -1339,15 +1371,12 @@ final class StockbarMainWindowShellTests: XCTestCase {
     // The window
 
     func testTheWindowIsSeeThroughKeepsItsMinimumAndHoldsTheSidebarButton() throws {
-        let store = StockbarRuntimeStorage.userDefaults
         let key = StockbarMainNavigationState.sidebarHiddenKey
-        let original = store.object(forKey: key)
-        defer { if let original { store.set(original, forKey: key) } else { store.removeObject(forKey: key) } }
-        store.removeObject(forKey: key)
-
         let model = DataModel(currencyConverter: CurrencyConverter(refreshOnInit: false, loadHistoryOnInit: false),
                               startRuntimeServices: false)
-        let controller = StockbarMainWindowController(dataModel: model)
+        let controller = StockbarMainWindowController(
+            dataModel: model, navigationState: StockbarMainNavigationState(defaults: defaults)
+        )
         let window = try XCTUnwrap(controller.window)
         XCTAssertFalse(window.isOpaque, "the desktop shows through")
         XCTAssertTrue(window.styleMask.contains(.fullSizeContentView))
@@ -1364,7 +1393,7 @@ final class StockbarMainWindowShellTests: XCTestCase {
         XCTAssertEqual(item.action, #selector(StockbarMainWindowController.toggleStockbarSidebar(_:)))
         controller.toggleStockbarSidebar(item)
         XCTAssertEqual(item.label, "Show Sidebar")
-        XCTAssertTrue(store.bool(forKey: key), "remembered")
+        XCTAssertTrue(defaults.bool(forKey: key), "remembered")
 
         let menuItem = NSMenuItem(title: "", action: #selector(StockbarMainWindowController.toggleStockbarSidebar(_:)),
                                   keyEquivalent: "s")

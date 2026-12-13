@@ -182,5 +182,49 @@ class RawSurfaceInvariantTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
 
 
+class NotificationCenterInvariantTests(unittest.TestCase):
+    """Check 11 of validate_invariants.sh, run on made-up app and test files."""
+
+    WRAPPER = 'Stockbar/Utilities/StockbarNotificationCenter.swift'
+
+    def run_validator(self, files):
+        with tempfile.TemporaryDirectory(prefix='stockbar-invariants-') as directory:
+            root = Path(directory)
+            (root / 'Scripts').mkdir()
+            shutil.copy2(REPO / 'Scripts/validate_invariants.sh', root / 'Scripts/validate_invariants.sh')
+            for folder in ('Stockbar/Utilities', 'Stockbar/Services', 'StockbarTests'):
+                (root / folder).mkdir(parents=True)
+            (root / 'StockbarTests/MadeTests.swift').write_text('\n')
+            for path, text in files.items():
+                (root / path).write_text(text + '\n')
+            (root / 'Stockbar.xcodeproj').mkdir()
+            (root / 'Stockbar.xcodeproj/project.pbxproj').write_text(
+                'PBXFileSystemSynchronizedBuildFileExceptionSet\nMadeTests.swift in Sources\n')
+            return subprocess.run(['bash', 'Scripts/validate_invariants.sh'], cwd=root,
+                                  capture_output=True, text=True)
+
+    def test_the_system_centre_named_anywhere_but_the_wrapper_fails(self):
+        cases = {
+            'Stockbar/Services/Made.swift': '        let center = UNUserNotificationCenter.current()',
+            'Stockbar/Utilities/Made.swift': '/// Nothing here reaches `UNUserNotificationCenter`.',
+            'StockbarTests/MadeTests.swift': '            return UNUserNotificationCenter.current()',
+            'StockbarTests/StockbarNotificationCenter.swift': 'UNUserNotificationCenter.current()',
+        }
+        for path, line in cases.items():
+            with self.subTest(path=path):
+                result = self.run_validator({path: line})
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn('UNUserNotificationCenter named outside', result.stdout)
+                self.assertIn(f'{path}:1:', result.stdout)
+
+    def test_the_wrapper_may_name_it_and_the_seam_passes(self):
+        result = self.run_validator({
+            self.WRAPPER: '        try await UNUserNotificationCenter.current().add(request)',
+            'Stockbar/Services/Made.swift': '        try await center.add(request)  // any StockbarNotificationCentering',
+        })
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('Invariant validation passed', result.stdout)
+
+
 if __name__ == '__main__':
     unittest.main()

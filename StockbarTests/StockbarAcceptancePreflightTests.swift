@@ -53,6 +53,7 @@ final class StockbarAcceptancePreflightTests: XCTestCase {
     func testPreflightRecordsTheLaunchOptionsTheAppWillApply() throws {
         var environment = environment
         environment["STOCKBAR_ACCEPTANCE_APPEARANCE"] = "dark"
+        environment["STOCKBAR_ACCEPTANCE_GLASS"] = "OFF"
         environment["STOCKBAR_ACCEPTANCE_SECTION"] = "allocation"
         environment["STOCKBAR_ACCEPTANCE_CURRENCY"] = "nope"
         var output = Data()
@@ -62,8 +63,9 @@ final class StockbarAcceptancePreflightTests: XCTestCase {
         ) { output.append($0) }
 
         let report = try JSONDecoder().decode(StockbarAcceptancePreflightReport.self, from: output)
-        XCTAssertEqual(report.launchOptions, StockbarAcceptanceLaunchOptions(appearance: .dark, section: "allocation"))
+        XCTAssertEqual(report.launchOptions, StockbarAcceptanceLaunchOptions(appearance: .dark, glass: .off, section: "allocation"))
         XCTAssertTrue(String(decoding: output, as: UTF8.self).contains(#""appearance" : "dark""#))
+        XCTAssertTrue(String(decoding: output, as: UTF8.self).contains(#""glass" : "off""#))
     }
 
     func testPreflightAllowsRestartOnlyWithMatchingMarker() throws {
@@ -258,7 +260,7 @@ final class StockbarAcceptanceSeededSettingsTests: XCTestCase {
 
     func testAdoptingTwiceIsHarmless() throws {
         let runtime = try bootstrap(baseURL: "http://127.0.0.1:49152")
-        let defaults = try suite(runtime)
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: XCTUnwrap(runtime.defaultsSuiteName)))
         XCTAssertTrue(try StockbarAcceptancePreflight.adoptSeededSettingsIfPresent(runtime: runtime, defaults: defaults))
         // The app changes a setting after launch; a second adoption must not undo it.
         FolyncSettingsStore(defaults: defaults).setEnabled(false)

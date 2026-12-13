@@ -26,11 +26,12 @@ struct Trading212DataSourceSection: View {
     @State private var showingBrokerOnlyImportConfirmation = false
     @State private var statusMessage = "Trading 212 preview has not been tested."
     @State private var preview: Trading212ImportPreview?
+    @State private var previewConfigurationGeneration: Int?
+    @State private var previewRequestGeneration = 0
 
     private let settingsStore = Trading212SettingsStore.shared
     private let credentialStore = Trading212CredentialStore.shared
     private let coordinator = Trading212PreviewCoordinator()
-    private let brokerLinkStore = BrokerLinkStore.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -45,6 +46,10 @@ struct Trading212DataSourceSection: View {
         }
         .stockbarCard()
         .onAppear(perform: loadSettings)
+        .onChange(of: dataModel.trading212PreviewConfigurationGeneration()) { _, generation in
+            guard preview != nil, previewConfigurationGeneration != generation else { return }
+            invalidatePreview(statusMessage: "Trading 212 account settings changed. Run Preview Import again before linking or importing.")
+        }
         .alert("Link matched holdings?", isPresented: $showingLinkConfirmation) {
             Button("Cancel", role: .cancel) {}
             if let preview {
@@ -206,13 +211,13 @@ struct Trading212DataSourceSection: View {
 
             secretField(
                 label: "API Key:",
-                text: $apiKey,
+                text: apiKeyBinding,
                 isVisible: $showAPIKey,
                 placeholder: credentialPlaceholder("API key")
             )
             secretField(
                 label: "API Secret:",
-                text: $apiSecret,
+                text: apiSecretBinding,
                 isVisible: $showAPISecret,
                 placeholder: credentialPlaceholder("API secret")
             )
@@ -299,7 +304,7 @@ struct Trading212DataSourceSection: View {
             .disabled(!canRunBrokerAction || isTesting || isPreviewing)
 
             Button("Clear Preview") {
-                preview = nil
+                invalidatePreview()
                 statusMessage = "Preview cleared. No holdings were changed."
             }
             .disabled(preview == nil)
@@ -443,6 +448,10 @@ struct Trading212DataSourceSection: View {
     }
 
     private func canLinkPreview(_ preview: Trading212ImportPreview) -> Bool {
+        guard let previewConfigurationGeneration,
+              dataModel.isTrading212PreviewCurrent(preview, generation: previewConfigurationGeneration) else {
+            return false
+        }
         let selection = Trading212LinkSelection(preview: preview)
         return !selection.exactMatches.isEmpty || !selection.mismatches.isEmpty
     }
@@ -463,7 +472,11 @@ struct Trading212DataSourceSection: View {
     }
 
     private func canImportBrokerOnly(_ preview: Trading212ImportPreview) -> Bool {
-        preview.rows.contains { row in
+        guard let previewConfigurationGeneration,
+              dataModel.isTrading212PreviewCurrent(preview, generation: previewConfigurationGeneration) else {
+            return false
+        }
+        return preview.rows.contains { row in
             row.conflictStatus == .none &&
                 row.instrumentId != nil &&
                 (row.quantity ?? 0) > 0
@@ -482,6 +495,38 @@ struct Trading212DataSourceSection: View {
             return "Stored in Keychain - paste new \(label) to replace"
         }
         return "Paste Trading 212 \(label)"
+    }
+
+    private var apiKeyBinding: Binding<String> {
+        Binding(
+            get: { apiKey },
+            set: { value in
+                guard value != apiKey else { return }
+                apiKey = value
+                invalidatePreview(statusMessage: "Credentials changed. Run Preview Import again before linking or importing.")
+            }
+        )
+    }
+
+    private var apiSecretBinding: Binding<String> {
+        Binding(
+            get: { apiSecret },
+            set: { value in
+                guard value != apiSecret else { return }
+                apiSecret = value
+                invalidatePreview(statusMessage: "Credentials changed. Run Preview Import again before linking or importing.")
+            }
+        )
+    }
+
+    private func invalidatePreview(statusMessage message: String? = nil) {
+        let hadPreview = preview != nil || isPreviewing
+        previewRequestGeneration &+= 1
+        preview = nil
+        previewConfigurationGeneration = nil
+        if hadPreview, let message {
+            statusMessage = message
+        }
     }
 
     private func secretField(
@@ -527,7 +572,14 @@ struct Trading212DataSourceSection: View {
         // What was stored, not the view's copy: a binding has already put the new value there.
         let previous = settingsStore.load()
         let saved = settingsToSave ?? settings
+        let accountConfigurationChanged = previous.isEnabled != saved.isEnabled
+            || previous.environment != saved.environment
+            || previous.accountType != saved.accountType
+            || previous.accountLabel != saved.accountLabel
         settingsStore.save(saved)
+        if accountConfigurationChanged {
+            invalidatePreview(statusMessage: "Trading 212 account settings changed. Run Preview Import again before linking or importing.")
+        }
         dataModel.trading212SettingsDidChange(from: previous, to: saved)
         if restartScheduler {
             dataModel.restartTrading212LinkedSyncScheduler(runImmediately: runImmediately)
@@ -542,6 +594,7 @@ struct Trading212DataSourceSection: View {
             apiSecret = ""
             refreshKeychainStatus()
             dataModel.trading212AccountDidChange()
+            invalidatePreview(statusMessage: "Trading 212 credentials changed. Run Preview Import again before linking or importing.")
             dataModel.restartTrading212LinkedSyncScheduler(runImmediately: false)
             statusMessage = "Trading 212 credentials saved to Keychain. The fields were cleared intentionally."
         } catch {
@@ -556,6 +609,7 @@ struct Trading212DataSourceSection: View {
             apiSecret = ""
             refreshKeychainStatus()
             dataModel.trading212AccountDidChange()
+            invalidatePreview(statusMessage: "Trading 212 credentials changed. Run Preview Import again before linking or importing.")
             dataModel.restartTrading212LinkedSyncScheduler(runImmediately: false)
             statusMessage = "Trading 212 credentials cleared from Keychain."
         } catch {
@@ -574,34 +628,48 @@ struct Trading212DataSourceSection: View {
     }
 
     /// Saves typed credentials after the broker accepted them.
-    private func persistValidatedCredentials(_ credentials: Trading212AuthConfiguration, environment: Trading212Environment) {
+    @discardableResult
+    private func persistValidatedCredentials(_ credentials: Trading212AuthConfiguration, environment: Trading212Environment) -> Bool {
         do {
             try credentialStore.save(credentials, environment: environment)
             apiKey = ""
             apiSecret = ""
             refreshKeychainStatus()
             dataModel.trading212AccountDidChange()
+            invalidatePreview(statusMessage: "Trading 212 credentials changed. Run Preview Import again before linking or importing.")
+            return true
         } catch {
             statusMessage = LogRedactor.redact(error.localizedDescription)
+            return false
         }
     }
 
     func testConnection() {
         do {
             let action = try credentialsForAction()
-            let environment = settings.environment
+            let requestSettings = settings
             saveSettings(restartScheduler: false)
+            let requestID = previewRequestGeneration
+            let generation = dataModel.trading212PreviewConfigurationGeneration()
             dataModel.suspendTrading212LinkedSyncScheduler()
             isTesting = true
             Task {
-                let result = await coordinator.testConnection(settings: settings, credentials: action.credentials)
-                isTesting = false
-                if result.accountDataAvailable, action.isUnsaved {
-                    persistValidatedCredentials(action.credentials, environment: environment)
+                defer {
+                    isTesting = false
+                    refreshKeychainStatus()
+                    dataModel.restartTrading212LinkedSyncScheduler(runImmediately: false)
                 }
-                refreshKeychainStatus()
-                dataModel.restartTrading212LinkedSyncScheduler(runImmediately: false)
-                let savedNote = result.accountDataAvailable && action.isUnsaved ? " Credentials saved to Keychain." : ""
+                let result = await coordinator.testConnection(settings: requestSettings, credentials: action.credentials)
+                guard requestID == previewRequestGeneration,
+                      generation == dataModel.trading212PreviewConfigurationGeneration() else {
+                    statusMessage = "Trading 212 settings or credentials changed during the test. Run Test Connection again."
+                    return
+                }
+                let save = result.accountDataAvailable && action.isUnsaved
+                if save, !persistValidatedCredentials(action.credentials, environment: requestSettings.environment) {
+                    return
+                }
+                let savedNote = save ? " Credentials saved to Keychain." : ""
                 statusMessage = "\(result.environment.displayName): \(result.safeMessage) Positions: \(result.positionCount).\(savedNote)"
             }
         } catch {
@@ -612,29 +680,61 @@ struct Trading212DataSourceSection: View {
     private func previewImport() {
         do {
             let action = try credentialsForAction()
-            let environment = settings.environment
+            let requestSettings = settings
             saveSettings(restartScheduler: false)
+            invalidatePreview()
+            let requestID = previewRequestGeneration
+            let requestConfigurationGeneration = dataModel.trading212PreviewConfigurationGeneration()
             dataModel.suspendTrading212LinkedSyncScheduler()
             let existingManualHoldings = dataModel.realTimeTrades.map { manualHoldingSnapshot(from: $0) }
             isPreviewing = true
             Task {
+                defer {
+                    isPreviewing = false
+                    refreshKeychainStatus()
+                    dataModel.restartTrading212LinkedSyncScheduler(runImmediately: false)
+                }
                 do {
                     let result = try await coordinator.preview(
-                        settings: settings,
+                        settings: requestSettings,
                         credentials: action.credentials,
                         existingManualHoldings: existingManualHoldings
                     )
-                    preview = result
-                    if action.isUnsaved {
-                        persistValidatedCredentials(action.credentials, environment: environment)
+                    guard requestID == previewRequestGeneration else {
+                        statusMessage = "Trading 212 settings or credentials changed while Preview Import was running. Run it again."
+                        return
                     }
-                    statusMessage = "Preview loaded from \(settings.environment.displayName). Rows: \(result.rows.count)."
+
+                    guard dataModel.isTrading212PreviewCurrent(
+                        result,
+                        generation: requestConfigurationGeneration,
+                        credentialFingerprint: action.credentials.credentialFingerprint
+                    ) else {
+                        statusMessage = "Trading 212 account settings changed while Preview Import was running. Run it again."
+                        return
+                    }
+
+                    if action.isUnsaved,
+                       !persistValidatedCredentials(action.credentials, environment: requestSettings.environment) {
+                        return
+                    }
+
+                    let storedConfigurationGeneration = dataModel.trading212PreviewConfigurationGeneration()
+                    guard dataModel.isTrading212PreviewCurrent(
+                        result,
+                        generation: storedConfigurationGeneration,
+                        credentialFingerprint: action.credentials.credentialFingerprint
+                    ) else {
+                        statusMessage = "Trading 212 account settings changed while Preview Import was running. Run it again."
+                        return
+                    }
+
+                    preview = result
+                    previewConfigurationGeneration = storedConfigurationGeneration
+                    statusMessage = "Preview loaded from \(requestSettings.environment.displayName). Rows: \(result.rows.count)."
                 } catch {
                     statusMessage = LogRedactor.redact(error.localizedDescription)
                 }
-                isPreviewing = false
-                refreshKeychainStatus()
-                dataModel.restartTrading212LinkedSyncScheduler(runImmediately: false)
             }
         } catch {
             statusMessage = LogRedactor.redact(error.localizedDescription)
@@ -642,7 +742,10 @@ struct Trading212DataSourceSection: View {
     }
 
     private func linkMatchedHoldings(includeQuantityMismatches: Bool) {
-        guard let preview else {
+        guard let preview,
+              let previewConfigurationGeneration,
+              dataModel.isTrading212PreviewCurrent(preview, generation: previewConfigurationGeneration) else {
+            invalidatePreview()
             statusMessage = "Run Preview Import before linking broker holdings."
             return
         }
@@ -654,7 +757,10 @@ struct Trading212DataSourceSection: View {
         isLinking = true
         Task {
             do {
-                let result = try await brokerLinkStore.linkMatchedHoldings(from: previewToLink)
+                let result = try await dataModel.linkMatchedTrading212Holdings(
+                    from: previewToLink,
+                    expectedConfigurationGeneration: previewConfigurationGeneration
+                )
                 let skipped = includeQuantityMismatches ? 0 : selection.mismatches.count
                 let skippedNote = skipped > 0 ? " \(skipped) holding(s) with a different quantity were not linked." : ""
                 statusMessage = "Linked \(result.linkedCount) matched Trading 212 holding(s). Broker-only rows were not imported.\(skippedNote)"
@@ -667,7 +773,10 @@ struct Trading212DataSourceSection: View {
     }
 
     private func importBrokerOnlyHoldings() {
-        guard let preview else {
+        guard let preview,
+              let previewConfigurationGeneration,
+              dataModel.isTrading212PreviewCurrent(preview, generation: previewConfigurationGeneration) else {
+            invalidatePreview()
             statusMessage = "Run Preview Import before importing broker-only holdings."
             return
         }
@@ -675,9 +784,12 @@ struct Trading212DataSourceSection: View {
         isImportingBrokerOnly = true
         Task {
             do {
-                let result = try await dataModel.importBrokerOnlyTrading212Holdings(from: preview)
+                let result = try await dataModel.importBrokerOnlyTrading212Holdings(
+                    from: preview,
+                    expectedConfigurationGeneration: previewConfigurationGeneration
+                )
                 statusMessage = result.userMessage
-                self.preview = nil
+                invalidatePreview()
             } catch {
                 statusMessage = LogRedactor.redact(error.localizedDescription)
             }

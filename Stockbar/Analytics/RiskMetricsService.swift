@@ -31,6 +31,7 @@ actor RiskMetricsService {
         let downsideDeviation: Double  // Annualized downside deviation (full-sample divisor)
         let sortinoRatio: Double?      // Downside risk-adjusted return (nil when no downside)
         let calculationDate: Date
+        let sessionCoverage: TradingSessionCoverage?
     }
 
     struct DrawdownPeriod {
@@ -49,16 +50,17 @@ actor RiskMetricsService {
         let trough: Double
     }
 
-    /// One close per calendar day with flow-adjusted returns between consecutive closes.
+    /// One close per trading day with returns between consecutive closes.
     struct DailyRiskSeries {
         let dates: [Date]
-        /// Chain-linked index (starts at the first daily close) used for drawdowns.
+        /// Daily closes, or the chain-linked index when trade flows are excluded.
         let values: [Double]
-        /// Flow-adjusted daily returns (decimals). May be shorter than `values.count - 1`
-        /// when an interval could not be measured.
+        /// Daily returns (decimals). May be shorter than `values.count - 1`
+        /// when an interval could not be measured or skipped a trading session.
         let returns: [Double]
         /// Latest actual portfolio value, used for absolute VaR.
         let currentValue: Double
+        let sessionCoverage: TradingSessionCoverage?
     }
 
     // MARK: - Daily resampling and flow adjustment
@@ -67,19 +69,32 @@ actor RiskMetricsService {
     nonisolated static func dailyCloses(
         dates: [Date],
         values: [Double],
-        calendar: Calendar = .current
-    ) -> (dates: [Date], values: [Double]) {
+        calendar: Calendar = .current,
+        isTradingDay: ((Date) -> Bool)? = nil
+    ) -> DailyRiskSeries {
+        let tradingDay = isTradingDay ?? { TradingSessionStatistics.isPortfolioSession($0, calendar: calendar) }
         var lastByDay: [Date: (date: Date, value: Double)] = [:]
-        // Markets are closed at weekends; a repeated Friday value there would add zero-return
-        // "trading days" and understate every figure annualised with 252.
-        for (date, value) in zip(dates, values)
-        where value.isFinite && value > 0 && !calendar.isDateInWeekend(date) {
+        // Closed dates are excluded so unchanged weekend or holiday values do not
+        // add zero-return "trading days" and understate annualized figures.
+        for (date, value) in zip(dates, values) where value.isFinite && value > 0 {
             let day = calendar.startOfDay(for: date)
             if let existing = lastByDay[day], existing.date > date { continue }
             lastByDay[day] = (date, value)
         }
-        let sorted = lastByDay.values.sorted { $0.date < $1.date }
-        return (sorted.map(\.date), sorted.map(\.value))
+        // Calendar lookup is per day, even for a series with thousands of intraday samples.
+        let sorted = lastByDay.values.filter { tradingDay($0.date) }.sorted { $0.date < $1.date }
+        let dailyDates = sorted.map(\.date)
+        let analysis = TradingSessionStatistics.analyze(dates: dailyDates, calendar: calendar, isTradingDay: tradingDay)
+        let pairs = zip(sorted.dropFirst(), sorted)
+        let returns = zip(pairs, analysis.consecutiveIntervals).compactMap { pair, consecutive -> Double? in
+            guard consecutive else { return nil }
+            let change = (pair.0.value - pair.1.value) / pair.1.value
+            return change.isFinite ? change : nil
+        }
+        return DailyRiskSeries(
+            dates: dailyDates, values: sorted.map(\.value), returns: returns,
+            currentValue: sorted.last?.value ?? 0, sessionCoverage: analysis.coverage
+        )
     }
 
     /// Brings every snapshot's portfolio-level amounts into `targetCurrency`. A snapshot recorded
@@ -132,18 +147,22 @@ actor RiskMetricsService {
     nonisolated static func flowAdjustedDailySeries(
         snapshots: [HistoricalPortfolioSnapshot],
         convert: (Double, String) -> Double,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        isTradingDay: ((Date) -> Bool)? = nil
     ) -> DailyRiskSeries? {
+        let tradingDay = isTradingDay ?? { TradingSessionStatistics.isPortfolioSession($0, calendar: calendar) }
         var lastByDay: [Date: HistoricalPortfolioSnapshot] = [:]
-        // Weekend snapshots are left out for the same reason as in `dailyCloses`.
         for snapshot in snapshots
-        where snapshot.totalValue.isFinite && snapshot.totalValue > 0 && !calendar.isDateInWeekend(snapshot.date) {
+        where snapshot.totalValue.isFinite && snapshot.totalValue > 0 {
             let day = calendar.startOfDay(for: snapshot.date)
             if let existing = lastByDay[day], existing.date > snapshot.date { continue }
             lastByDay[day] = snapshot
         }
-        let days = lastByDay.values.sorted { $0.date < $1.date }
+        let days = lastByDay.values.filter { tradingDay($0.date) }.sorted { $0.date < $1.date }
         guard days.count > 1, let first = days.first, let last = days.last else { return nil }
+        let sessionAnalysis = TradingSessionStatistics.analyze(
+            dates: days.map(\.date), calendar: calendar, isTradingDay: tradingDay
+        )
 
         func holdings(_ snapshot: HistoricalPortfolioSnapshot) -> PositionSnapshots {
             snapshot.portfolioComposition.filter { !SymbolMetadata.isBenchmarkSymbol($0.symbol) }
@@ -170,7 +189,7 @@ actor RiskMetricsService {
                        position.priceAtDate.isFinite, position.priceAtDate > 0,
                        current.priceAtDate.isFinite, current.priceAtDate > 0 {
                         let change = current.priceAtDate / position.priceAtDate
-                        // A one-day move this large is a split or a pence/pound slip in
+                        // A price ratio this extreme is a split or a pence/pound slip in
                         // the stored price, not performance; hold the holding flat.
                         if discontinuityRange.contains(change) { ratio = change }
                     }
@@ -180,13 +199,18 @@ actor RiskMetricsService {
                 if before > 0 { periodReturn = after / before - 1 }
             }
             if let periodReturn, periodReturn.isFinite {
-                returns.append(periodReturn)
+                // Drawdown follows observed prices across gaps. Only adjacent
+                // trading sessions supply a daily statistical sample.
+                if sessionAnalysis.consecutiveIntervals[i - 1] { returns.append(periodReturn) }
                 indexValues.append(indexValues[indexValues.count - 1] * (1 + periodReturn))
             } else {
                 indexValues.append(indexValues[indexValues.count - 1])
             }
         }
-        return DailyRiskSeries(dates: days.map(\.date), values: indexValues, returns: returns, currentValue: last.totalValue)
+        return DailyRiskSeries(
+            dates: days.map(\.date), values: indexValues, returns: returns,
+            currentValue: last.totalValue, sessionCoverage: sessionAnalysis.coverage
+        )
     }
 
     // MARK: - Value at Risk (VaR) Calculation
@@ -204,21 +228,14 @@ actor RiskMetricsService {
             return nil
         }
 
-        // Sort returns from worst to best
-        let sortedReturns = finiteReturns.sorted()
+        guard let lossFraction = ReturnStatistics.historicalLossPercentile(
+            returns: finiteReturns, confidenceLevel: confidenceLevel
+        ) else { return nil }
 
-        // Find the percentile index
-        let index = Int(Double(sortedReturns.count) * (1.0 - confidenceLevel))
-        let clampedIndex = min(max(index, 0), sortedReturns.count - 1)
-
-        // VaR is a loss: a percentile return at or above zero means no loss at that
-        // confidence level, not a loss of the same magnitude.
-        let varReturn = sortedReturns[clampedIndex]
-
-        // Convert to absolute value loss
-        let varAbsolute = max(0, -varReturn) * portfolioValue
-
-        await logger.debug("📊 VaR(\(Int(confidenceLevel * 100))%): \(String(format: "%.2f%%", varReturn * 100)) or $\(String(format: "%.2f", varAbsolute))")
+        let varAbsolute = lossFraction * portfolioValue
+        let returnPercent = String(format: "%.2f%%", -lossFraction * 100)
+        let valueText = String(format: "%.2f", varAbsolute)
+        await logger.debug("📊 VaR(\(Int(confidenceLevel * 100))%): \(returnPercent) or $\(valueText)")
 
         return varAbsolute
     }
@@ -532,28 +549,21 @@ actor RiskMetricsService {
     ) async -> RiskMetrics? {
         // Drop missing observations (0/NaN) so they cannot create spurious
         // -100% returns and 100% drawdowns.
-        var values: [Double]
-        var seriesDates: [Date]?
         if let dates {
             let daily = Self.dailyCloses(dates: dates, values: rawValues)
-            values = daily.values
-            seriesDates = daily.dates
-        } else {
-            values = rawValues.filter { $0.isFinite && $0 > 0 }
-            seriesDates = nil
+            return await calculateComprehensiveRiskMetrics(
+                series: daily, riskFreeRate: riskFreeRate, marketReturns: marketReturns
+            )
         }
-        guard values.count > 1 else {
-            await logger.warning("⚠️ Insufficient portfolio data for risk metrics calculation")
-            return nil
-        }
-        let returns = calculateReturns(from: values)
+        let values = rawValues.filter { $0.isFinite && $0 > 0 }
         return await computeMetrics(
-            values: values, dates: seriesDates, returns: returns,
-            currentValue: values.last ?? 0, riskFreeRate: riskFreeRate, marketReturns: marketReturns
+            values: values, dates: nil, returns: calculateReturns(from: values),
+            currentValue: values.last ?? 0, riskFreeRate: riskFreeRate, marketReturns: marketReturns,
+            sessionCoverage: nil
         )
     }
 
-    /// Calculate comprehensive risk metrics from a daily flow-adjusted series.
+    /// Calculate comprehensive risk metrics from daily closes or a flow-adjusted series.
     func calculateComprehensiveRiskMetrics(
         series: DailyRiskSeries,
         riskFreeRate: Double = RiskMetricsService.annualRiskFreeRate,
@@ -565,7 +575,8 @@ actor RiskMetricsService {
         }
         return await computeMetrics(
             values: series.values, dates: series.dates, returns: series.returns,
-            currentValue: series.currentValue, riskFreeRate: riskFreeRate, marketReturns: marketReturns
+            currentValue: series.currentValue, riskFreeRate: riskFreeRate, marketReturns: marketReturns,
+            sessionCoverage: series.sessionCoverage
         )
     }
 
@@ -575,7 +586,8 @@ actor RiskMetricsService {
         returns: [Double],
         currentValue: Double,
         riskFreeRate: Double,
-        marketReturns: [Double]?
+        marketReturns: [Double]?,
+        sessionCoverage: TradingSessionCoverage?
     ) async -> RiskMetrics? {
         guard !returns.isEmpty else {
             await logger.warning("⚠️ No valid returns calculated")
@@ -613,7 +625,8 @@ actor RiskMetricsService {
             volatility: volatility,
             downsideDeviation: downsideDeviation,
             sortinoRatio: sortino,
-            calculationDate: Date()
+            calculationDate: Date(),
+            sessionCoverage: sessionCoverage
         )
 
         let sharpeText = sharpe.map { String(format: "%.3f", $0) } ?? "n/a"

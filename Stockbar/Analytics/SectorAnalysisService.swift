@@ -128,9 +128,8 @@ actor SectorAnalysisService {
             "DHR": .healthcare, "BMY": .healthcare, "AMGN": .healthcare, "CVS": .healthcare,
             "GILD": .healthcare, "VRTX": .healthcare, "ISRG": .healthcare, "REGN": .healthcare,
             "CI": .healthcare, "HUM": .healthcare, "BSX": .healthcare, "MDT": .healthcare,
-            "HIMS": .healthcare, "OSCR": .healthcare, "SAGE": .healthcare,
-            // Cybin (now HELP) and Definium Therapeutics (formerly MindMed, MNMD).
-            "HELP": .healthcare, "CYBN": .healthcare, "DFTX": .healthcare, "MNMD": .healthcare,
+            "HIMS": .healthcare, "OSCR": .healthcare, "SAGE": .healthcare, "HELP": .healthcare,
+            "CYBN": .healthcare, "DFTX": .healthcare, "MNMD": .healthcare,
 
             // Financials
             "BRK.B": .financials, "JPM": .financials, "V": .financials, "MA": .financials,

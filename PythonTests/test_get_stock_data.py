@@ -20,7 +20,6 @@ SCRIPT_PATH = os.path.abspath(
     )
 )
 
-
 def load_module(cache_path):
     os.environ["STOCKBAR_CACHE_FILE"] = cache_path
     spec = importlib.util.spec_from_file_location("stockbar_data_test", SCRIPT_PATH)
@@ -258,6 +257,32 @@ class HistoricalCurrencyTests(unittest.TestCase):
         self.assertEqual(self.yfinance_prices("AAPL", None), [(1010.0, 1000.0), (1020.0, 1010.0)])
         self.assertEqual(self.fmp_prices("VOD.L", None), [(10.1, 10.0)])
 
+    def test_missing_currency_fallback_uses_resolved_direct_legacy_and_configured_symbols(self):
+        self.module.SYMBOL_ALIASES["MYUK"] = "REAL.L"
+        self.module.SYMBOL_ALIASES["REAL.L"] = "OTHER"
+        for symbol in ("VOD.L", "VOD.XC", "MYUK"):
+            with self.subTest(symbol=symbol):
+                self.assertEqual(self.module.normalize_currency(None, symbol), ("GBP", True))
+                self.assertEqual(self.module.normalize_currency("GBp", symbol), ("GBP", True))
+                self.assertEqual(self.module.normalize_currency("GBP", symbol), ("GBP", False))
+
+    def test_historical_alias_is_resolved_once_for_provider_and_unit_fallback(self):
+        from datetime import datetime, timezone
+
+        self.module.SYMBOL_ALIASES.update({"MYUK": "REAL.L", "REAL.L": "OTHER"})
+        fake_yf = mock.Mock()
+        fake_yf.Ticker.return_value = _FakeTicker([
+            (datetime(2026, 11, 3, 10, tzinfo=timezone.utc), {"Open": 1000.0, "Close": 1010.0}),
+            (datetime(2026, 11, 3, 11, tzinfo=timezone.utc), {"Open": 1010.0, "Close": 1020.0}),
+        ], None)
+        with mock.patch.object(self.module, "YFINANCE_AVAILABLE", True), \
+                mock.patch.object(self.module, "yf", fake_yf, create=True):
+            history = self.module.fetch_historical_data("MYUK", "2026-11-03", "2026-11-03")
+
+        fake_yf.Ticker.assert_called_once_with("REAL.L")
+        self.assertEqual([point["symbol"] for point in history], ["MYUK", "MYUK"])
+        self.assertEqual([point["price"] for point in history], [10.1, 10.2])
+
 
 class ExchangeDateTests(unittest.TestCase):
     def setUp(self):
@@ -334,8 +359,9 @@ class _DailyIndex:
     """`index.to_series().dt.date < day`, as the quote paths filter completed days."""
     tz = None
 
-    def __init__(self, dates):
+    def __init__(self, dates, tz=None):
         self._dates = dates
+        self.tz = tz
 
     def to_series(self):
         return self
@@ -361,21 +387,21 @@ class _DailyIndex:
 class _DailyFrame:
     """The few parts of a yfinance daily history the quote paths read."""
 
-    def __init__(self, rows):
+    def __init__(self, rows, tz=None):
         self._rows = list(rows)
         self.empty = not self._rows
-        self.index = _DailyIndex([day for day, _ in self._rows])
+        self.index = _DailyIndex([day for day, _ in self._rows], tz)
 
     def __len__(self):
         return len(self._rows)
 
     def sort_index(self):
-        return _DailyFrame(sorted(self._rows))
+        return _DailyFrame(sorted(self._rows), self.index.tz)
 
     def __getitem__(self, key):
         if key == "Close":
             return _DailyColumn([close for _, close in self._rows])
-        return _DailyFrame([row for row, keep in zip(self._rows, key) if keep])
+        return _DailyFrame([row for row, keep in zip(self._rows, key) if keep], self.index.tz)
 
     @property
     def iloc(self):
@@ -384,6 +410,23 @@ class _DailyFrame:
         class _Rows:
             def __getitem__(self, position):
                 return {"Close": rows[position][1]}
+
+        return _Rows()
+
+
+class _IntradayFrame:
+    def __init__(self, timestamp, close):
+        self.empty = False
+        self.index = [timestamp]
+        self._row = {"Close": close}
+
+    @property
+    def iloc(self):
+        row = self._row
+
+        class _Rows:
+            def __getitem__(self, _position):
+                return row
 
         return _Rows()
 
@@ -460,6 +503,14 @@ class InfoFailureCurrencyTests(unittest.TestCase):
         pence = self.call(self.module.fetch_real_time_quote_yfinance, "VOD.L", "GBp")
         self.assertEqual(pence["currency"], "GBP")
         self.assertEqual(pence["regularMarketPrice"], 10.1)
+
+    def test_missing_currency_quote_uses_legacy_and_configured_london_resolution(self):
+        self.module.SYMBOL_ALIASES.update({"MYUK": "REAL.L", "REAL.L": "OTHER"})
+        for symbol in ("VOD.XC", "MYUK"):
+            with self.subTest(symbol=symbol):
+                quote = self.call(self.module.fetch_real_time_quote_yfinance, symbol, None)
+                self.assertEqual(quote["currency"], "GBP")
+                self.assertEqual((quote["price"], quote["previousClose"]), (10.1, 10.0))
 
 
 class QuoteBatchTests(unittest.TestCase):
@@ -737,8 +788,10 @@ class FallbackChainTests(unittest.TestCase):
                 mock.patch.object(self.module, "fetch_real_time_quote_yfinance", provider("yfinance", None)), \
                 mock.patch.object(self.module, "fetch_real_time_quote_twelvedata",
                                   provider("twelvedata", {"symbol": "AAPL", "price": float("nan")})), \
-                mock.patch.object(self.module, "fetch_real_time_quote_fmp", provider("fmp", self.quote(10.0))):
+                mock.patch.object(self.module, "fetch_real_time_quote_fmp", provider("fmp", self.quote(10.0))), \
+                mock.patch.object(self.module, "fetch_previous_close_from_history", return_value=None) as history:
             result = self.module.fetch_real_time_quote("AAPL")
+        history.assert_not_called()
         self.assertEqual(asked, ["yfinance", "twelvedata", "fmp"])
         self.assertEqual(result["price"], 10.0)
 
@@ -985,6 +1038,129 @@ class CommandLineTests(unittest.TestCase):
 
 
 
+class PremarketFallbackTests(unittest.TestCase):
+    def test_intraday_premarket_fallback_keeps_bar_time_and_friday_baseline(self):
+        from datetime import date, datetime as real_datetime
+        from zoneinfo import ZoneInfo
+
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        module = load_module(os.path.join(root.name, "cache.json"))
+        market_tz = ZoneInfo("America/New_York")
+        now = real_datetime(2026, 12, 7, 8, 45, tzinfo=market_tz)
+        bar_time = real_datetime(2026, 12, 7, 8, 20, tzinfo=market_tz)
+        daily = _DailyFrame([
+            (date(2026, 12, 3), 98.0),
+            (date(2026, 12, 4), 100.0),
+        ], tz=market_tz)
+        intraday = _IntradayFrame(bar_time, 102.0)
+
+        class FixedDateTime(real_datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now.astimezone(tz) if tz is not None else now.replace(tzinfo=None)
+
+        ticker = mock.Mock()
+        ticker.info = {
+            "currency": "USD",
+            "quoteType": "EQUITY",
+            "exchangeTimezoneName": "America/New_York",
+        }
+        ticker.fast_info = {}
+        ticker.history.side_effect = lambda period, interval, **_kwargs: (
+            daily if interval == "1d" else intraday
+        )
+        yahoo = mock.Mock()
+        yahoo.Ticker.return_value = ticker
+
+        with mock.patch.object(module, "YFINANCE_AVAILABLE", True), \
+                mock.patch.object(module, "yf", yahoo, create=True), \
+                mock.patch.object(module, "datetime", FixedDateTime), \
+                mock.patch.object(module.time, "time", return_value=now.timestamp()):
+            quote = module.fetch_real_time_quote_yfinance("AAPL")
+            regular_time = int(real_datetime(2026, 12, 4, 16, tzinfo=market_tz).timestamp())
+            ticker.info.update(regularMarketPrice=100.0, regularMarketTime=regular_time)
+            quote_with_regular = module.fetch_real_time_quote_yfinance("AAPL")
+
+        self.assertEqual(quote["marketState"], "PRE")
+        self.assertEqual(quote["price"], 102.0)
+        self.assertEqual(quote["previousClose"], 100.0)
+        self.assertEqual(quote["previousCloseDate"], "2026-12-04")
+        self.assertEqual(quote["timestamp"], int(bar_time.timestamp()))
+        self.assertEqual(quote["preMarketPrice"], 102.0)
+        self.assertEqual(quote["preMarketTime"], int(bar_time.timestamp()))
+        self.assertEqual(quote["regularMarketPrice"], 100.0)
+        self.assertIsNone(quote["regularMarketTime"])
+        self.assertEqual(quote_with_regular["preMarketPrice"], 102.0)
+        self.assertEqual(quote_with_regular["preMarketTime"], int(bar_time.timestamp()))
+        self.assertEqual(quote_with_regular["regularMarketPrice"], 100.0)
+        self.assertEqual(quote_with_regular["regularMarketTime"], regular_time)
+
+    def test_failed_or_unverified_premarket_lookup_cannot_override_a_regular_close(self):
+        from datetime import date, datetime, timedelta
+        from zoneinfo import ZoneInfo
+
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        module = load_module(os.path.join(root.name, "cache.json"))
+        zone = ZoneInfo("America/New_York")
+        now = datetime(2026, 12, 7, 8, 45, tzinfo=zone)
+        friday = datetime(2026, 12, 4, 16, tzinfo=zone)
+        daily = _DailyFrame([(date(2026, 12, 3), 98.0), (friday.date(), 100.0)], tz=zone)
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now.astimezone(tz)
+
+        ticker = mock.Mock(info={"currency": "USD", "regularMarketPrice": 100.0,
+                                "regularMarketTime": int(friday.timestamp())})
+        yahoo = mock.Mock()
+        yahoo.Ticker.return_value = ticker
+        with mock.patch.object(module, "YFINANCE_AVAILABLE", True), \
+                mock.patch.object(module, "yf", yahoo, create=True), \
+                mock.patch.object(module, "datetime", Clock), mock.patch.object(module, "log_error"):
+            for bad_bar in (RuntimeError("no history"), _IntradayFrame(None, 108),
+                            _IntradayFrame(friday, 110), _IntradayFrame(now + timedelta(minutes=5), 111),
+                            _IntradayFrame(now, float("nan"))):
+                with self.subTest(bar=bad_bar):
+                    ticker.history.side_effect = [daily, bad_bar]
+                    quote = module.fetch_real_time_quote_yfinance("AAPL")
+                    self.assertEqual((quote["price"], quote["regularMarketPrice"]), (100, 100))
+                    self.assertEqual(quote["timestamp"], int(friday.timestamp()))
+                    self.assertIsNone(quote["preMarketPrice"])
+                    self.assertIsNone(quote["preMarketTime"])
+
+            # With a verified pre-market observation there is no extra historical request.
+            ticker.info.update(preMarketPrice=103, preMarketTime=int(now.timestamp()))
+            ticker.history.reset_mock()
+            ticker.history.side_effect = [daily]
+            quote = module.fetch_real_time_quote_yfinance("AAPL")
+            ticker.history.assert_called_once_with(period="5d", interval="1d", auto_adjust=False)
+            self.assertEqual((quote["price"], quote["timestamp"]), (103, int(now.timestamp())))
+
+    def test_premarket_timestamp_rejects_prior_day_overnight_and_future_bars(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        module = load_module(os.path.join(root.name, "cache.json"))
+        zone = ZoneInfo("America/New_York")
+        now = datetime(2026, 12, 7, 8, 45, tzinfo=zone)
+        candidates = (
+            datetime(2026, 12, 4, 8, 20, tzinfo=zone),
+            datetime(2026, 12, 7, 3, 55, tzinfo=zone),
+            datetime(2026, 12, 7, 8, 50, tzinfo=zone),
+            datetime(2026, 12, 7, 9, 30, tzinfo=zone),
+        )
+        for candidate in candidates:
+            with self.subTest(candidate=candidate):
+                self.assertIsNone(
+                    module.premarket_observation_time(candidate.timestamp(), "AAPL", now)
+                )
+
+
 class OvernightBridgeTests(unittest.TestCase):
     def setUp(self):
         from datetime import date, datetime
@@ -1020,6 +1196,133 @@ class OvernightBridgeTests(unittest.TestCase):
             result = self.module.fetch_real_time_quote_yfinance(symbol)
         ticker.history.assert_called_once_with(period="5d", interval="1d", auto_adjust=False)
         return result
+
+    def test_twelve_history_normalizes_before_deriving_previous_close(self):
+        m = self.module
+        m.TWELVE_DATA_API_KEY = "mock"
+        m.SYMBOL_ALIASES["MYUK"] = "REAL.L"
+        m.get_fetch_priority = lambda _: ["twelvedata"]
+        for currency, expected in (("GBp", 2.5), ("GBX", 2.5), (None, 2.5), ("GBP", 250)):
+            m.twelvedata_request = lambda *_: dict(meta={"currency": currency}, values=[
+                dict(datetime="2026-12-03", close="240"), dict(datetime="2026-12-04", close="250")])
+            for symbol in ("MYUK", "REAL.L"):
+                rows = m.fetch_historical_data(symbol, "2026-12-03", "2026-12-04")
+                self.assertEqual(rows[-1]["symbol"], symbol)
+                self.assertAlmostEqual(rows[0]["price"], expected * 0.96)
+                self.assertEqual(rows[-1]["price"], expected)
+                self.assertAlmostEqual(rows[-1]["previousClose"], expected * 0.96)
+
+    def test_resolved_listing_controls_fallback_and_cache_sessions(self):
+        from datetime import datetime
+        m = self.module
+        m.SYMBOL_ALIASES.update({"MYUS.L": "AAPL", "MYUK": "REAL.L"})
+        m.TWELVE_DATA_API_KEY = "mock"
+        m.make_fmp_request = lambda *_: [dict(price=102, previousClose=100, timestamp=self.observed)]
+        m.twelvedata_request = lambda *_: dict(close=102, previous_close=100, timestamp=self.observed)
+        fixed = self.now
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed.astimezone(tz)
+
+        with mock.patch.object(m, "datetime", Clock):
+            for fetch in (m.fetch_real_time_quote_fmp, m.fetch_real_time_quote_twelvedata):
+                self.assertIsNone(fetch("MYUS.L"))
+                self.assertEqual(fetch("MYUK")["symbol"], "MYUK")
+        for day, hour, minute, schedule in ((6, 21, 0, None), (7, 3, 55, "us-0355"), (7, 4, 0, "us-0400")):
+            boundary = fixed.replace(day=day, hour=hour, minute=minute).timestamp()
+            quotes = {sym: dict(symbol=sym, price=101, previousClose=100, timestamp=self.regular)
+                      for sym in ("MYUS.L", "MYUK")}
+            if schedule:
+                quotes["MYUS.L"]["overnight"] = dict(schedule=schedule, tradeDate="2026-12-07")
+            m.update_cache(quotes, fetched_at=boundary - 5)
+            with mock.patch.object(m.time, "time", return_value=boundary):
+                cached = m.get_cached_quotes(quotes)[0]
+                self.assertEqual(set(cached), {"MYUK"})
+                self.assertEqual(cached["MYUK"]["providerSymbol"], "REAL.L")
+                self.assertEqual(cached["MYUK"]["symbol"], "MYUK")
+                with mock.patch.dict(m.SYMBOL_ALIASES, {"MYUK": "OTHER.L"}):
+                    self.assertFalse(m.get_cached_quotes(["MYUK"])[0])
+
+    def test_alias_previous_close_cache_uses_exchange_date(self):
+        from datetime import datetime
+        m = self.module
+        m.SYMBOL_ALIASES.update({"MYUS.L": "AAPL", "MYUK": "REAL.L"})
+        fixed = self.now
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed.astimezone(tz)
+
+        with mock.patch.object(m, "datetime", Clock):
+            for symbol in ("MYUS.L", "MYUK"):
+                m.set_cached_prev_close(symbol, 98)
+                self.assertEqual(m.get_cached_prev_close(symbol), 98)
+            entries = m.load_cache_unlocked()[m.PREV_CLOSE_CACHE_KEY]
+            self.assertEqual(entries["MYUS.L"]["date"], "2026-12-06")
+            self.assertEqual(entries["MYUK"]["date"], "2026-12-07")
+
+    def test_previous_close_keeps_legacy_xc_scaling_only_for_uk_listings(self):
+        m = self.module
+        m.SYMBOL_ALIASES["MYUS.XC"] = "AAPL"
+        with mock.patch.object(m, "get_cached_prev_close", return_value=98), \
+                mock.patch.object(m, "fetch_previous_close_from_history", return_value=9900) as history, \
+                mock.patch.object(m, "set_cached_prev_close"):
+            self.assertEqual(m.apply_previous_close_backfill("VOD.XC", {"price": 100})["previousClose"], 99)
+            self.assertEqual(m.apply_previous_close_backfill("MYUS.XC", {"price": 100})["previousClose"], 98)
+            history.assert_called_once_with("VOD.XC")
+
+    def test_london_post_observations_follow_half_days_and_holidays(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        self.module.SYMBOL_ALIASES["MYUK"] = "REAL.L"
+        self.now = datetime(2026, 12, 24, 12, 35, tzinfo=ZoneInfo("Europe/London"))
+        close = int(self.now.replace(minute=30).timestamp())
+        self.info = dict(regularMarketPrice=102, regularMarketTime=close, currency="GBP",
+                         marketState="POST", postMarketPrice=96, postMarketTime=close + 240)
+        self.assertEqual(self.fetch("MYUK")["price"], 96)
+        self.now = self.now.replace(hour=13, minute=30)
+        self.assertIsNone(self.fetch("MYUK")["postMarketPrice"])
+        self.now = self.now.replace(day=25, hour=16, minute=35)
+        self.info["postMarketTime"] = int(self.now.timestamp()) - 60
+        self.assertIsNone(self.fetch("MYUK")["postMarketPrice"])
+
+    def test_cache_rejects_retained_post_and_expires_at_early_session_end(self):
+        m = self.module
+        m.SYMBOL_ALIASES["MYUS.L"] = "AAPL"
+        end = int(self.now.replace(day=24, hour=17, minute=0).timestamp())
+        quote = dict(symbol="MYUS.L", marketState="POST", price=96, regularMarketPrice=102,
+                     regularMarketTime=end - 14400, previousClose=100, postMarketPrice=96)
+        for stamp in (self.regular, end - 10):
+            quote.update(timestamp=stamp, postMarketTime=stamp)
+            m.update_cache({"MYUS.L": quote}, fetched_at=end - 5)
+            with mock.patch.object(m.time, "time", return_value=end - 1):
+                self.assertEqual(bool(m.get_cached_quotes(["MYUS.L"])[0]), stamp == end - 10)
+            with mock.patch.object(m.time, "time", return_value=end):
+                self.assertFalse(m.get_cached_quotes(["MYUS.L"])[0])
+
+    def test_post_requires_current_session_and_preserves_source_time(self):
+        self.module.SYMBOL_ALIASES["MYUS.L"] = "AAPL"
+        for day, hour in ((7, 16), (24, 13)):
+            self.now = self.now.replace(day=day, hour=hour, minute=5)
+            close = int(self.now.replace(minute=0).timestamp())
+            self.info = dict(regularMarketPrice=102, regularMarketTime=close, currency="USD",
+                             marketState="POST", postMarketPrice=96)
+            for stamp in (self.regular + 300, None, close - 60, close, close + 600, close + 240):
+                self.info["postMarketTime"] = stamp
+                q = self.fetch("MYUS.L")
+                valid = stamp == close + 240
+                self.assertEqual(q["price"], 96 if valid else 102)
+                self.assertEqual(q["timestamp"], stamp if valid else close)
+                self.assertEqual(q["postMarketTime"], stamp if valid else None)
+                self.assertEqual(q["postMarketPrice"], 96 if valid else None)
+            self.now = self.now.replace(hour=hour + 4, minute=0)
+            self.assertIsNone(self.fetch()["postMarketPrice"])
+        self.now = self.now.replace(day=25, hour=16, minute=5)
+        self.info["postMarketTime"] = self.now.timestamp() - 60
+        self.assertIsNone(self.fetch()["postMarketPrice"])
 
     def test_sunday_observation_is_separate_from_friday_day_return_including_cache(self):
         q = self.fetch()
@@ -1059,7 +1362,7 @@ class OvernightBridgeTests(unittest.TestCase):
         q = self.fetch()
         self.assertIsNone(q["regularMarketTime"])
         self.assertEqual(q["preMarketTime"], self.regular - 3600)
-        self.assertEqual(q["postMarketTime"], self.regular + 3600)
+        self.assertIsNone(q["postMarketTime"])
         self.assertEqual(q["overnight"]["quote"]["timestamp"], "2026-12-07T02:05:00+00:00")
 
     def test_fallback_providers_cannot_use_an_untimed_or_overnight_price_as_regular(self):

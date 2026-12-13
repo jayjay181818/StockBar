@@ -132,6 +132,12 @@ extension PerformanceChartView {
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 }
+
+                if let coverage = RiskText.sessionCoverage(metrics.sessionCoverage) {
+                    Text(coverage)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
             }
             .padding()
             .stockbarSurface(.card, cornerRadius: StockbarLayout.cardRadius)
@@ -139,7 +145,9 @@ extension PerformanceChartView {
     }
 
     var portfolioReturnAnalysisSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // Value, return and cost need the same holdings, source and currency.
+        let summary = dataModel?.calculateDisplayPortfolioSummary()
+        return VStack(alignment: .leading, spacing: 12) {
             Text("Return Analysis")
                 .font(.headline)
                 .foregroundColor(.primary)
@@ -151,16 +159,14 @@ extension PerformanceChartView {
                         .font(.caption)
                         .foregroundColor(.secondary)
                     
-                    if let model = dataModel {
-                        let totalReturn = model.calculateNetGains()
-                        Text("\(formatCurrency(totalReturn.amount, currency: totalReturn.currency))")
+                    if let summary {
+                        Text(formatCurrency(summary.totalGain, currency: summary.currency))
                             .font(.title2)
                             .fontWeight(.semibold)
-                            .foregroundColor(totalReturn.amount >= 0 ? StockbarPalette.gain : StockbarPalette.loss)
+                            .foregroundColor(summary.totalGain >= 0 ? StockbarPalette.gain : StockbarPalette.loss)
                         
-                        let totalPurchaseValue = calculateTotalPurchaseValue()
-                        if totalPurchaseValue.amount > 0 {
-                            let percentage = (totalReturn.amount / totalPurchaseValue.amount) * 100
+                        if !summary.isIncomplete, summary.totalCost > 0, summary.totalGainPct.isFinite {
+                            let percentage = summary.totalGainPct
                             Text("\(String(format: "%+.2f%%", percentage)) vs Purchase Price")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
@@ -200,9 +206,8 @@ extension PerformanceChartView {
                         .font(.caption)
                         .foregroundColor(.secondary)
                     
-                    if let model = dataModel {
-                        let netValue = model.calculateNetValue()
-                        Text("\(formatCurrency(netValue.amount, currency: netValue.currency))")
+                    if let summary {
+                        Text(formatCurrency(summary.totalValue, currency: summary.currency))
                             .font(.title2)
                             .fontWeight(.semibold)
                             .foregroundColor(.primary)
@@ -210,36 +215,31 @@ extension PerformanceChartView {
                 }
             }
             
-            // Additional insights row
-            HStack {
-                if let model = dataModel {
-                    let totalReturn = model.calculateNetGains()
-                    let netValue = model.calculateNetValue()
-                    let totalPurchase = calculateTotalPurchaseValue()
-                    
-                    if totalPurchase.amount > 0 && netValue.amount > 0 {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Investment Performance")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            
-                            let roiPercentage = (totalReturn.amount / totalPurchase.amount) * 100
-                            Text("ROI: \(String(format: "%.2f%%", roiPercentage))")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(roiPercentage >= 0 ? StockbarPalette.gain : StockbarPalette.loss)
-                        }
-                        
-                        Spacer()
-                        
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text("Total Invested")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            Text("\(formatCurrency(totalPurchase.amount, currency: totalPurchase.currency))")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                        }
+            if let notice = summary?.coverageNotice {
+                Text(notice).font(.caption).foregroundColor(.secondary)
+            } else if let summary, summary.totalValue > 0, summary.totalCost > 0, summary.totalGainPct.isFinite {
+                let roiPercentage = summary.totalGainPct
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Investment Performance")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+
+                        Text("ROI: \(String(format: "%.2f%%", roiPercentage))")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
+                            .foregroundColor(roiPercentage >= 0 ? StockbarPalette.gain : StockbarPalette.loss)
+                    }
+
+                    Spacer()
+
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("Total Invested")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Text("\(formatCurrency(summary.totalCost, currency: summary.currency))")
+                            .font(.subheadline)
+                            .fontWeight(.medium)
                     }
                 }
             }
@@ -387,51 +387,6 @@ extension PerformanceChartView {
         }
         .padding()
         .stockbarSurface(.card, cornerRadius: StockbarLayout.cardRadius)
-    }
-
-    func calculateTotalPurchaseValue() -> (amount: Double, currency: String) {
-        guard let model = dataModel else { return (0, "USD") }
-        
-        let currencyConverter = CurrencyConverter.shared
-        var totalCostUSD = 0.0
-        
-        for trade in model.realTimeTrades {
-            // Use normalized average cost (handles GBX to GBP conversion automatically)
-            let adjustedCost = trade.trade.position.averageCost(
-                for: trade.trade.name, inQuoteCurrency: trade.realTimeInfo.currency
-            )
-            guard !adjustedCost.isNaN, adjustedCost > 0 else { 
-                continue 
-            }
-            
-            let units = trade.trade.position.unitSize
-            let currency = trade.realTimeInfo.currency ?? "USD"
-            
-            let totalPositionCost = adjustedCost * units
-            
-            // Convert to USD for aggregation using actual currency converter
-            var costInUSD = totalPositionCost
-            if currency == "GBP" {
-                costInUSD = currencyConverter.convert(amount: totalPositionCost, from: "GBP", to: "USD")
-            } else if currency != "USD" {
-                costInUSD = currencyConverter.convert(amount: totalPositionCost, from: currency, to: "USD")
-            }
-            
-            totalCostUSD += costInUSD
-        }
-        
-        // Convert to preferred currency using actual currency converter
-        let preferredCurrency = model.preferredCurrency
-        var finalAmount = totalCostUSD
-        
-        if preferredCurrency == "GBX" || preferredCurrency == "GBp" {
-            let gbpAmount = currencyConverter.convert(amount: totalCostUSD, from: "USD", to: "GBP")
-            finalAmount = gbpAmount * 100.0 // Convert GBP to GBX
-        } else if preferredCurrency != "USD" { // Only convert if not already USD
-            finalAmount = currencyConverter.convert(amount: totalCostUSD, from: "USD", to: preferredCurrency)
-        }
-        
-        return (finalAmount, preferredCurrency)
     }
 
     /// Changes whenever the range or the loaded series does.

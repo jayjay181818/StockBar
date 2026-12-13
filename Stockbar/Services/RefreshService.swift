@@ -15,6 +15,7 @@ class RefreshService {
     // MARK: - Dependencies
     private let networkService: NetworkService
     private let cacheCoordinator: CacheCoordinator
+    private let isConnected: @MainActor () -> Bool
     private weak var dataModel: DataModel?
 
     // MARK: - State
@@ -47,12 +48,14 @@ class RefreshService {
     // MARK: - Initialization
     init(networkService: NetworkService,
          cacheCoordinator: CacheCoordinator,
-         refreshInterval: TimeInterval = 300) {
+         refreshInterval: TimeInterval = 300,
+         isConnected: @escaping @MainActor () -> Bool = { ConnectivityMonitor.shared.isConnected }) {
+        self.isConnected = isConnected
         self.networkService = networkService
         self.cacheCoordinator = cacheCoordinator
         self.refreshInterval = Self.clampedRefreshInterval(refreshInterval)
         self.scheduler = RefreshPassScheduler { [weak self] request in
-            await self?.runRefreshPass(request)
+            await self?.runRefreshPass(request) ?? .skipped
         }
         
         setupConnectivityMonitoring()
@@ -119,74 +122,60 @@ class RefreshService {
     ///   - limitedTo: Optional list of symbols to refresh immediately.
     ///   - force: User-initiated refresh. Skips the freshness check and retry
     ///     backoff (suspended symbols are still skipped unless explicitly targeted).
-    func performRefreshAllTrades(limitedTo targetSymbols: [String]? = nil, force: Bool = false) async {
+    @discardableResult
+    func performRefreshAllTrades(limitedTo targetSymbols: [String]? = nil, force: Bool = false) async -> QuoteRefreshOutcome {
         let symbols = targetSymbols.flatMap { $0.isEmpty ? nil : Set($0.map { $0.uppercased() }) }
-        await scheduler.schedule(RefreshRequest(symbols: symbols, force: force))
+        return await scheduler.schedule(RefreshRequest(symbols: symbols, force: force))
     }
 
-    private func runRefreshPass(_ request: RefreshRequest) async {
-        guard let dataModel = dataModel else { return }
-        let targetSymbols: [String]? = request.symbols.map { Array($0) }
-        let force = request.force
-
-        guard ConnectivityMonitor.shared.isConnected else {
-            await Logger.shared.debug("Offline – skipping refresh pass")
-            return
-        }
-
-        let now = Date()
-
-        // A user-requested refresh always tries; automatic passes wait out a failing provider.
-        if !force, let wait = await cacheCoordinator.providerBackoffRemaining(at: now) {
-            await Logger.shared.debug("Quote provider back-off active for \(Int(wait))s – skipping refresh pass")
-            return
-        }
-
-        let allSymbols = dataModel.realTimeTrades.map { $0.trade.name }.filter { !$0.isEmpty }
-        let baseCandidateSymbols: [String]
-
-        let brokerRefreshPlan: BrokerLinkedMarketRefreshPlan
-
-        if dataModel.isFolyncPortfolioActive {
-            brokerRefreshPlan = .empty
-            let allowed = dataModel.folyncRefreshableSymbols
-            if let targetSymbols, !targetSymbols.isEmpty {
-                let targets = Set(targetSymbols.map { $0.uppercased() })
-                baseCandidateSymbols = allSymbols.filter { allowed.contains($0.uppercased()) && targets.contains($0.uppercased()) }
-            } else {
-                baseCandidateSymbols = allSymbols.filter { allowed.contains($0.uppercased()) }
-            }
-        } else if let targetSymbols, !targetSymbols.isEmpty {
-            brokerRefreshPlan = .empty
-            let targetSet = Set(targetSymbols.map { $0.uppercased() })
-            baseCandidateSymbols = allSymbols.filter { targetSet.contains($0.uppercased()) }
+    /// Rebuild this index after any network wait. A symbol identifies a quote,
+    /// never the account or local row that is allowed to receive it.
+    private func eligibleRows(in model: DataModel, request: RefreshRequest) async -> [RealTimeTrade] {
+        let skip: Set<String>
+        if request.symbols == nil && !model.isFolyncPortfolioActive {
+            skip = await model.trading212LinkedMarketRefreshPlan().skipSymbols
         } else {
-            brokerRefreshPlan = await dataModel.trading212LinkedMarketRefreshPlan()
-            baseCandidateSymbols = allSymbols.filter { !brokerRefreshPlan.skipSymbols.contains($0.uppercased()) }
+            skip = []
         }
-
-        let benchmarkRouteActive = FolyncSettingsStore.shared.load()
-            .isSupplementalRouteActive(.benchmarkMarketData)
-        let candidateSymbols = Self.filterFolyncRoutedBenchmarks(
-            from: baseCandidateSymbols,
-            routeActive: benchmarkRouteActive,
-            sourceStatus: dataModel.folyncSupplementalStatuses[.benchmarkMarketData]
-        )
-
-        if candidateSymbols.isEmpty {
-            Task { await Logger.shared.debug("refreshAllTrades(limitedTo:) called with no matching symbols – skipping fetch") }
-            return
+        let folync = model.isFolyncPortfolioActive
+        let routeActive = FolyncSettingsStore.shared.load().isSupplementalRouteActive(.benchmarkMarketData)
+        let sourceStatus = model.folyncSupplementalStatuses[.benchmarkMarketData]
+        return model.realTimeTrades.filter { row in
+            let symbol = DataModel.symbolKey(row.trade.name)
+            guard !symbol.isEmpty, request.symbols?.contains(symbol) != false,
+                  folync || !skip.contains(symbol) else { return false }
+            return Self.canApplyMarketQuote(
+                to: row, folyncActive: folync, benchmarkRouteActive: routeActive, benchmarkStatus: sourceStatus
+            )
         }
+    }
+
+    // A local watchlist can share its symbol with a read-only Folync holding.
+    static func canApplyMarketQuote(
+        to row: RealTimeTrade, folyncActive: Bool, benchmarkRouteActive: Bool,
+        benchmarkStatus: FolyncSupplementalSourceStatus?
+    ) -> Bool {
+        guard row.sourceIdentity == nil, !folyncActive || row.trade.isWatchlistOnly else { return false }
+        return !benchmarkRouteActive || benchmarkStatus == .legacy
+            || !SymbolMetadata.isBenchmarkSymbol(DataModel.symbolKey(row.trade.name))
+    }
+
+    private func runRefreshPass(_ request: RefreshRequest) async -> QuoteRefreshOutcome {
+        guard let dataModel, !dataModel.isBackgroundWorkPausedForImport else { return .skipped }
+        guard isConnected() else { return .offline }
+        let now = Date()
+        if !request.force, await cacheCoordinator.providerBackoffRemaining(at: now) != nil {
+            return .cooldown
+        }
+        let candidates = await eligibleRows(in: dataModel, request: request)
+        let candidateSymbols = Array(Set(candidates.map { DataModel.symbolKey($0.trade.name) }))
+        guard !candidateSymbols.isEmpty else { return .skipped }
 
         await cacheCoordinator.setFreshnessInterval(Self.freshnessInterval(forRefreshInterval: refreshInterval))
-        let finalSymbolsToRefresh = await symbolsDue(among: candidateSymbols, request: request, at: now)
-
-        if finalSymbolsToRefresh.isEmpty {
-            await Logger.shared.debug(
-                "All \(candidateSymbols.count) targeted symbols are cached or in retry cooldown, skipping network refresh"
-            )
-            return
-        }
+        let due = await symbolsDue(among: candidateSymbols, rows: candidates, request: request, at: now)
+        let finalSymbolsToRefresh = due.symbols
+        guard !finalSymbolsToRefresh.isEmpty else { return due.cooldown ? .cooldown : .cached }
+        guard !Task.isCancelled, !dataModel.isBackgroundWorkPausedForImport else { return .skipped }
 
         await Logger.shared.debug(
             "About to refresh \(finalSymbolsToRefresh.count) of \(candidateSymbols.count) targeted trades: \(finalSymbolsToRefresh)"
@@ -195,65 +184,46 @@ class RefreshService {
         do {
             let results = try await networkService.fetchBatchQuotes(for: finalSymbolsToRefresh)
 
-            guard !results.isEmpty else {
-                await Logger.shared.warning("Refresh completed but received no results from network service.")
-                dataModel.quoteRefreshStatus.record(
-                    attempted: finalSymbolsToRefresh.count,
-                    failures: Array(repeating: .noData, count: finalSymbolsToRefresh.count),
-                    at: now
-                )
-                return
+            let rows = await eligibleRows(in: dataModel, request: request)
+            let targets = Set(finalSymbolsToRefresh)
+            let eligible = rows.filter { targets.contains(DataModel.symbolKey($0.trade.name)) }
+            guard !eligible.isEmpty, !Task.isCancelled, !dataModel.isBackgroundWorkPausedForImport else {
+                return .skipped
             }
 
+            // Apply the entire pass before suspending, so views never see a half-updated list.
             let resultDict = Dictionary(firstValuesFor: results.map { ($0.symbol.uppercased(), $0) })
-
-            let targetedSet = Set(finalSymbolsToRefresh.map { $0.uppercased() })
-
-            // A Folync portfolio can become active while the fetch was in
-            // flight. Its holdings carry the same symbols but Folync's own
-            // prices, so only the symbols Folync leaves to Stockbar are applied.
-            let applicableSet = Self.symbolsToApply(
-                targeted: targetedSet,
-                folyncRefreshable: dataModel.isFolyncPortfolioActive ? dataModel.folyncRefreshableSymbols : nil
-            )
-            let symbolsToApply = dataModel.realTimeTrades
-                .map { $0.trade.name }
-                .filter { applicableSet.contains($0.uppercased()) }
-
-            // Nothing from here to `recordPassOutcome` suspends: see `applyQuotes`.
-            let applied = applyQuotes(resultDict, to: symbolsToApply, in: dataModel)
+            let applied = applyQuotes(resultDict, to: eligible, in: dataModel, startedAt: now)
             dataModel.quoteRefreshStatus.record(
-                attempted: symbolsToApply.count,
+                attempted: applied.refreshed.count + applied.failures.count,
                 failures: applied.failures.map(\.failure),
                 at: now
             )
+            let outcome = applied.outcome
 
             if applied.anySucceeded {
                 dataModel.saveTradingInfo()
                 let summary = dataModel.calculateDisplayPortfolioSummary(
                     preferredCurrency: dataModel.portfolioMenuBarDisplaySettings.currencyCode
                 )
-                dataModel.historicalDataManager.recordLivePortfolioSample(
-                    totalValue: summary.totalValue,
-                    totalGains: summary.totalGain,
-                    currency: summary.currency,
-                    timestamp: now
-                )
-                Task { dataModel.historicalDataManager.recordSnapshot(from: dataModel) }
+                if dataModel.canRecordPortfolioSample(summary) {
+                    dataModel.historicalDataManager.recordLivePortfolioSample(
+                        totalValue: summary.totalValue,
+                        totalGains: summary.totalGain,
+                        currency: summary.currency,
+                        timestamp: now
+                    )
+                }
+                dataModel.historicalDataManager.recordSnapshot(from: dataModel, observations: applied.observations)
             }
 
             await recordPassOutcome(applied, at: now)
 
-            if applied.anySucceeded {
-                let updatedCount = Set(applied.refreshed.map { $0.uppercased() }).count
-                await Logger.shared.info(
-                    "Refresh completed: \(updatedCount)/\(finalSymbolsToRefresh.count) symbols updated"
-                )
-            }
-        } catch let error as ProviderAccessError {
-            await Logger.shared.debug("Batch refresh skipped: \(error.localizedDescription)")
+            return outcome
+        } catch is ProviderAccessError {
+            return .skipped
         } catch is CancellationError {
-            await Logger.shared.debug("Batch refresh cancelled")
+            return .skipped
         } catch NetworkError.pythonInterpreterNotFound(let path) {
             // Nothing to retry and nobody to back off from: say so once and wait
             // for the environment to be set up.
@@ -265,6 +235,7 @@ class RefreshService {
             if isNew {
                 await Logger.shared.error("Quote refresh needs Python, which is missing at \(path)")
             }
+            return .failed("Python is not set up. See Settings → Advanced → Python.")
         } catch {
             await Logger.shared.error("Batch refresh failed: \(error.localizedDescription)")
             dataModel.quoteRefreshStatus.record(
@@ -273,10 +244,11 @@ class RefreshService {
                 at: now
             )
             // The whole batch failed, so no symbol is to blame.
-            if ConnectivityMonitor.shared.isConnected {
+            if isConnected() {
                 let wait = await cacheCoordinator.recordProviderFailure(at: now)
                 await Logger.shared.warning("Quote provider back-off: next automatic refresh in \(Int(wait))s")
             }
+            return .failed("The quote request failed.")
         }
     }
 
@@ -284,11 +256,20 @@ class RefreshService {
     private struct AppliedQuotes {
         /// Symbols whose quote was applied, in holdings order.
         var refreshed: [String] = []
+        var observations: [PriceSnapshot] = []
         var failures: [(symbol: String, failure: QuoteFailure)] = []
         /// Failure messages, logged once the holdings are updated.
         var failureLog: [(isWarning: Bool, message: String)] = []
 
+        var cachedCount = 0
         var anySucceeded: Bool { !refreshed.isEmpty }
+        var outcome: QuoteRefreshOutcome {
+            guard anySucceeded else {
+                return .failed(failures.first?.failure.userDescription ?? "No prices were returned.")
+            }
+            if failures.isEmpty && cachedCount == refreshed.count { return .cached }
+            return .completed(updated: refreshed.count - cachedCount, cached: cachedCount, failed: failures.count)
+        }
     }
 
     /// Applies every result, with the price sample and alert check each one
@@ -298,35 +279,44 @@ class RefreshService {
     /// other actors is in `recordPassOutcome`.
     private func applyQuotes(
         _ results: [String: StockFetchResult],
-        to symbols: [String],
-        in dataModel: DataModel
+        to rows: [RealTimeTrade],
+        in dataModel: DataModel,
+        startedAt: Date
     ) -> AppliedQuotes {
         var applied = AppliedQuotes()
         var alertChecks: [PriceAlertService.PriceCheck] = []
         // Taken now: the pass's start time is before the script fetched anything.
         let receivedAt = Date()
-        for symbol in symbols {
-            // Looked up by name, as before: a symbol held in two rows updates
-            // the first of them each time it is listed.
-            guard let holding = dataModel.realTimeTrades.first(where: { $0.trade.name == symbol }) else {
-                continue
-            }
-            guard let result = results[symbol.uppercased()] else {
+        var seen: Set<String> = []
+        for holding in rows {
+            let symbol = DataModel.symbolKey(holding.trade.name)
+            let first = seen.insert(symbol).inserted
+            guard let result = results[symbol] else {
+                guard first else { continue }
                 applied.failures.append((symbol, .noData))
                 applied.failureLog.append((true, "No result returned for symbol \(symbol), treating as failure."))
                 continue
             }
             guard holding.updateWithResult(result, retainOnFailure: true) else {
+                guard first else { continue }
                 let failure = result.failure ?? .noData
                 applied.failures.append((symbol, failure))
                 applied.failureLog.append((false, "Quote for \(symbol) failed (\(failure.rawValue)), retaining old data"))
                 continue
             }
 
+            // All eligible rows get the price. History, alerts and breaker state are per ticker.
+            guard first else { continue }
             applied.refreshed.append(symbol)
+            if let fetched = result.fetchedAt, fetched > 0, fetched < startedAt.timeIntervalSince1970 {
+                applied.cachedCount += 1
+            }
             let info = holding.realTimeInfo
             let price = info.getCurrentDisplayPrice()
             if let sampleTime = result.historySampleDate(now: receivedAt) {
+                applied.observations.append(PriceSnapshot(
+                    timestamp: sampleTime, price: price, previousClose: info.prevClosePrice, volume: nil, symbol: symbol
+                ))
                 dataModel.historicalDataManager.recordLivePriceSample(
                     symbol: symbol, price: price, previousClose: info.prevClosePrice, timestamp: sampleTime
                 )
@@ -343,9 +333,16 @@ class RefreshService {
 
     /// The pass's cache bookkeeping and log lines, once the holdings are updated.
     private func recordPassOutcome(_ applied: AppliedQuotes, at now: Date) async {
-        for symbol in applied.refreshed {
-            await cacheCoordinator.setSuccessfulFetch(for: symbol, at: now)
-            await Logger.shared.debug("Updated cache for \(symbol) - successful fetch")
+        let classification = Self.classifyFailures(applied.failures.map(\.failure), anySucceeded: applied.anySucceeded)
+        let online = isConnected()
+        let failures = online && classification.countsAgainstSymbols
+            ? applied.failures.filter { applied.anySucceeded || !$0.failure.isProviderWide }.map(\.symbol) : []
+        await cacheCoordinator.recordBatch(successful: applied.refreshed, failed: failures, at: now)
+        if applied.anySucceeded {
+            await cacheCoordinator.recordProviderSuccess()
+        } else if online && classification.providerFailed {
+            let wait = await cacheCoordinator.recordProviderFailure(at: now)
+            await Logger.shared.warning("Quote provider back-off: next automatic refresh in \(Int(wait))s")
         }
         for entry in applied.failureLog {
             if entry.isWarning {
@@ -354,71 +351,40 @@ class RefreshService {
                 await Logger.shared.debug(entry.message)
             }
         }
-        await recordFailures(applied.failures, anySucceeded: applied.anySucceeded, at: now)
     }
 
     /// The candidates this pass should fetch: quotes older than the user's "Main
     /// Refresh Interval" (longer while the exchange is shut), plus failed symbols whose
     /// back-off has run out. A forced pass takes everything except suspended symbols
     /// the user did not name.
-    private func symbolsDue(among candidates: [String], request: RefreshRequest, at now: Date) async -> [String] {
-        var due: Set<String> = []
-        let evidence = Dictionary(firstValuesFor: (dataModel?.realTimeTrades ?? []).compactMap { holding in
-            holding.realTimeInfo.overnight.map { (holding.trade.name.uppercased(), $0) }
-        })
+    private func symbolsDue(among candidates: [String], rows: [RealTimeTrade], request: RefreshRequest,
+                            at now: Date) async -> (symbols: [String], cooldown: Bool) {
+        var due: [String] = []
+        var cooldown = false
+        let quotes = Dictionary(firstValuesFor: rows.map { (DataModel.symbolKey($0.trade.name), $0.realTimeInfo) })
         for symbol in candidates {
             if request.force {
                 let explicitlyTargeted = request.symbols?.contains(symbol.uppercased()) ?? false
                 let suspended = await cacheCoordinator.isSuspended(symbol: symbol, at: now)
-                if explicitlyTargeted || !suspended { due.insert(symbol) }
+                if explicitlyTargeted || !suspended { due.append(symbol) } else { cooldown = true }
                 continue
             }
-            let freshness = Self.freshnessInterval(forRefreshInterval: refreshInterval, symbol: symbol, at: now,
-                                                   overnight: evidence[symbol.uppercased()])
+            let info = quotes[symbol]
+            let listing = info?.regularSession?.providerSymbol ?? symbol
+            let freshness = Self.freshnessInterval(forRefreshInterval: refreshInterval, symbol: listing, at: now,
+                                                   overnight: info?.overnight)
             let refresh = await cacheCoordinator.shouldRefresh(symbol: symbol, at: now, freshnessInterval: freshness)
             let retry = await cacheCoordinator.shouldRetry(symbol: symbol, at: now)
-            if refresh || retry { due.insert(symbol) }
+            if refresh || retry {
+                due.append(symbol)
+            } else if await cacheCoordinator.getLastFailedFetch(for: symbol) != nil {
+                cooldown = true
+            }
         }
-        return Array(due)
+        return (due, cooldown)
     }
 
-    /// Sorts one pass's failures into symbol faults and provider faults.
-    ///
-    /// A failure counts toward the symbol's own back-off and circuit breaker when the
-    /// provider is otherwise working. When nothing succeeded, throttling, timeouts and
-    /// connection errors, or several symbols failing together, share one provider
-    /// back-off instead, so a bad hour at the provider cannot suspend every holding.
-    /// Nothing is counted while offline, because an outage says nothing about a symbol.
-    private func recordFailures(
-        _ failures: [(symbol: String, failure: QuoteFailure)],
-        anySucceeded: Bool,
-        at time: Date
-    ) async {
-        if anySucceeded {
-            await cacheCoordinator.recordProviderSuccess()
-        }
-        guard !failures.isEmpty else { return }
-        guard ConnectivityMonitor.shared.isConnected else {
-            await Logger.shared.debug("Offline – not counting \(failures.count) failed fetch(es)")
-            return
-        }
-
-        let outcome = Self.classifyFailures(failures.map(\.failure), anySucceeded: anySucceeded)
-        if outcome.providerFailed {
-            let wait = await cacheCoordinator.recordProviderFailure(at: time)
-            let causes = Set(failures.map(\.failure.rawValue)).sorted().joined(separator: ", ")
-            await Logger.shared.warning(
-                "Quote refresh failed for all \(failures.count) symbol(s) (\(causes)); next automatic refresh in \(Int(wait))s"
-            )
-        }
-        guard outcome.countsAgainstSymbols else { return }
-        // When other symbols succeeded the provider is evidently working, so even a
-        // timeout is this symbol's own problem and must back off like any other.
-        for entry in failures where anySucceeded || !entry.failure.isProviderWide {
-            await cacheCoordinator.setFailedFetch(for: entry.symbol, at: time)
-        }
-    }
-
+    /// Whole-pass failures share a provider pause rather than suspending every symbol.
     nonisolated static func classifyFailures(
         _ failures: [QuoteFailure],
         anySucceeded: Bool
@@ -487,22 +453,6 @@ class RefreshService {
         return minutes < open || minutes >= close
     }
 
-    /// The fetched symbols whose results may be written to the holdings list.
-    /// `folyncRefreshable` is nil unless a Folync portfolio is active.
-    nonisolated static func symbolsToApply(targeted: Set<String>, folyncRefreshable: Set<String>?) -> Set<String> {
-        guard let folyncRefreshable else { return targeted }
-        return targeted.intersection(folyncRefreshable)
-    }
-
-    nonisolated static func filterFolyncRoutedBenchmarks(
-        from symbols: [String],
-        routeActive: Bool,
-        sourceStatus: FolyncSupplementalSourceStatus?
-    ) -> [String] {
-        guard routeActive, sourceStatus != .legacy else { return symbols }
-        return symbols.filter { !SymbolMetadata.isBenchmarkSymbol($0) }
-    }
-
     // MARK: - Refresh Timer
 
     /// Starts the refresh timer (Batch Refresh)
@@ -546,6 +496,26 @@ class RefreshService {
     // For now, we unify on batch refresh per the optimization plan
 }
 
+/// The result of this request, independent of the last global diagnostic.
+enum QuoteRefreshOutcome: Equatable, Sendable {
+    case offline, queued, cached, cooldown, skipped
+    case completed(updated: Int, cached: Int, failed: Int)
+    case failed(String)
+
+    var message: String {
+        switch self {
+        case .offline: "Offline. Prices were not refreshed."
+        case .queued: "A price refresh is queued."
+        case .cached: "Using cached prices."
+        case .cooldown: "Price updates are waiting for the retry interval."
+        case .skipped: "No eligible prices to refresh."
+        case let .completed(updated, cached, failed):
+            "Prices updated \(updated) · cached \(cached) · failed \(failed)."
+        case let .failed(reason): "Price refresh failed. \(reason)"
+        }
+    }
+}
+
 /// One requested refresh pass. `symbols == nil` means the whole portfolio.
 struct RefreshRequest: Equatable, Sendable {
     var symbols: Set<String>?
@@ -585,25 +555,23 @@ struct RefreshRequestQueue: Sendable {
 final class RefreshPassScheduler {
     private var queue = RefreshRequestQueue()
     private(set) var isRunning = false
-    private let runPass: (RefreshRequest) async -> Void
+    private let runPass: (RefreshRequest) async -> QuoteRefreshOutcome
 
-    init(runPass: @escaping (RefreshRequest) async -> Void) {
+    init(runPass: @escaping (RefreshRequest) async -> QuoteRefreshOutcome) {
         self.runPass = runPass
     }
 
-    func schedule(_ request: RefreshRequest) async {
+    @discardableResult
+    func schedule(_ request: RefreshRequest) async -> QuoteRefreshOutcome {
         if isRunning {
             queue.enqueue(request)
-            return
+            return .queued
         }
         isRunning = true
         defer { isRunning = false }
-
-        var next: RefreshRequest? = request
-        while let current = next {
-            await runPass(current)
-            next = queue.dequeue()
-        }
+        let outcome = await runPass(request)
+        while let next = queue.dequeue() { _ = await runPass(next) }
+        return outcome
     }
 }
 

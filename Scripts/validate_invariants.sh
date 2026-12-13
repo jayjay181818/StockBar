@@ -112,6 +112,20 @@ if [[ -n "$raw_surfaces" ]]; then
   echo "$raw_surfaces"
 fi
 
+# 11. The system notification centre is reached only through
+#     Stockbar/Utilities/StockbarNotificationCenter.swift, whose inert centre
+#     is used under XCTest and in acceptance copies. Tests run inside the app on
+#     a real Mac, so a test that reached the system centre could put a real
+#     permission prompt or notification on the screen.
+direct_notification_centers="$(
+  rg -n 'UNUserNotificationCenter' Stockbar StockbarTests -g '*.swift' \
+    -g '!Stockbar/Utilities/StockbarNotificationCenter.swift' || true
+)"
+if [[ -n "$direct_notification_centers" ]]; then
+  fail "UNUserNotificationCenter named outside Stockbar/Utilities/StockbarNotificationCenter.swift; use StockbarNotificationCentering:"
+  echo "$direct_notification_centers"
+fi
+
 if [[ "$status" -eq 0 ]]; then
   echo "Invariant validation passed"
 fi

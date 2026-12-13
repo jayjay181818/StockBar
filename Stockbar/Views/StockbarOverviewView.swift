@@ -1,13 +1,18 @@
 import Charts
 import SwiftUI
 
+extension RealTimeTrade {
+    /// Folync rebuilds rows on each snapshot. Its identity includes the account.
+    var overviewHoldingID: String { sourceIdentity ?? id.uuidString }
+}
+
 /// The window's quick-check surface shares its data and period semantics with the menu bar.
 @MainActor
 struct StockbarOverviewView: View {
     let dataModel: DataModel
     let navigationState: StockbarMainNavigationState
     @StateObject private var chartModel: PortfolioMenuChartViewModel
-    @State private var selectedSymbol = ""
+    @State private var selectedHoldingID = ""
     /// The point under the pointer. Only written when it changes, so moving along one point does not re-render.
     @State private var hoveredPoint: MenuChartDataPoint?
     @State private var summaryCache = DisplaySummaryCache()
@@ -20,7 +25,7 @@ struct StockbarOverviewView: View {
         self.navigationState = navigationState
         let summary = dataModel.calculateDisplayPortfolioSummary()
         _chartModel = StateObject(wrappedValue: PortfolioMenuChartViewModel(
-            currentValue: summary.totalValue,
+            currentValue: summary.chartValue,
             currentTrades: dataModel.realTimeTrades,
             preferredCurrency: summary.currency,
             valuationSource: summary.valuationSource,
@@ -39,7 +44,11 @@ struct StockbarOverviewView: View {
         }
     }
     private var selectedHolding: RealTimeTrade? {
-        holdings.first { $0.trade.name == selectedSymbol } ?? holdings.first
+        Self.selection(in: holdings, id: selectedHoldingID)
+    }
+
+    static func selection(in holdings: [RealTimeTrade], id: String) -> RealTimeTrade? {
+        holdings.first { $0.overviewHoldingID == id } ?? holdings.first
     }
     private var source: String {
         switch summary.valuationSource {
@@ -98,6 +107,9 @@ struct StockbarOverviewView: View {
                             StockbarNotice(message: notice, systemImage: "exclamationmark.triangle.fill", tint: .orange)
                                 .accessibilityAddTraits(.isStaticText)
                         }
+                        if let coverage = summary.coverageNotice {
+                            StockbarNotice(message: coverage)
+                        }
                         hero
                         chartCard
                         if let composition {
@@ -131,9 +143,10 @@ struct StockbarOverviewView: View {
         .onAppear { updateChart(); chartModel.activate(); reloadNextUp(always: true) }
         .onDisappear { chartModel.deactivate() }
         .onReceive(dataModel.tradeContentPublisher) { _ in updateChart(); reloadNextUp(always: false) }
-        .onChange(of: summary.totalValue) { _, _ in updateChart() }
+        .onChange(of: summary.chartValue.bitPattern) { _, _ in updateChart() }
         .onChange(of: summary.currency) { _, _ in updateChart() }
         .onChange(of: summary.valuationSource) { _, _ in updateChart() }
+        .onChange(of: chartModel.chartData) { _, _ in hoveredPoint = nil }
         .onChange(of: chartModel.selectedTimeRange) { _, _ in hoveredPoint = nil }
     }
 
@@ -235,14 +248,15 @@ struct StockbarOverviewView: View {
     private var portfolioValue: some View {
         let total = HoldingsCurrencyFormatter.amount(PortfolioTotalComposition.displayed(summary.totalValue), currency: summary.currency)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(Self.totalValueTitle(currency: summary.currency, savedAt: notice == nil ? nil : savedFiguresDate))
+            Text(summary.isIncomplete ? "Valued holdings (\(summary.currency))" :
+                    Self.totalValueTitle(currency: summary.currency, savedAt: notice == nil ? nil : savedFiguresDate))
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.secondary)
             StockbarHeroFigure(text: total, size: 52)
                 .stockbarRollingDigits()
                 .animation(StockbarMotion.animation(StockbarMotion.standard, reduceMotion: reduceMotion), value: summary.totalValue)
                 .fixedSize()
-                .accessibilityLabel("Total portfolio value \(total)")
+                .accessibilityLabel(summary.isIncomplete ? "Valued holdings \(total)" : "Total portfolio value \(total)")
         }
     }
 
@@ -417,7 +431,7 @@ struct StockbarOverviewView: View {
         VStack(alignment: .leading, spacing: 4) {
             StockbarSectionTitle(title: "Summary")
                 .padding(.bottom, 4)
-            StockbarDetailRow(label: "Portfolio value", value: HoldingsCurrencyFormatter.amount(summary.totalValue, currency: summary.currency))
+            StockbarDetailRow(label: summary.isIncomplete ? "Valued holdings" : "Portfolio value", value: HoldingsCurrencyFormatter.amount(summary.totalValue, currency: summary.currency))
             let totalReturn = summary.totalReturn(measuredAgainst: dataModel.portfolioGainBasis)
             if totalReturn.isMeasuredAgainstNetDeposits {
                 StockbarDetailRow(
@@ -459,14 +473,16 @@ struct StockbarOverviewView: View {
                 .foregroundStyle(.secondary)
             if let trade = selectedHolding {
                 Picker("Position", selection: Binding(
-                    get: { selectedHolding?.trade.name ?? "" },
-                    set: { symbol in
+                    get: { trade.overviewHoldingID },
+                    set: { identity in
                         withAnimation(StockbarMotion.animation(StockbarMotion.quick, reduceMotion: reduceMotion)) {
-                            selectedSymbol = symbol
+                            selectedHoldingID = identity
                         }
                     }
                 )) {
-                    ForEach(holdings, id: \.trade.name) { Text($0.displayLabel ?? $0.trade.name).tag($0.trade.name) }
+                    ForEach(holdings, id: \.overviewHoldingID) {
+                        Text($0.displayLabel ?? $0.trade.name).tag($0.overviewHoldingID)
+                    }
                 }
                 .labelsHidden()
 
@@ -505,7 +521,7 @@ struct StockbarOverviewView: View {
                     )
                     .help("Unrealised gain or loss against the average cost. Sales and dividends are not included.")
                 }
-                .id(trade.trade.name)
+                .id(trade.overviewHoldingID)
                 .transition(.opacity)
             } else {
                 Text("Add a holding or connect a portfolio to see position details.")
@@ -527,7 +543,7 @@ struct StockbarOverviewView: View {
     private func updateChart() {
         // Called from event handlers between renders, so don't reuse the last render's summary.
         summaryCache.beginPass()
-        chartModel.update(currentValue: summary.totalValue, currentTrades: dataModel.realTimeTrades,
+        chartModel.update(currentValue: summary.chartValue, currentTrades: dataModel.realTimeTrades,
                           preferredCurrency: summary.currency, valuationSource: summary.valuationSource)
     }
 

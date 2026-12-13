@@ -2,7 +2,8 @@ import AppKit
 import Foundation
 
 /// Launch options that let the acceptance copy open straight onto one page,
-/// in one appearance and currency, so a redesign can be looked at quickly.
+/// in one appearance and currency, with Glass on or off, so a redesign can be
+/// looked at quickly.
 ///
 /// Read once at launch, and only in an explicit acceptance run: one with its
 /// own root and run identifier, live providers disabled, started by the
@@ -11,6 +12,8 @@ import Foundation
 /// own isolated settings.
 ///
 /// - `STOCKBAR_ACCEPTANCE_APPEARANCE`: `light` or `dark`.
+/// - `STOCKBAR_ACCEPTANCE_GLASS`: `on` or `off`, Settings → Appearance →
+///   Glass effects.
 /// - `STOCKBAR_ACCEPTANCE_SECTION`: the raw value of a `StockbarMainSection`.
 /// - `STOCKBAR_ACCEPTANCE_CURRENCY`: a supported currency code, such as `GBP`.
 /// - `STOCKBAR_ACCEPTANCE_WINDOW`: `min` opens the main window at its minimum size.
@@ -41,7 +44,13 @@ struct StockbarAcceptanceLaunchOptions: Codable, Equatable, Sendable {
         case dark
     }
 
+    enum Glass: String, Codable, Sendable {
+        case on
+        case off
+    }
+
     static let appearanceKey = "STOCKBAR_ACCEPTANCE_APPEARANCE"
+    static let glassKey = "STOCKBAR_ACCEPTANCE_GLASS"
     static let sectionKey = "STOCKBAR_ACCEPTANCE_SECTION"
     static let currencyKey = "STOCKBAR_ACCEPTANCE_CURRENCY"
     static let windowKey = "STOCKBAR_ACCEPTANCE_WINDOW"
@@ -57,6 +66,8 @@ struct StockbarAcceptanceLaunchOptions: Codable, Equatable, Sendable {
     static let popoverDelay: TimeInterval = 6
 
     var appearance: Appearance?
+    /// Settings → Appearance → Glass effects, on or off.
+    var glass: Glass?
     /// The raw value of a `StockbarMainSection`.
     var section: String?
     var currency: String?
@@ -95,6 +106,7 @@ struct StockbarAcceptanceLaunchOptions: Codable, Equatable, Sendable {
         }
         var options = Self()
         options.appearance = value(appearanceKey).flatMap { Appearance(rawValue: $0.lowercased()) }
+        options.glass = value(glassKey).flatMap { Glass(rawValue: $0.lowercased()) }
         options.section = value(sectionKey).flatMap(StockbarMainSection.init(rawValue:))?.rawValue
         options.currency = value(currencyKey)
             .map { $0.uppercased() }
@@ -127,11 +139,15 @@ struct StockbarAcceptanceLaunchOptions: Codable, Equatable, Sendable {
     }
 
     /// Writes the options into the acceptance copy's own defaults, where the
-    /// app reads its theme, its currency and the page the window opens on.
+    /// app reads its theme, Glass effects, its currency and the page the
+    /// window opens on.
     /// Call before the data model or any window exists.
     func apply(to defaults: UserDefaults) {
         if let appearance {
             defaults.set(appearance.rawValue, forKey: "appearanceMode")
+        }
+        if let glass {
+            defaults.set(glass == .on, forKey: StockbarGlassEffects.key)
         }
         if let currency {
             defaults.set(currency, forKey: "preferredCurrency")

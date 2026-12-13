@@ -39,7 +39,44 @@ final class HistoricalPortfolioCalculationServiceTests: XCTestCase {
         XCTAssertEqual(firstSnapshot.totalCost, 800, accuracy: 0.01)
     }
 
-    func testCalculateSnapshotsSkipsInvalidPricesButKeepsValidPositions() async throws {
+    func testAnUnavailableConversionCannotCreateAHistoricalSubtotal() async {
+        let date = Date(timeIntervalSince1970: 1_777_777_777)
+        let positions = [
+            PortfolioPosition(symbol: "PRICED", units: 5, avgCost: 40, currency: "USD"),
+            PortfolioPosition(symbol: "NOFX", units: 5, avgCost: 40, currency: "ZZZ")
+        ]
+        let input = HistoricalPortfolioCalculationInput(
+            startDate: date.addingTimeInterval(-60), endDate: date.addingTimeInterval(60),
+            priceSnapshots: [
+                "PRICED": [PriceSnapshot(timestamp: date, price: 50, previousClose: 45, symbol: "PRICED")],
+                "NOFX": [PriceSnapshot(timestamp: date, price: 50, previousClose: 45, symbol: "NOFX")]
+            ], composition: PortfolioComposition(positions: positions), preferredCurrency: "USD"
+        )
+        let snapshots = await HistoricalPortfolioCalculationService().calculateSnapshots(input)
+        XCTAssertTrue(snapshots.isEmpty)
+    }
+
+    func testUnpricedHoldingPreventsSubtotalUntilBackfill() async {
+        let date = Date(timeIntervalSince1970: 1_777_777_777)
+        let composition = PortfolioComposition(positions: [
+            PortfolioPosition(symbol: "SMALL", units: 1, avgCost: 100, currency: "USD"),
+            PortfolioPosition(symbol: "LARGE", units: 1, avgCost: 900, currency: "USD")])
+        var prices = ["SMALL": [PriceSnapshot(timestamp: date, price: 100, previousClose: 100, symbol: "SMALL")]]
+        func input() -> HistoricalPortfolioCalculationInput {
+            HistoricalPortfolioCalculationInput(startDate: date.addingTimeInterval(-60), endDate: date.addingTimeInterval(60),
+                priceSnapshots: prices, composition: composition, preferredCurrency: "USD")
+        }
+        let service = HistoricalPortfolioCalculationService()
+        let first = await service.calculateSnapshots(input())
+        XCTAssertTrue(first.isEmpty)
+        prices["LARGE"] = [PriceSnapshot(timestamp: date, price: 900, previousClose: 900, symbol: "LARGE")]
+        let second = await service.calculateSnapshots(input())
+        XCTAssertEqual(second.map(\.totalValue), [1_000])
+        let merged = HistoricalDataManager.mergePortfolioHistory(existing: first, recalculated: second)
+        XCTAssertEqual(merged.map(\.totalValue), [1_000])
+    }
+
+    func testInvalidOnlyPriceHistoryCannotProduceAPortfolioTotal() async throws {
         // Given: One invalid position price and one valid position on the same day.
         let date = Date(timeIntervalSince1970: 1_777_777_777)
         let composition = PortfolioComposition(positions: [
@@ -57,14 +94,8 @@ final class HistoricalPortfolioCalculationServiceTests: XCTestCase {
             preferredCurrency: "USD"
         )
 
-        // When: Calculating snapshots with partial invalid data.
-        let snapshots = await HistoricalPortfolioCalculationService().calculateSnapshots(input)
-
-        // Then: The valid position is retained and the invalid one is omitted.
-        XCTAssertEqual(snapshots.count, 1)
-        let snapshot = try XCTUnwrap(snapshots.first)
-        XCTAssertEqual(snapshot.totalValue, 250, accuracy: 0.01)
-        XCTAssertEqual(snapshot.portfolioComposition.symbols, ["GOOD"])
+        let totals = await HistoricalPortfolioCalculationService().calculateSnapshots(input)
+        XCTAssertTrue(totals.isEmpty)
     }
 
     func testGainsUseOnlyValuedPositionsWithAReadableCost() async throws {
@@ -79,6 +110,8 @@ final class HistoricalPortfolioCalculationServiceTests: XCTestCase {
             endDate: date.addingTimeInterval(60),
             priceSnapshots: [
                 "GOOD": [PriceSnapshot(timestamp: date, price: 50, previousClose: 45, symbol: "GOOD")],
+                // A small holding with a usable reference but no price on the requested day.
+                "NOPRICE": [PriceSnapshot(timestamp: date.addingTimeInterval(86400), price: 1, previousClose: 1, symbol: "NOPRICE")],
                 "NOCOST": [PriceSnapshot(timestamp: date, price: 30, previousClose: 30, symbol: "NOCOST")]
             ],
             composition: composition,
@@ -222,6 +255,30 @@ final class HistoricalPortfolioCalculationServiceTests: XCTestCase {
         XCTAssertEqual(merged.filter { $0.totalValue != 2_000 }.count, recorded.count, "Every recorded snapshot survives, intraday ones included")
         XCTAssertEqual(merged.map(\.date), merged.map(\.date).sorted())
         XCTAssertEqual(HistoricalDataManager.mergePortfolioHistory(existing: recorded, recalculated: []).count, recorded.count)
+    }
+
+    func testBackfillReplacesOnlyKnownEstimatesAndKeepsRecordedIntradayValues() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let base = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        func point(_ day: Double, _ value: Double) -> HistoricalPortfolioSnapshot {
+            HistoricalPortfolioSnapshot(
+                date: base.addingTimeInterval(day * 86_400), totalValue: value, totalGains: 0,
+                totalCost: value, currency: "GBP", portfolioComposition: [:]
+            )
+        }
+        let first = HistoricalDataManager.mergePortfolioHistory(
+            existing: [point(0.2, 950), point(0.5, 960)],
+            recalculated: [point(1, 900), point(2, 970)], calendar: calendar
+        )
+        let updated = HistoricalDataManager.mergePortfolioHistory(
+            existing: first, recalculated: [point(0, 880), point(1, 1_000)], calendar: calendar
+        )
+        XCTAssertEqual(updated.map(\.totalValue), [950, 960, 1_000, 970])
+        let withRecorded = HistoricalDataManager.mergePortfolioHistory(
+            existing: updated + [point(1.2, 990)], recalculated: [point(1, 1_010)], calendar: calendar
+        )
+        XCTAssertEqual(withRecorded.map(\.totalValue), [950, 960, 990, 970])
     }
 
     func testOldPortfolioHistoryKeepsOneSnapshotPerDayInMemory() {
