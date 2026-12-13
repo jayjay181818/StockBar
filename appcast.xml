@@ -7,6 +7,46 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.4 (394.0.9)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-394.0.9</link>
+      <pubDate>Sun, 13 Dec 2026 16:50:05 +0000</pubDate>
+      <sparkle:version>394.0.9</sparkle:version>
+      <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
+      <sparkle:channel>experimental</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Experimental build 394.0.9 of Stockbar 3.9.4. Changes since experimental-393.0.7:
+
+- Describe the portfolio and market-data fixes in the 3.9.4 notes
+- Protect portfolio recovery, broker sync and market data integrity
+- Release 3.9.4: Reminders and Glass effects
+- Use the same price in the rest of the Activity model's doc comments
+- Match the Activity model's doc comments to the test examples
+- Use round figures in the broker and portfolio test fixtures
+- Remind on the last weekday before an ex-dividend date or earnings
+- Give the solid window a light grey background in light mode
+- Give the card tests' held-prompt centre the delegate and category calls
+- Say on the Alerts page that it also holds reminders
+- Show the Yahoo note only with Folync off, and no offer behind the prompt
+- Show only reminders and price alerts while Stockbar is in front
+- Add the Reminders card to the Alerts page
+- Show banners while Stockbar is in front, and open the right page on a click
+- Wait for the portfolio's source, and never hand a reminder over twice
+- Schedule reminders and fetch their data once a day
+- Post price alerts in the order they fired
+- Give the Glass effects setting a key the window can observe
+- Test Glass off without an override; word the root comment exactly
+- Reach the notification centre through one protocol
+- Add a Glass effects switch to Settings → Appearance
+- Add reminder settings and the reminder planner
+- Tidy the sector table and use made-up data in the alias tests
+- Stop four tests replacing a runtime setting before they read it
+- Name the last plain test defaults suites with TestDefaultsSuite
+- Keep tests that replace a setting and read it back in memory
+- Keep the Folync menu chart test's settings in memory
+- Explain the saved Folync history check if it fails again</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-394.0.9/Stockbar-394.0.9.zip" length="9057517" type="application/octet-stream" sparkle:edSignature="nsHx3H8PDnn8dzGWCloBg3uaYW6vaOMRjJ4p/Ux88fQ/Ef2atACUb8WbNb1PUy93GhTTh5J6l2R5KdnrasWuCA=="></enclosure>
+    </item>
+    <item>
       <title>3.9.3 (393.0.7)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-393.0.7</link>
       <pubDate>Tue, 08 Dec 2026 20:08:28 +0000</pubDate>
@@ -141,21 +181,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - Activity: kind switches that combine, with Interest on its own (#165)</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-382.31.6/Stockbar-382.31.6.zip" length="8629411" type="application/octet-stream" sparkle:edSignature="zWXwVBljDOzhY32bEt0fTGA6mP5ucYdBJajfLu5QJLMOXfHax7euoZdTLwDg53WC7Sll1zvKuyA4YfxXosJcCw=="></enclosure>
     </item>
-    <item>
-      <title>3.8.2 (382.31.5)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-382.31.5</link>
-      <pubDate>Thu, 26 Nov 2026 15:00:18 +0000</pubDate>
-      <sparkle:version>382.31.5</sparkle:version>
-      <sparkle:shortVersionString>3.8.2</sparkle:shortVersionString>
-      <sparkle:channel>experimental</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Experimental build 382.31.5 of Stockbar 3.8.2. Changes since experimental-382.31.4:
-
-- Calendar, and Next up in the popover and on the Overview (#164)</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-382.31.5/Stockbar-382.31.5.zip" length="8610932" type="application/octet-stream" sparkle:edSignature="hNbJozqsaB76sC6hWZSknzpbKuwgo8GnB/i75LzkJIgPMJNg3fHpAt3/tmQQPJqapamiwPFfUOPbR/ewNUVhDQ=="></enclosure>
-    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: mmm8T4MfEcy5I5bkqcmMCmK55+U7tHKG3JEKXRKdFK+eGoQzQreCJ9J81B9D99aSEjKfegngQqPAheWzYsonAQ==
-length: 11152
+edSignature: a65jF8KxycAhAgkqcAAwA+k9UZyoLK4qqzAlQ7cGS0asWkvqN59WtG+rJWgD95qBiByQ6bK/ytSlkf3q95NADg==
+length: 12804
 -->
