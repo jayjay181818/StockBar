@@ -122,7 +122,6 @@ class BackgroundCalculationManager {
         }
     }
     
-    
     /// Completes the calculation
     func completeCalculation() {
         Task { @MainActor in
@@ -179,7 +178,6 @@ class BackgroundCalculationManager {
             }
         }
     }
-    
     
     /// Gets formatted time remaining string
     var formattedTimeRemaining: String {

@@ -338,9 +338,7 @@ class HistoricalDataManager {
         return historicalPortfolioSnapshots.filter { $0.date >= cutoffDate }
     }
     
-    
     // MARK: - Performance Enhancement Methods
-    
     
     /// Quote evidence belongs to the request that returned it. A portfolio
     /// valuation (including a forced one) is not a fresh quote for every row.
@@ -1076,7 +1074,6 @@ class HistoricalDataManager {
         }
     }
     
-    
     private func loadHistoricalData() {
         Task { await logger.info("HistoricalDataManager: Loading historical data...") }
         let migrationService = DataMigrationService.shared // Assuming it's accessible or passed
@@ -1311,8 +1308,6 @@ class HistoricalDataManager {
         Task { await logger.info("🔧 Forced snapshot complete. Portfolio snapshots: \(portfolioSnapshots.count), Price snapshots: \(priceSnapshots.count)") }
     }
     
-    
-    
     /// Adds imported historical snapshots while avoiding duplicates
     func addImportedSnapshots(_ snapshots: [PriceSnapshot], for symbol: String) {
         Task { await logger.debug("Adding \(snapshots.count) imported snapshots for \(symbol)") }
@@ -1361,8 +1356,6 @@ class HistoricalDataManager {
             Task { await logger.debug("No new snapshots to add for \(symbol) - all would be duplicates") }
         }
     }
-    
-    
     
     /// Calculates historical portfolio values for a specific time period
     private func calculateHistoricalPortfolioValuesForPeriod(from startDate: Date, to endDate: Date, using dataModel: DataModel) async -> [ChartDataPoint] {
@@ -1422,10 +1415,6 @@ class HistoricalDataManager {
         }
     }
     
-    
-    
-    
-
     // MARK: - Debug Methods
     
     /// Gets the current snapshot interval for debug purposes
@@ -1439,7 +1428,6 @@ class HistoricalDataManager {
         StockbarRuntimeStorage.userDefaults.set(interval, forKey: Self.snapshotIntervalDefaultsKey)
         Task { await logger.info("📊 Snapshot interval changed to \(interval) seconds") }
     }
-    
     
     // MARK: - Enhanced Retroactive Portfolio Calculation
     

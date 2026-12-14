@@ -432,8 +432,8 @@ actor BrokerLinkStore {
             guard group.count > 1, economicallyEquivalentLinkMetadata(group) else {
                 return group
             }
-            let earliest = group.min { $0.linkedAt < $1.linkedAt }!
-            let latest = group.max { $0.updatedAt < $1.updatedAt }!
+            guard let earliest = group.min(by: { $0.linkedAt < $1.linkedAt }),
+                  let latest = group.max(by: { $0.updatedAt < $1.updatedAt }) else { return group }
             return [BrokerLinkedPosition(
                 brokerAccountKey: latest.brokerAccountKey,
                 instrumentId: latest.instrumentId,

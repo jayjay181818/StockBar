@@ -266,12 +266,20 @@ class BackupService {
 
     // MARK: - Cleanup
 
+    static func retentionCutoff(days: Int, now: Date) -> Date? {
+        guard days > 0 else { return nil }
+        return Calendar.current.date(byAdding: .day, value: -days, to: now)
+    }
+
     /// Removes backups older than retention period
     private func cleanupOldBackups(keeping keptURL: URL? = nil) async throws {
         let backupDir = try getBackupDirectory()
         let contents = try fileManager.contentsOfDirectory(at: backupDir, includingPropertiesForKeys: [.creationDateKey], options: .skipsHiddenFiles)
 
-        let cutoffDate = Calendar.current.date(byAdding: .day, value: -retentionDays, to: Date())!
+        guard let cutoffDate = Self.retentionCutoff(days: retentionDays, now: clock()) else {
+            await logger.warning("Skipping backup cleanup because the retention cutoff is invalid")
+            return
+        }
 
         var dated: [(url: URL, created: Date)] = []
         for fileURL in contents where fileURL.pathExtension == backupFileExtension

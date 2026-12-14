@@ -596,7 +596,6 @@ class DataModel {
         return legacyTrades
     }
     
-    
     internal func saveTradingInfo() {
         // Folync display rows must not overwrite the local price cache.
         guard !portfolioLoadFailed, !isFolyncPortfolioActive else { return }
@@ -697,7 +696,6 @@ class DataModel {
         await historicalDataManager.calculateRetroactivePortfolioHistory(using: self, force: true)
     }
     
-    
     /// Manually triggers a 5-year chunked historical data backfill for all symbols - delegates to HistoricalDataCoordinator
     public func triggerFullHistoricalBackfill() async {
         let symbols = realTimeTrades.map { $0.trade.name }.filter { !$0.isEmpty }
@@ -714,16 +712,12 @@ class DataModel {
         return historicalDataCoordinator.getHistoricalDataStatus()
     }
     
-    
-    
-    
     /// Verifies a specific API key for a service
     func verifyAPIKey(service: String) async throws -> Bool {
         await logger.info("Verifying API key for service: \(service)")
         return try await networkService.verifyAPIKey(service: service)
     }
     
-
     /// Triggers retroactive portfolio calculation for a specific number of days
     /// This will calculate portfolio values retroactively from existing historical data
     public func calculateRetroactivePortfolioHistory(days: Int, force: Bool = false) async {

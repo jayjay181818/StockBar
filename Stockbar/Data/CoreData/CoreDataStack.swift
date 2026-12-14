@@ -288,7 +288,6 @@ final class CoreDataStack: ObservableObject, @unchecked Sendable {
         return totalInserted
     }
     
-    
     // MARK: - Store Management
 
     private static func objectTrumpMergePolicy() -> NSMergePolicy {

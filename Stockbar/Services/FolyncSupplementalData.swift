@@ -1790,16 +1790,17 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
             && !payload.bars.isEmpty
             && payload.bars.allSatisfy {
                 guard FolyncSupplementalDateParser.instant($0.timestamp) != nil,
-                      $0.close.isFinite,
-                      $0.volume == nil || ($0.volume!.isFinite && $0.volume! >= 0 && $0.volume! < Double(Int64.max))
-                else { return false }
+                      $0.close.isFinite else { return false }
+                if let volume = $0.volume, !volume.isFinite || volume < 0 || volume >= Double(Int64.max) {
+                    return false
+                }
                 if requireOHLC {
                     guard let open = $0.open, let high = $0.high, let low = $0.low else { return false }
                     return open.isFinite && high.isFinite && low.isFinite && high >= low
                 }
-                return ($0.open == nil || $0.open!.isFinite)
-                    && ($0.high == nil || $0.high!.isFinite)
-                    && ($0.low == nil || $0.low!.isFinite)
+                return ($0.open?.isFinite ?? true)
+                    && ($0.high?.isFinite ?? true)
+                    && ($0.low?.isFinite ?? true)
             }
     }
 

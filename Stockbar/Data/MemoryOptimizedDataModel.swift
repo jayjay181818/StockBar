@@ -104,7 +104,6 @@ class MemoryOptimizedDataModel: ObservableObject {
     
     // MARK: - Memory Usage Tracking
     
-    
     private func logMemoryUsage() async {
         let memoryInfo = mach_task_basic_info()
         
@@ -113,8 +112,6 @@ class MemoryOptimizedDataModel: ObservableObject {
     }
     
     // MARK: - Smart Data Loading
-    
-    
     
     // MARK: - Memory Efficient Operations
     

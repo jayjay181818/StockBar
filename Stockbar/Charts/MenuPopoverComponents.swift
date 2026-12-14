@@ -758,9 +758,12 @@ struct MenuPopoverLineChart: View {
             guard points.count >= 2 else { return [] }
             return (1..<points.count).map { index in
                 let controls = curveControls(points, endingAt: index)
-                let corners = [points[index - 1], controls.first, controls.second, points[index]]
-                let xs = corners.map(\.x), ys = corners.map(\.y)
-                return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+                let start = points[index - 1], end = points[index]
+                let minX = min(start.x, controls.first.x, controls.second.x, end.x)
+                let maxX = max(start.x, controls.first.x, controls.second.x, end.x)
+                let minY = min(start.y, controls.first.y, controls.second.y, end.y)
+                let maxY = max(start.y, controls.first.y, controls.second.y, end.y)
+                return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
                     .insetBy(dx: -2, dy: -2)
             }
         }

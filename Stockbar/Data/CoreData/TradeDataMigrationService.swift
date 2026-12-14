@@ -225,7 +225,6 @@ final class TradeDataMigrationService: @unchecked Sendable {
         Task { await logger.info("💾 MIGRATION: User data backup saved to \(userDataBackupURL.path)") }
     }
     
-    
     func validateMigration() async throws -> Bool {
         Task { await logger.info("🔍 MIGRATION: Validating migration integrity") }
         

@@ -1089,8 +1089,6 @@ struct PerformanceChartView: View {
         }
     }
 
-    
-    
     /// Sets up keyboard shortcuts for chart interactions
     private func setupKeyboardShortcuts() {
         // This would be implemented with key event handling in a full implementation
