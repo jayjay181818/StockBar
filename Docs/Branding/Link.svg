@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Stockbar — Link</title>
+  <defs>
+    <radialGradient id="ink">
+      <stop stop-color="#00243e"/>
+      <stop offset="0.72" stop-color="#000d22"/>
+      <stop offset="1" stop-color="#000617"/>
+    </radialGradient>
+    <linearGradient id="cyan" x1="0" y1="0" x2="0.2" y2="1">
+      <stop stop-color="#00f9f5"/>
+      <stop offset="0.64" stop-color="#00edef"/>
+      <stop offset="1" stop-color="#00c8f6"/>
+    </linearGradient>
+    <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="127" y1="100" x2="151" y2="234">
+      <stop stop-color="#007ed2"/>
+      <stop offset="0.17" stop-color="#00c2ff"/>
+      <stop offset="0.52" stop-color="#009aff"/>
+      <stop offset="1" stop-color="#0067e9"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2="0.6">
+      <stop stop-color="#00c5ff"/>
+      <stop offset="1" stop-color="#007afa"/>
+    </linearGradient>
+    <radialGradient id="fold" cx="0.36" cy="0.98" r="0.63">
+      <stop stop-color="#003684"/>
+      <stop offset="1" stop-color="#004fbc" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feGaussianBlur stdDeviation="15"/>
+    </filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <rect id="tile" x="100" y="100" width="824" height="824" rx="186"/>
+  </defs>
+  <use href="#tile" y="17" filter="url(#shadow)" opacity="0.27"/>
+  <use href="#tile" fill="url(#ink)"/>
+  <g transform="translate(100 100) scale(2.96403)">
+    <g filter="url(#glow)" fill="#00caff" opacity="0.22"><path d="M104 51 H193 A30 30 0 0 1 193 111 H120 C97 111 89 143 108 161 H101 A55 55 0 0 1 104 51 Z"/><path d="M108 161 C89 143 97 111 120 111 H173 A61 61 0 0 1 173 233 H82 A29 29 0 0 1 82 175 H165 C176 175 176 161 165 161 Z"/></g>
+    <path fill="url(#blue)" d="M108 161 C89 143 97 111 120 111 H173 A61 61 0 0 1 173 233 H82 A29 29 0 0 1 82 175 H165 C176 175 176 161 165 161 Z"/>
+    <path fill="url(#cyan)" d="M104 51 H193 A30 30 0 0 1 193 111 H120 C97 111 89 143 108 161 H101 A55 55 0 0 1 104 51 Z"/>
+    <path fill="url(#front)" d="M82 233 A29 29 0 0 1 82 175 H165 C190 175 200 209 172 233 Z"/>
+  </g>
+</svg>

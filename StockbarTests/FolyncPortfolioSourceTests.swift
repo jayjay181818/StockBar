@@ -1442,6 +1442,83 @@ final class FolyncPortfolioSourceTests: XCTestCase {
     }
 
     @MainActor
+    func testCredentialFailuresKeepTheirReasonWithoutSendingRequests() async throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        let url = try XCTUnwrap(URL(string: "https://folync.example.invalid"))
+        env.settingsStore.save(FolyncStoredSettings(
+            isEnabled: true, baseURL: url.absoluteString, scopeID: "all", pollingIntervalSeconds: 60
+        ))
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        let model = makeTestDataModel(dependencies: env.dependencies)
+        defer { model.deactivateFolyncPortfolio() }
+        let cases: [(FolyncCredentialStoreError, String)] = [
+            (.missingToken, "missing-token"),
+            (.savedForAnotherServer, "token-server-mismatch"),
+            (.keychainStatus(-25308), "keychain-unavailable")
+        ]
+        for (failure, category) in cases {
+            model.folyncSessionDependencies.loadToken = { _ in throw failure }
+            await model.refreshFolyncPortfolio()
+            XCTAssertEqual(model.folyncLastPollFailureCategory, category)
+            XCTAssertEqual(model.folyncConnectionState, .unavailable(message: failure.localizedDescription))
+            do {
+                _ = try await model.testFolyncConnection(baseURL: url, token: "")
+                XCTFail("A failed credential read cannot authenticate")
+            } catch {
+                XCTAssertEqual(error as? FolyncCredentialStoreError, failure)
+            }
+        }
+        XCTAssertTrue(stub.requests.isEmpty)
+    }
+
+    @MainActor
+    func testKeychainFailureKeepsTheSnapshotAndRecoveryClearsTheWarning() async throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        let body = versionTwoSnapshotJSON
+        stub.handler = { request in
+            Self.httpResponse(request, status: 200, body: body, etag: nil)
+        }
+        env.settingsStore.save(FolyncStoredSettings(
+            isEnabled: true, baseURL: "https://folync.example.invalid", scopeID: "all", pollingIntervalSeconds: 60
+        ))
+        let model = makeTestDataModel(dependencies: env.dependencies)
+        defer { model.deactivateFolyncPortfolio() }
+        _ = await model.checkFolyncForManualRefresh()
+        let snapshot = try XCTUnwrap(model.folyncPortfolioSnapshot)
+        let requestCount = stub.requests.count
+        let failure = FolyncCredentialStoreError.keychainStatus(-25308)
+        model.folyncSessionDependencies.loadToken = { _ in throw failure }
+        await model.refreshFolyncPortfolio()
+        XCTAssertEqual(stub.requests.count, requestCount)
+        XCTAssertEqual(model.folyncPortfolioSnapshot?.scope.id, snapshot.scope.id)
+        XCTAssertEqual(model.folyncConnectionState, .offlineCached(message: failure.localizedDescription))
+        model.folyncSessionDependencies.loadToken = env.dependencies.loadToken
+        _ = await model.checkFolyncForManualRefresh()
+        XCTAssertNil(model.folyncLastPollFailureCategory)
+        XCTAssertEqual(model.folyncConsecutivePollFailures, 0)
+        XCTAssertEqual(model.folyncConnectionState, .current(asOf: "2026-07-11"))
+    }
+
+    func testBlankAndUnexpectedCredentialFailuresAreSafeToDisplay() async throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        var deps = env.dependencies
+        for token: String? in [nil, "   "] {
+            deps.loadToken = { _ in token }
+            let result = await deps.storedToken(for: "https://folync.example.invalid")
+            XCTAssertEqual(result, .failure(.missingToken))
+        }
+        deps.loadToken = { _ in throw NSError(domain: "private-provider-detail", code: 42) }
+        let result = await deps.storedToken(for: "https://folync.example.invalid")
+        XCTAssertEqual(result, .failure(.unreadable))
+    }
+
+    @MainActor
     func testSlowKeychainReadIsReportedAsWaitingForKeychainAccess() async throws {
         let env = try makeIsolatedSessionEnvironment()
         defer { env.cleanup() }

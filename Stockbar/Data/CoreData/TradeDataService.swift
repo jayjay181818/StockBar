@@ -117,7 +117,6 @@ final class TradeDataService: @unchecked Sendable {
         }
     }
     
-    
     /// Loads all trading info as a dictionary
     func loadAllTradingInfo() async throws -> [String: TradingInfo] {
         return try await CoreDataStack.shared.performBackgroundTask { context in

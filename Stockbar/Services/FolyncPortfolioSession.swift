@@ -62,7 +62,7 @@ struct FolyncSessionDependencies {
     var urlSession: URLSession
     var providerPolicy: StockbarProviderAccessPolicy
     /// Every read is bound to the endpoint captured before the Keychain can suspend.
-    var loadToken: @Sendable (_ baseURL: String) async -> String?
+    var loadToken: @Sendable (_ baseURL: String) async throws -> String?
     /// Stores a token for the server at the given base URL.
     var saveToken: @Sendable (_ token: String, _ baseURL: String) throws -> Void
     var hasToken: @Sendable () async -> Bool
@@ -70,6 +70,20 @@ struct FolyncSessionDependencies {
     /// How long the first token read may take before the status says Stockbar
     /// is waiting for Keychain access.
     var keychainWaitNoticeDelay: TimeInterval = 2
+
+    /// Keep failures typed across suspension so callers can check their session
+    /// before displaying them. Never surface arbitrary credential-provider text.
+    func storedToken(for endpoint: String) async -> Result<String, FolyncCredentialStoreError> {
+        do {
+            guard let token = try await loadToken(endpoint)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !token.isEmpty else { return .failure(.missingToken) }
+            return .success(token)
+        } catch let error as FolyncCredentialStoreError {
+            return .failure(error)
+        } catch {
+            return .failure(.unreadable)
+        }
+    }
 
     static let live = FolyncSessionDependencies(
         settingsStore: .shared,
@@ -79,9 +93,9 @@ struct FolyncSessionDependencies {
         urlSession: .shared,
         providerPolicy: .current,
         loadToken: { baseURL in
-            await Task.detached(priority: .userInitiated) {
+            try await Task.detached(priority: .userInitiated) {
                 FolyncCredentialStore.shared.recordServerIfMissing(baseURL)
-                return try? FolyncCredentialStore.shared.load(for: baseURL)
+                return try FolyncCredentialStore.shared.load(for: baseURL)
             }.value
         },
         saveToken: { token, baseURL in
@@ -155,15 +169,12 @@ extension DataModel {
         let deps = folyncSessionDependencies
         let settings = deps.settingsStore.load()
         let generation = folyncRefreshGeneration
-        let stored = await deps.loadToken(baseURL.absoluteString)
+        let stored = await deps.storedToken(for: baseURL.absoluteString)
         guard !Task.isCancelled, generation == folyncRefreshGeneration,
               deps.settingsStore.load() == settings, storedFolyncTokenApplies(to: baseURL) else {
             throw CancellationError()
         }
-        if let stored = stored?.trimmingCharacters(in: .whitespacesAndNewlines), !stored.isEmpty {
-            return (stored, false)
-        }
-        throw FolyncPortfolioSourceError.missingToken
+        return (try stored.get(), false)
     }
 
     func testFolyncConnection(baseURL: URL, token: String) async throws -> [FolyncPortfolio] {
@@ -322,7 +333,7 @@ extension DataModel {
                   self.folyncConnectionState == .notConfigured else { return }
             self.folyncConnectionState = .waitingForKeychain
         }
-        _ = await deps.loadToken(deps.settingsStore.load().baseURL)
+        _ = await deps.storedToken(for: deps.settingsStore.load().baseURL)
         notice.cancel()
         if generation == folyncRefreshGeneration, folyncConnectionState == .waitingForKeychain {
             folyncConnectionState = .connecting
@@ -368,7 +379,8 @@ extension DataModel {
     func refreshFolyncPortfolio() async {
         folyncBackoffUntil = nil
         await folyncSessionDependencies.supplementalCoordinator.clearBackoff()
-        await refreshFolyncPortfolio(allowCatchUp: false)
+        // Don't ask for credentials again or bypass a failed snapshot's backoff.
+        guard await refreshFolyncPortfolio(allowCatchUp: false) else { return }
         // A manual refresh also picks up a deposit made since the last read.
         await refreshFolyncNetDeposits(force: true)
     }
@@ -421,19 +433,20 @@ extension DataModel {
                 }
             }
             let startedAt = Date()
-            let token = await deps.loadToken(settings.baseURL)
+            let token = await deps.storedToken(for: settings.baseURL)
             guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
             var succeeded = false
-            if let token, !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            switch token {
+            case .success(let token):
                 succeeded = await refreshFolyncPortfolio(
                     baseURL: baseURL,
                     token: token,
                     settings: settings,
                     generation: generation
                 )
-            } else {
-                markFolyncRefreshFailure(FolyncPortfolioSourceError.missingToken)
-                noteFolyncPollFailure(FolyncPortfolioSourceError.missingToken)
+            case .failure(let error):
+                markFolyncRefreshFailure(error)
+                noteFolyncPollFailure(error)
             }
             guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
             let completedAt = Date()
@@ -635,8 +648,7 @@ extension DataModel {
         }
         folyncSupplementalRefreshTimer?.invalidate()
         let timer = Timer(fire: FolyncRefreshSchedule.nextRegularCheck(after: Date()),
-                          interval: FolyncRefreshSchedule.interval, repeats: true) {
-            [weak self] _ in
+                          interval: FolyncRefreshSchedule.interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 // Supplemental routes use the same token, so they wait out the same backoff.
                 guard let self,

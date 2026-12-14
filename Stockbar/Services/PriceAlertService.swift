@@ -95,7 +95,6 @@ struct PriceAlert: Codable, Identifiable {
         }
     }
     
-
     /// One way of writing money across the Alerts page and its notifications,
     /// matching the Holdings table ("£150.00"). An unknown currency prints the
     /// bare number rather than guessing at dollars.
@@ -434,7 +433,6 @@ class PriceAlertService {
         alerts.filter { $0.symbol == symbol }
     }
     
-
     // MARK: - Price Monitoring
 
     /// One symbol's price, as `checkAlerts(_:)` takes it.
@@ -772,7 +770,6 @@ class PriceAlertService {
     }
     
     // MARK: - Portfolio Milestone Checking
-    
     
 }
 

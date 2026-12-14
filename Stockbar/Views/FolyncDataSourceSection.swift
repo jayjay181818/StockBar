@@ -288,7 +288,9 @@ struct FolyncDataSourceSection: View {
             return error.localizedDescription
         }
         if !hasUsableToken {
-            return FolyncPortfolioSourceError.missingToken.errorDescription
+            if isCheckingStoredToken { return nil }
+            if hasStoredToken { return FolyncCredentialStoreError.savedForAnotherServer.errorDescription }
+            return "Enter a Folync client token to test the connection."
         }
         return nil
     }

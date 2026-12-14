@@ -62,7 +62,6 @@ actor MemoryManagementService {
         lastUsagePressureLevel = .normal
     }
     
-    
     /// Performs intelligent memory cleanup based on current usage
     func performMemoryCleanup(forced: Bool = false) async {
         let currentUsage = getCurrentMemoryUsage()
@@ -108,10 +107,6 @@ actor MemoryManagementService {
         
         Task { await logger.debug("📊 Chart data memory optimization completed - \(chartDataMemoryCache.count) items cached") }
     }
-    
-    
-    
-    
     
     // MARK: - Private Implementation
     
@@ -243,7 +238,6 @@ actor MemoryManagementService {
         chartDataMemoryCache = chartDataMemoryCache.filter { !$0.value.isExpired(at: now) }
     }
     
-    
     private func getCurrentMemoryUsage() -> Double {
         var info = mach_task_basic_info()
         var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size) / 4
@@ -264,7 +258,6 @@ actor MemoryManagementService {
     private func calculateCacheMemoryUsage() -> Double {
         return chartDataMemoryCache.values.reduce(0) { $0 + $1.estimatedSize } / 1024.0 // Convert to MB
     }
-    
 }
 
 // MARK: - Supporting Types

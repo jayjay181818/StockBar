@@ -260,16 +260,6 @@ struct TradingInfo: Codable {
     
     // MARK: - Pre/Post Market Helper Functions
     
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     func getCurrentDisplayPrice() -> Double {
         // Return the most relevant price based on market state
         switch marketState {
@@ -310,5 +300,4 @@ struct TradingInfo: Codable {
         guard let price, price.isFinite, price > 0 else { return nil }
         return price
     }
-    
 }
