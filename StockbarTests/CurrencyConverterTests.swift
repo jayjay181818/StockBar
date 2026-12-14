@@ -234,6 +234,9 @@ class CurrencyConverterTests: XCTestCase {
         XCTAssertEqual(folyncConverter.getExchangeRateInfo(from: "GBX", to: "GBP").rate, 0.01, accuracy: 0.000_001)
         XCTAssertEqual(folyncConverter.sourceStatus, .current)
         XCTAssertTrue(folyncConverter.lastRefreshSuccess)
+        guard case .checked(let checkTime) = folyncConverter.refreshOutcome else { return XCTFail("Expected a completed check") }
+        XCTAssertGreaterThan(checkTime, folyncConverter.lastRefreshTime)
+        XCTAssertFalse(folyncConverter.isRefreshing)
         XCTAssertEqual(legacyRequests.value, 0)
         let requestCount = await router.requestCount
         XCTAssertEqual(requestCount, 1)
@@ -244,7 +247,7 @@ class CurrencyConverterTests: XCTestCase {
     }
 
     func testFailedRefreshDoesNotReportRatesAsJustUpdatedButStillThrottles() async {
-        let router = FixedFolyncFXRouter(result: .unavailable)
+        let router = FixedFolyncFXRouter(result: .unavailable())
         let converter = CurrencyConverter(
             exchangeRates: [:],
             refreshOnInit: false,
@@ -290,7 +293,7 @@ class CurrencyConverterTests: XCTestCase {
         // refreshOnInit starts the hourly timer; the router keeps it offline.
         let converter = CurrencyConverter(
             exchangeRates: [:], refreshOnInit: true, loadHistoryOnInit: false,
-            supplementalRouter: FixedFolyncFXRouter(result: .unavailable), defaults: defaults)
+            supplementalRouter: FixedFolyncFXRouter(result: .unavailable()), defaults: defaults)
 
         converter.finishFailedLegacyRefresh()
         XCTAssertTrue(converter.hasPendingFailedRefreshRetry, "a failed fetch must retry before the next hourly refresh")
@@ -526,13 +529,16 @@ extension CurrencyConverterTests {
         let baselineSuccess = fx.lastRefreshSuccess
         let task = Task { await fx.refreshRatesFromConfiguredSource(force: true) }
         await fulfillment(of: [waiting], timeout: 5)
+        XCTAssertTrue(fx.isRefreshing)
         fx.deactivateFolyncOverlay()
+        XCTAssertFalse(fx.isRefreshing)
         XCTAssertEqual(fx.sourceStatus, .legacy)
         await router.reply()
         await task.value
         XCTAssertEqual(fx.exchangeRates["GBP"], 0.75)
         XCTAssertEqual(fx.lastRefreshTime, baselineTime)
         XCTAssertEqual(fx.lastRefreshSuccess, baselineSuccess)
+        XCTAssertEqual(fx.refreshOutcome, .pending)
         XCTAssertEqual(fx.sourceStatus, .legacy)
     }
 

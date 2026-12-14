@@ -48,9 +48,9 @@ actor UKPriceSnapshotScaleMigrationService {
             return []
         }
         do {
-            let (rows, symbols, skipped) = try await repairStoredSnapshots(savedQuotes: savedQuotes)
+            let result = try await repairStoredSnapshots(savedQuotes: savedQuotes)
             let attempts = defaults.integer(forKey: Self.attemptsKey) + 1
-            if skipped.isEmpty || attempts >= Self.maxAttempts {
+            if result.skipped.isEmpty || attempts >= Self.maxAttempts {
                 defaults.set(Self.migrationVersion, forKey: Self.markerKey)
                 defaults.removeObject(forKey: Self.attemptsKey)
             } else {
@@ -59,11 +59,11 @@ actor UKPriceSnapshotScaleMigrationService {
                 defaults.set(attempts, forKey: Self.attemptsKey)
             }
             await Logger.shared.info(
-                rows > 0
-                    ? "🔄 MIGRATION: rescaled \(rows) UK price snapshots across \(symbols.count) symbols"
+                result.rows > 0
+                    ? "🔄 MIGRATION: rescaled \(result.rows) UK price snapshots across \(result.symbols.count) symbols"
                     : "🔄 MIGRATION: no UK price snapshots needed scale repair"
             )
-            return symbols
+            return result.symbols
         } catch {
             await Logger.shared.error(
                 "🔄 MIGRATION: UK price snapshot repair failed, will retry next launch: \(error.localizedDescription)"
@@ -109,9 +109,15 @@ actor UKPriceSnapshotScaleMigrationService {
         var previousClose: Double
     }
 
+    private struct RepairResult: Sendable {
+        let rows: Int
+        let symbols: Set<String>
+        let skipped: [String]
+    }
+
     private func repairStoredSnapshots(
         savedQuotes: [String: Double]
-    ) async throws -> (rows: Int, symbols: Set<String>, skipped: [String]) {
+    ) async throws -> RepairResult {
         let context = coreDataStack.newBackgroundContext()
         let backupDirectory = StockbarRuntimeStorage.stockbarApplicationSupportDirectory()
             .appendingPathComponent("Backups", isDirectory: true)
@@ -167,7 +173,7 @@ actor UKPriceSnapshotScaleMigrationService {
                 )
                 try context.save()
             }
-            return (changedRows, changedSymbols, skippedSymbols)
+            return RepairResult(rows: changedRows, symbols: changedSymbols, skipped: skippedSymbols)
         }
     }
 }

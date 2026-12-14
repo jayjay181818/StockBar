@@ -183,7 +183,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 #### Folync Portfolio Source
 - Folync is a private project that hasn't been released to the public yet. Everything below applies only if you run a Folync server; without one, use manual holdings or Trading 212.
 - Stockbar can use a self-hosted Folync instance as the authoritative read-only source for portfolio holdings, valuation, cash, P/L, freshness, and history.
-- Setup is explicit: enter an HTTPS Folync URL and dedicated client token, test the connection, select a portfolio or `All portfolios`, preview it, then activate.
+- Enter the HTTPS Folync URL and dedicated client token. Choose **Test Connection**, select a portfolio or **All portfolios**, then choose **Preview** and **Save & Activate**. **Refresh Now** only checks the saved connection.
 - Folync tokens are stored in macOS Keychain. Plain HTTP is accepted only for `localhost` and `127.0.0.1` development endpoints.
 - Stockbar polls Folync conditionally every 60 seconds, keeps the last valid snapshot visible when Folync is offline, and surfaces stale, dirty, rebuilding, or unavailable states.
 - Existing local holdings, Trading 212 credentials, broker links, history, and backups remain untouched and can be restored by switching back to the local portfolio.
@@ -467,7 +467,15 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.9.5 (current) — Ribbon icon and clearer Folync messages
+### 🆕 Version 3.9.6 (current) — Folync setup and exchange rates
+
+- **Test Connection**, **Preview** and **Save & Activate** guide you through choosing a Folync portfolio.
+- **Refresh Now** checks the saved connection and leaves your edits unsaved.
+- Exchange rates show when Stockbar last checked, how old the rates are and why a refresh failed.
+- Settings descriptions wrap in narrow windows.
+- See the [3.9.6 release notes](./Changelogs/release_notes_v3.9.6.md).
+
+### Version 3.9.5 — Ribbon icon and clearer Folync messages
 
 - The new **Ribbon** icon appears in the Dock and Finder.
 - **New** badges disappear when you visit a section or after 14 days.
@@ -549,7 +557,7 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 - See [Changelogs/release_notes_v3.5.0.md](./Changelogs/release_notes_v3.5.0.md).
 
 ### Version 3.4.0: Folync status for VoiceOver
-- **Accessibility**: VoiceOver reads the Folync connection status in Settings → Connections and speaks the result of Test Connection, Preview, Activate, Disable and Refresh Now. Background checks announce a problem once, not every minute.
+- **Accessibility**: VoiceOver reads the Folync connection status in Settings → Connections and speaks the result of Test Connection, Preview, Save & Activate, Disable and Refresh Now. Background checks announce a problem once, not every minute.
 - **Refresh Now** for Folync shows progress while it runs.
 - See [Changelogs/release_notes_v3.4.0.md](./Changelogs/release_notes_v3.4.0.md).
 
@@ -659,6 +667,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: December 14, 2026 · Version 3.9.5</sub>
+<sub>Last updated: December 14, 2026 · Version 3.9.6</sub>
 
 </div>

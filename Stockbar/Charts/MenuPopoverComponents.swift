@@ -82,10 +82,8 @@ enum MenuChartDataBuilder {
             storedPoints: storedPoints.map {
                 MenuChartDataPoint(date: $0.date, price: $0.value, symbol: symbol)
             },
-            currentValue: currentValue,
-            symbol: symbol,
+            endpoint: MenuChartDataPoint(date: now, price: currentValue, symbol: symbol),
             range: range,
-            now: now,
             maxPoints: maxPoints
         )
     }
@@ -100,22 +98,19 @@ enum MenuChartDataBuilder {
     ) -> [MenuChartDataPoint] {
         prepareMenuPoints(
             storedPoints: storedPoints,
-            currentValue: currentPrice,
-            symbol: symbol,
+            endpoint: MenuChartDataPoint(date: now, price: currentPrice, symbol: symbol),
             range: range,
-            now: now,
             maxPoints: maxPoints
         )
     }
 
     private static func prepareMenuPoints(
         storedPoints: [MenuChartDataPoint],
-        currentValue: Double,
-        symbol: String,
+        endpoint: MenuChartDataPoint,
         range: MenuChartTimeRange,
-        now: Date,
         maxPoints: Int
     ) -> [MenuChartDataPoint] {
+        let now = endpoint.date
         let startDate = range.startDate(from: now)
         var points = storedPoints
             .filter { $0.date >= startDate && $0.date <= now && $0.price.isFinite && $0.price > 0 }
@@ -125,14 +120,7 @@ enum MenuChartDataBuilder {
             points = latestPointPerBucket(points, bucketSize: dayBucketSize)
         }
 
-        appendCurrentEndpoint(
-            to: &points,
-            currentValue: currentValue,
-            symbol: symbol,
-            range: range,
-            startDate: startDate,
-            now: now
-        )
+        appendCurrentEndpoint(endpoint, to: &points, range: range, startDate: startDate)
 
         guard points.count >= 2 else {
             return []
@@ -142,22 +130,20 @@ enum MenuChartDataBuilder {
     }
 
     private static func appendCurrentEndpoint(
+        _ endpoint: MenuChartDataPoint,
         to points: inout [MenuChartDataPoint],
-        currentValue: Double,
-        symbol: String,
         range: MenuChartTimeRange,
-        startDate: Date,
-        now: Date
+        startDate: Date
     ) {
-        guard currentValue.isFinite, currentValue > 0 else {
+        guard endpoint.price.isFinite, endpoint.price > 0 else {
             return
         }
 
-        let endpoint = MenuChartDataPoint(date: now, price: currentValue, symbol: symbol)
-
+        let now = endpoint.date
+        let symbol = endpoint.symbol
         if points.isEmpty {
             points = [
-                MenuChartDataPoint(date: startDate, price: currentValue, symbol: symbol),
+                MenuChartDataPoint(date: startDate, price: endpoint.price, symbol: symbol),
                 endpoint
             ]
             return

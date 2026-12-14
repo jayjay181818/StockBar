@@ -104,9 +104,11 @@ final class OHLCFetchService: Sendable {
         case .unavailable:
             throw OHLCFetchError.fetchFailed("Folync candlestick history is unavailable and local fallback is disabled")
         case .legacy:
-            break
+            return try await fetchLegacyOHLC(symbol: symbol, period: period, interval: interval)
         }
+    }
 
+    private func fetchLegacyOHLC(symbol: String, period: String, interval: String) async throws -> OHLCFetchResult {
         guard !pythonScriptPath.isEmpty else {
             await Logger.shared.error("OHLC Python script not found in bundle")
             throw OHLCFetchError.fetchFailed("Python script not found")
@@ -235,7 +237,7 @@ final class OHLCFetchService: Sendable {
     }
 
     static func isValidInterval(_ interval: String) -> Bool {
-        ["1m", "2m", "5m", "15m", "30m", "60m", "90m", "1h", "1d", "5d", "1wk", "1mo", "3mo"].contains(interval)
+        OHLCCachePolicy.intervalSeconds(interval) != nil
     }
 
     private func parseOHLCOutput(_ output: String, symbol: String, interval: String) throws -> [OHLCSnapshot] {
@@ -298,23 +300,16 @@ enum OHLCCachePolicy {
         }
     }
 
+    private static let intervalLengths: [String: TimeInterval] = [
+        "1m": 60, "2m": 120, "5m": 300, "15m": 900, "30m": 1_800,
+        "60m": 3_600, "1h": 3_600, "90m": 5_400,
+        "1d": 86_400, "5d": 5 * 86_400, "1wk": 7 * 86_400,
+        "1mo": 30 * 86_400, "3mo": 90 * 86_400
+    ]
+
     /// Length of one yfinance interval; unknown values are never trusted.
     static func intervalSeconds(_ interval: String) -> TimeInterval? {
-        switch interval {
-        case "1m": return 60
-        case "2m": return 120
-        case "5m": return 300
-        case "15m": return 900
-        case "30m": return 1_800
-        case "60m", "1h": return 3_600
-        case "90m": return 5_400
-        case "1d": return 86_400
-        case "5d": return 5 * 86_400
-        case "1wk": return 7 * 86_400
-        case "1mo": return 30 * 86_400
-        case "3mo": return 90 * 86_400
-        default: return nil
-        }
+        intervalLengths[interval]
     }
 
     /// `snapshots` must already be limited to the requested interval (and range

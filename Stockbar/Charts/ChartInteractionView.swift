@@ -20,17 +20,8 @@ struct EnhancedChartInteractionView: NSViewRepresentable {
     
     func makeNSView(context: Context) -> NSView {
         let view = EnhancedChartView()
-        view.setup(
-            chartData: chartData,
-            selectedDataPoints: selectedDataPoints,
-            hoveredDataPoint: hoveredDataPoint,
-            chartScale: chartScale,
-            chartOffset: chartOffset,
-            chartProxy: chartProxy,
-            plotOrigin: plotOrigin,
-            selectedTimeRange: selectedTimeRange
-        )
-        view.updateProxy(chartProxy: chartProxy, plotOrigin: plotOrigin, timeCompression: timeCompression)
+        view.selectedTimeRange = selectedTimeRange
+        updateNSView(view, context: context)
         view.onSelectionChanged = { newSelection in
             selectedDataPoints = newSelection
         }
@@ -78,7 +69,7 @@ class EnhancedChartView: NSView {
     private var chartOffset: CGSize = .zero
     private var chartProxy: ChartProxy?
     private var plotOrigin: CGPoint = .zero
-    private var selectedTimeRange: ChartTimeRange = .month
+    fileprivate var selectedTimeRange: ChartTimeRange = .month
     private var timeCompression: ChartTimeCompression = .identity
 
     /// SwiftUI and `ChartProxy` use a top-left origin; match it so box selection is not upside down.
@@ -88,26 +79,6 @@ class EnhancedChartView: NSView {
     private var isPanning = false
     private var selectionStartPoint: CGPoint = .zero
     private var selectionEndPoint: CGPoint = .zero
-    
-    func setup(
-        chartData: [ChartDataPoint],
-        selectedDataPoints: Set<UUID>,
-        hoveredDataPoint: ChartDataPoint?,
-        chartScale: Double,
-        chartOffset: CGSize,
-        chartProxy: ChartProxy,
-        plotOrigin: CGPoint,
-        selectedTimeRange: ChartTimeRange
-    ) {
-        self.plotOrigin = plotOrigin
-        self.chartData = chartData
-        self.selectedDataPoints = selectedDataPoints
-        self.hoveredDataPoint = hoveredDataPoint
-        self.chartScale = chartScale
-        self.chartOffset = chartOffset
-        self.chartProxy = chartProxy
-        self.selectedTimeRange = selectedTimeRange
-    }
     
     func updateData(
         chartData: [ChartDataPoint],
@@ -298,6 +269,17 @@ class EnhancedChartView: NSView {
     
     // MARK: - Helper Methods
     
+    private var hoverTolerance: TimeInterval {
+        switch selectedTimeRange {
+        case .day: return 3600
+        case .week: return 21600
+        case .month, .custom: return 86400
+        case .threeMonths: return 259200
+        case .sixMonths: return 604800
+        case .year, .all: return 1209600
+        }
+    }
+
     private func updateHoveredDataPoint(at location: CGPoint, chartProxy: ChartProxy) {
         guard let closest = findDataPointAt(location: location) else { return }
         let plotX = ChartHitTesting.plotPoint(fromViewPoint: location, plotOrigin: plotOrigin).x
@@ -306,20 +288,8 @@ class EnhancedChartView: NSView {
         // Measured along the axis as drawn, so a squeezed overnight gap does
         // not count as hours away from the nearest point.
         let timeDifference = abs(timeCompression.plotDate(for: closest.date).timeIntervalSince(pointerDate))
-        let tolerance: TimeInterval = {
-            switch selectedTimeRange {
-            case .day: return 3600
-            case .week: return 21600
-            case .month: return 86400
-            case .threeMonths: return 259200
-            case .sixMonths: return 604800
-            case .year, .all: return 1209600
-            case .custom: return 86400  // Default to day tolerance for custom range
-            }
-        }()
-
         // Only report a change when the hovered point actually changes; mouse-moved events are frequent.
-        if timeDifference <= tolerance {
+        if timeDifference <= hoverTolerance {
             guard hoveredDataPoint?.id != closest.id else { return }
             hoveredDataPoint = closest
             onHoverChanged?(closest)

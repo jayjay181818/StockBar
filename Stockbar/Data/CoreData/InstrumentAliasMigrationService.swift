@@ -293,7 +293,7 @@ struct AliasIdentityRecoveryStore {
 
     func pendingRecoveryURL() throws -> URL? {
         guard fileManager.fileExists(atPath: pendingManifestURL.path) else { return nil }
-        let path = String(decoding: try Data(contentsOf: pendingManifestURL), as: UTF8.self)
+        let path = try Data(contentsOf: pendingManifestURL).utf8StringRepairingInvalidBytes
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         return URL(fileURLWithPath: path)

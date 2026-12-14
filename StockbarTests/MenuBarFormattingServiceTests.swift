@@ -14,12 +14,14 @@ private extension MenuBarFormattingService {
         useColorCoding: Bool
     ) -> NSAttributedString {
         formatStockTitle(
-            symbol: symbol,
-            price: price,
-            change: change,
-            changePct: changePct,
-            dayPL: change,
-            currency: currency,
+            .init(
+                symbol: symbol,
+                price: price,
+                change: change,
+                changePct: changePct,
+                dayPL: change,
+                currency: currency
+            ),
             settings: settings,
             useColorCoding: useColorCoding
         )
@@ -435,8 +437,11 @@ final class MenuBarFormattingServiceTests: XCTestCase {
             settings.arrowStyle = .none
             settings.decimalPlaces = 2
             return service.formatStockTitle(
-                symbol: "NVDA", price: price, change: change, changePct: pct, dayPL: dayPL,
-                currency: currency, settings: settings, useColorCoding: false
+                .init(
+                    symbol: "NVDA", price: price, change: change, changePct: pct, dayPL: dayPL,
+                    currency: currency
+                ),
+                settings: settings, useColorCoding: false
             ).string
         }
 

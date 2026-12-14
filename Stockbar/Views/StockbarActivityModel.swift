@@ -141,24 +141,47 @@ enum StockbarActivityDirection: Equatable, Sendable {
     }
 }
 
+private extension FolyncTransactionAction {
+    var activityGlyph: StockbarActivityGlyph {
+        switch self {
+        case .buy: .buy
+        case .sell: .sell
+        case .dividend, .stockDividend: .dividend
+        case .deposit: .cashIn
+        case .withdraw: .cashOut
+        case .interest: .interest
+        case .fee, .tax: .charge
+        case .split, .corporateAction: .holdingChange
+        case .transfer: .transfer
+        case .note: .note
+        }
+    }
+
+    var activityTitle: String {
+        switch self {
+        case .buy: "Buy"
+        case .sell: "Sell"
+        case .deposit: "Deposit"
+        case .withdraw: "Withdrawal"
+        case .fee: "Fee"
+        case .dividend: "Dividend"
+        case .stockDividend: "Stock dividend"
+        case .tax: "Tax"
+        case .interest: "Interest"
+        case .split: "Split"
+        case .transfer: "Transfer"
+        case .corporateAction: "Corporate action"
+        case .note: "Note"
+        }
+    }
+}
+
 /// The glyph beside an action's name.
 enum StockbarActivityGlyph: Equatable, Sendable {
     case buy, sell, dividend, cashIn, cashOut, interest, charge, holdingChange, transfer, note, unknown
 
     init(_ action: FolyncOpenEnum<FolyncTransactionAction>) {
-        switch action.knownValue {
-        case .buy: self = .buy
-        case .sell: self = .sell
-        case .dividend, .stockDividend: self = .dividend
-        case .deposit: self = .cashIn
-        case .withdraw: self = .cashOut
-        case .interest: self = .interest
-        case .fee, .tax: self = .charge
-        case .split, .corporateAction: self = .holdingChange
-        case .transfer: self = .transfer
-        case .note: self = .note
-        case nil: self = .unknown
-        }
+        self = action.knownValue?.activityGlyph ?? .unknown
     }
 
     var systemImage: String {
@@ -224,20 +247,28 @@ enum StockbarActivityFormat {
         return FolyncLedgerDay(year: parts[0], month: parts[1], day: parts[2])
     }
 
+    private struct MonthGroup {
+        let title: String
+        let sort: Int
+        var rows: [StockbarActivityRow] = []
+    }
+
     /// Rows grouped by the month of their own day, newest month first, rows in
     /// the order Folync sent them. A row whose day does not parse is kept,
     /// under "Date not given" at the end.
     static func months(_ transactions: [FolyncTransaction], names: (FolyncTransaction) -> String? = { _ in nil },
                        locale: Locale = .current) -> [StockbarActivityMonth] {
         var order: [String] = []
-        var grouped: [String: (title: String, sort: Int, rows: [StockbarActivityRow])] = [:]
+        var grouped: [String: MonthGroup] = [:]
         for transaction in transactions {
             let day = day(transaction.date)
             let key = day.map { String(format: "%04d-%02d", $0.year, $0.month) } ?? "undated"
             if grouped[key] == nil {
                 order.append(key)
-                grouped[key] = (day.map { monthTitle($0, locale: locale) } ?? "Date not given",
-                                day.map { $0.year * 100 + $0.month } ?? Int.min, [])
+                grouped[key] = MonthGroup(
+                    title: day.map { monthTitle($0, locale: locale) } ?? "Date not given",
+                    sort: day.map { $0.year * 100 + $0.month } ?? Int.min
+                )
             }
             grouped[key]?.rows.append(row(transaction, name: names(transaction), locale: locale))
         }
@@ -277,22 +308,7 @@ enum StockbarActivityFormat {
     static func actionTitle(_ action: FolyncOpenEnum<FolyncTransactionAction>) -> String {
         switch action {
         case .unknown(let raw): raw
-        case .known(let known):
-            switch known {
-            case .buy: "Buy"
-            case .sell: "Sell"
-            case .deposit: "Deposit"
-            case .withdraw: "Withdrawal"
-            case .fee: "Fee"
-            case .dividend: "Dividend"
-            case .stockDividend: "Stock dividend"
-            case .tax: "Tax"
-            case .interest: "Interest"
-            case .split: "Split"
-            case .transfer: "Transfer"
-            case .corporateAction: "Corporate action"
-            case .note: "Note"
-            }
+        case .known(let known): known.activityTitle
         }
     }
 

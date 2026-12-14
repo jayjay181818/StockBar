@@ -469,14 +469,20 @@ class PriceAlertService {
         }
     }
 
+    private struct AlertChanges {
+        let price: Bool
+        let alertBaselines: Bool
+        let pendingNotifications: Bool
+    }
+
     /// Evaluates one symbol and reports which batch-level stores changed.
-    private func evaluateAlerts(
-        for check: PriceCheck
-    ) -> (price: Bool, alertBaselines: Bool, pendingNotifications: Bool) {
+    private func evaluateAlerts(for check: PriceCheck) -> AlertChanges {
         let symbol = check.symbol
         let currentPrice = check.currentPrice
         let previousPrice = check.previousPrice
-        guard currentPrice.isFinite, currentPrice > 0 else { return (false, false, false) }
+        guard currentPrice.isFinite, currentPrice > 0 else {
+            return AlertChanges(price: false, alertBaselines: false, pendingNotifications: false)
+        }
         let allSymbolAlerts = getAlerts(for: symbol)
         let symbolAlerts = allSymbolAlerts.filter { $0.isEnabled }
 
@@ -519,10 +525,10 @@ class PriceAlertService {
             }
         }
 
-        return (
-            rememberPrice(currentPrice, for: symbol, hasAlerts: !allSymbolAlerts.isEmpty),
-            baselinesChanged,
-            pendingNotificationsChanged
+        return AlertChanges(
+            price: rememberPrice(currentPrice, for: symbol, hasAlerts: !allSymbolAlerts.isEmpty),
+            alertBaselines: baselinesChanged,
+            pendingNotifications: pendingNotificationsChanged
         )
     }
 

@@ -259,15 +259,15 @@ final class HistoricalStoreCompactionTests: XCTestCase {
 
     func testRedundantRowsKeepsTheLastOfEachGroupAndDay() {
         let cutoff = date(daysAgo: 31, hour: 0)
-        let rows: [(group: String, timestamp: Date, id: Int)] = [
-            ("AAA", date(daysAgo: 40, hour: 9), 1),
-            ("AAA", date(daysAgo: 40, hour: 16), 2),
-            ("AAA", date(daysAgo: 39, hour: 9), 3),
-            ("AAA", date(daysAgo: 31, hour: 1), 4),
-            ("AAA", date(daysAgo: 31, hour: 2), 5),
-            ("BBB", date(daysAgo: 40, hour: 9), 6),
-            ("BBB", date(daysAgo: 40, hour: 10), 7),
-            ("BBB", date(daysAgo: 40, hour: 11), 8)
+        let rows: [HistoricalStoreCompaction.Row<Int>] = [
+            .init(group: "AAA", timestamp: date(daysAgo: 40, hour: 9), id: 1),
+            .init(group: "AAA", timestamp: date(daysAgo: 40, hour: 16), id: 2),
+            .init(group: "AAA", timestamp: date(daysAgo: 39, hour: 9), id: 3),
+            .init(group: "AAA", timestamp: date(daysAgo: 31, hour: 1), id: 4),
+            .init(group: "AAA", timestamp: date(daysAgo: 31, hour: 2), id: 5),
+            .init(group: "BBB", timestamp: date(daysAgo: 40, hour: 9), id: 6),
+            .init(group: "BBB", timestamp: date(daysAgo: 40, hour: 10), id: 7),
+            .init(group: "BBB", timestamp: date(daysAgo: 40, hour: 11), id: 8)
         ]
 
         XCTAssertEqual(

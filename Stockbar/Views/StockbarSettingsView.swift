@@ -510,30 +510,35 @@ struct StockbarSettingsView: View {
 
     @ViewBuilder
     private var exchangeRatesSection: some View {
-        StockbarSettingsSection(
-            "Exchange Rates",
-            footer: "Rates refresh at most every five minutes. A failed update keeps the previous time."
-        ) {
+        let converter = dataModel.currencyConverter
+        StockbarSettingsSection("Exchange Rates", footer: exchangeRateFeedback) {
             StockbarSettingsRow("Last Updated") {
                 HStack(spacing: 8) {
-                    if dataModel.currencyConverter.lastRefreshSuccess {
-                        Text(dataModel.currencyConverter.getTimeSinceRefresh())
-                            .foregroundStyle(.secondary)
+                    if converter.isRefreshing {
+                        ProgressView().controlSize(.small)
+                        Text("Checking rates…")
                     } else {
-                        // Said in words and with a symbol, not by colour alone.
-                        Label("Last update failed · \(dataModel.currencyConverter.getTimeSinceRefresh())",
-                              systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                        Text(converter.getTimeSinceRefresh())
+                            .foregroundStyle(.secondary)
                     }
                     Button {
-                        dataModel.currencyConverter.refreshRates(force: true)
+                        converter.refreshRates(force: true)
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
+                    .disabled(converter.isRefreshing)
                     .buttonStyle(.borderless)
                     .help("Refresh exchange rates")
                     .accessibilityLabel("Refresh exchange rates")
                 }
+            }
+            if !converter.isRefreshing, case .failed(_, let message) = converter.refreshOutcome {
+                Label {
+                    Text(message)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(exchangeRateCurrencies, id: \.self) { currency in
                 if let rate = dataModel.currencyConverter.exchangeRates[currency] {
@@ -542,6 +547,18 @@ struct StockbarSettingsView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var exchangeRateFeedback: String {
+        let converter = dataModel.currencyConverter
+        switch converter.refreshOutcome {
+        case .pending:
+            return "Last Updated shows when the rates in use were obtained."
+        case .checked(let date):
+            return "\(converter.sourceStatus.label) · Checked at \(date.formatted(date: .omitted, time: .standard))"
+        case .failed(let date, _):
+            return "Last attempt failed at \(date.formatted(date: .omitted, time: .standard))."
         }
     }
 

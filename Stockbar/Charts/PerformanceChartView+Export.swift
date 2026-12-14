@@ -5,7 +5,7 @@ import SwiftUI
 extension PerformanceChartView {
     var exportSection: some View {
         VStack {
-            Button(action: { showingExportOptions.toggle() }) {
+            Button { showingExportOptions.toggle() } label: {
                 HStack {
                     Text("Export Options")
                     Spacer()
@@ -26,7 +26,7 @@ extension PerformanceChartView {
     @ViewBuilder
     var dataFiltersSection: some View {
         VStack {
-            Button(action: { showingDataFilters.toggle() }) {
+            Button { showingDataFilters.toggle() } label: {
                 HStack {
                     Text("Data Filters")
                     Spacer()

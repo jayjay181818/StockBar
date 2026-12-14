@@ -142,66 +142,85 @@ jobs:
         fi
         cat build/release/notes.md
 
-    - name: Publish the download
-      if: env.MODE == 'publish'
-      env:
-        GH_TOKEN: ${{ github.token }}
-        GH_REPO: ${{ github.repository }}
-      run: |
-        asset="build/release/$ASSET_NAME"
-        if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-          gh release upload "$RELEASE_TAG" "$asset" --clobber
-        elif [[ "$CHANNEL" == stable ]]; then
-          gh release create "$RELEASE_TAG" "$asset" --verify-tag \
-            --title "StockBar v$VERSION" --notes-file build/release/notes.md
-        else
-          gh release create "$RELEASE_TAG" "$asset" --target "$GITHUB_SHA" --prerelease \
-            --title "StockBar $VERSION $CHANNEL build $BUILD" --notes-file build/release/notes.md
-        fi
-
-    # Signs the archive with the update key, lists it in the feed and signs the
-    # feed. The feed is pushed only after the download above exists. If another
-    # run moved the feed meanwhile, the entry is added again to the newer copy;
-    # the branch is never force-pushed.
+    # Stable and Testing can finish in either order. Sign against the latest
+    # feed before uploading anything, then publish the download before the feed.
+    # If another writer wins the push, repeat the decision on its feed.
     - name: Sign the build and update the feed
       env:
         GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
         SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
       run: |
+        signing_key="$SPARKLE_ED_PRIVATE_KEY"
+        unset SPARKLE_ED_PRIVATE_KEY
         remote="https://github.com/$GITHUB_REPOSITORY.git"
         download="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$ASSET_NAME"
         page="https://github.com/$GITHUB_REPOSITORY/releases/tag/$RELEASE_TAG"
+        asset="build/release/$ASSET_NAME"
         gh auth setup-git
+        feed_head() {
+          git ls-remote --heads "$remote" "refs/heads/$FEED_BRANCH" | cut -f1
+        }
+        uploaded=false
         for attempt in 1 2 3 4; do
           rm -rf build/feed
-          if git ls-remote --exit-code --heads "$remote" "$FEED_BRANCH" >/dev/null; then
+          base="$(feed_head)"
+          if [[ -n "$base" ]]; then
             git clone --quiet --depth 1 --branch "$FEED_BRANCH" "$remote" build/feed
+            base="$(git -C build/feed rev-parse HEAD)"
+            test -s build/feed/appcast.xml
           else
             git init --quiet --initial-branch "$FEED_BRANCH" build/feed
           fi
-          bash script/sign_release.sh --archive "build/release/$ASSET_NAME" --appcast build/feed/appcast.xml \
+          SPARKLE_ED_PRIVATE_KEY="$signing_key" bash script/sign_release.sh \
+            --archive "$asset" --appcast build/feed/appcast.xml \
             --channel "$CHANNEL" --url "$download" --notes-file build/release/notes.md --link "$page"
           if [[ "$MODE" != publish ]]; then
             echo "Dry run: the feed was not published."
             exit 0
           fi
+
           git -C build/feed add appcast.xml
+          if git -C build/feed diff --cached --quiet -- appcast.xml; then
+            echo "The signed feed is unchanged."
+            # An old stable tag still gets its own GitHub release.
+            if [[ "$CHANNEL" != stable ]]; then exit 0; fi
+            changed=false
+          else
+            status=$?
+            if [[ "$status" != 1 ]]; then exit "$status"; fi
+            changed=true
+          fi
+          if [[ "$uploaded" == false ]]; then
+            if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+              gh release upload "$RELEASE_TAG" "$asset" --clobber
+            elif [[ "$CHANNEL" == stable ]]; then
+              gh release create "$RELEASE_TAG" "$asset" --verify-tag \
+                --title "StockBar v$VERSION" --notes-file build/release/notes.md
+            else
+              gh release create "$RELEASE_TAG" "$asset" --target "$GITHUB_SHA" --prerelease \
+                --title "StockBar $VERSION $CHANNEL build $BUILD" --notes-file build/release/notes.md
+            fi
+            uploaded=true
+          fi
+
+          if [[ "$changed" == false ]]; then exit 0; fi
           git -C build/feed -c user.name='github-actions[bot]' \
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit --quiet -m "Stockbar $VERSION (build $BUILD) on the $CHANNEL channel"
           if git -C build/feed push --quiet "$remote" "HEAD:refs/heads/$FEED_BRANCH"; then
             exit 0
           fi
+          current="$(feed_head)"
+          if [[ -z "$current" || "$current" == "$base" || "$attempt" == 4 ]]; then break; fi
           echo "The feed changed while this build was being added; trying again."
           sleep $((attempt * 5))
         done
         echo "::error::Could not publish the update feed."
         exit 1
 
-    # A testing or experimental build its feed no longer lists can never be
-    # offered again, so its prerelease and tag are removed. The feed this run
-    # wrote decides: an experimental run touches only `experimental-<build>`
-    # prereleases, every other run only `testing-<build>` ones.
+    # A concurrent run may have uploaded a newer build since our snapshot.
+    # Only remove older prereleases from this feed, never this run's tag.
     - name: Remove superseded builds
       if: env.MODE == 'publish'
       env:
@@ -210,13 +229,21 @@ jobs:
       run: |
         prereleases=testing
         if [[ "$CHANNEL" == experimental ]]; then prereleases=experimental; fi
-        gh release list --limit 200 --json tagName,isPrerelease \
-          --jq '.[] | select(.isPrerelease) | .tagName' > build/release/prerelease-tags.txt
+        gh release list --limit 200 --json tagName,isPrerelease,isDraft \
+          --jq '.[] | select(.isPrerelease and (.isDraft | not)) | .tagName' > build/release/prerelease-tags.txt
         python3 Scripts/release_feed.py superseded --appcast build/feed/appcast.xml --channel "$prereleases" \
           < build/release/prerelease-tags.txt > build/release/superseded-tags.txt
         while read -r tag; do
+          if [[ "$tag" == "$RELEASE_TAG" ]]; then continue; fi
           echo "Removing $tag: the feed no longer lists it."
-          gh release delete "$tag" --yes --cleanup-tag
+          if ! gh release delete "$tag" --yes --cleanup-tag; then
+            # Another run may have removed both since we listed them. Do
+            # not hide permission errors, incomplete deletions or failed reads.
+            remaining="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')"
+            ref="$(git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$tag")"
+            if [[ -n "$ref" ]] || grep -Fxq "$tag" <<< "$remaining"; then exit 1; fi
+            echo "$tag was already removed."
+          fi
         done < build/release/superseded-tags.txt
 
     - name: Keep the dry-run build

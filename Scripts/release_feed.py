@@ -14,11 +14,10 @@ Only .github/workflows/release.yml calls this.
   release_feed.py superseded --appcast appcast.xml --channel testing < tags
 
 plan        prints key=value lines describing the build a push should produce.
-add         adds one build to the feed, newest first, and drops the builds
-            nobody would be offered any more. The feed must be signed again
-            afterwards.
+add         prints updated if the feed needs signing. For an unchanged or
+            superseded build it preserves the original signed file.
 superseded  reads release tags, one a line, and prints those of the channel's
-            builds that the feed no longer lists.
+            older builds that the feed no longer lists.
 """
 from __future__ import annotations
 
@@ -28,7 +27,7 @@ import binascii
 import re
 import sys
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from pathlib import Path
@@ -211,6 +210,8 @@ def read_feed(path: Path) -> list[Item]:
         root = ET.fromstring(text)
     except ET.ParseError as error:
         raise ReleaseError(f"{path} is not valid XML ({error}). Refusing to replace it.") from error
+    if root.tag != "rss" or len(root.findall("channel")) != 1:
+        raise ReleaseError(f"{path} is not an RSS feed with one channel. Refusing to replace it.")
     items = []
     for element in root.iterfind("channel/item"):
         enclosure = element.find("enclosure")
@@ -219,18 +220,25 @@ def read_feed(path: Path) -> list[Item]:
         channel = _text(element, _qualified("channel"), required=False) or STABLE
         if channel not in KEEP:
             raise ReleaseError(f"The feed has an item on an unknown channel '{channel}'.")
-        items.append(Item(
+        try:
+            length = int(enclosure.get("length", "0"))
+        except ValueError as error:
+            raise ReleaseError("The feed has an invalid download length.") from error
+        item = Item(
             build=_text(element, _qualified("version")),
             version=_text(element, _qualified("shortVersionString")),
             channel=channel,
             url=enclosure.get("url", ""),
-            length=int(enclosure.get("length", "0")),
+            length=length,
             signature=enclosure.get(_qualified("edSignature"), ""),
             minimum_system=_text(element, _qualified("minimumSystemVersion")),
             published=_text(element, "pubDate"),
             notes=element.findtext("description") or "",
             link=_text(element, "link", required=False),
-        ))
+        )
+        items.append(validated(item))
+    if not items:
+        raise ReleaseError(f"{path} contains no builds. Refusing to replace it.")
     return items
 
 
@@ -316,6 +324,11 @@ def add(items: list[Item], item: Item) -> list[Item]:
             f"Experimental builds are listed in a feed of their own (the {EXPERIMENTAL_FEED_BRANCH} branch), "
             f"never beside released or testing builds."
         )
+    # Rerunning the same upload should not change just the publication date.
+    for existing in items:
+        if existing == replace(item, published=existing.published):
+            item = existing
+            break
     others = [existing for existing in items if build_key(existing.build) != build_key(item.build)]
     return prune(others + [item])
 
@@ -323,8 +336,9 @@ def add(items: list[Item], item: Item) -> list[Item]:
 def superseded(tags: list[str], items: list[Item], channel: str) -> list[str]:
     """The tags of `channel`'s builds that the feed no longer lists.
 
-    Such a build can never be offered again, so the workflow removes its
-    prerelease. Only a tag that is the channel's name, a hyphen and a build
+    A newer build may already have been uploaded by another run. Only
+    consider builds below the retained range, never gaps or newer tags.
+    Only a tag that is the channel's name, a hyphen and a build
     number is ever returned: `experimental-370.0.4`, never
     `experimental-checkpoint-2026-11-12`.
     """
@@ -334,10 +348,12 @@ def superseded(tags: list[str], items: list[Item], channel: str) -> list[str]:
     if not items or any((item.channel == EXPERIMENTAL) != (channel == EXPERIMENTAL) for item in items):
         raise ReleaseError(f"This is not the feed {channel} builds are listed in. Refusing to call any superseded.")
     listed = {build_key(item.build) for item in items if item.channel == channel}
+    # A stable-only feed retires Testing builds below its newest release.
+    floor = min(listed) if listed else max(build_key(item.build) for item in items)
     prefix = f"{channel}-"
     return [tag for tag in tags
             if tag.startswith(prefix) and BUILD.fullmatch(tag[len(prefix):])
-            and build_key(tag[len(prefix):]) not in listed]
+            and build_key(tag[len(prefix):]) < floor]
 
 
 def _main(argv: list[str]) -> int:
@@ -388,9 +404,16 @@ def _main(argv: list[str]) -> int:
                 minimum_system=three_part(args.minimum_system),
                 published=format_datetime(datetime.now(timezone.utc)), notes=notes, link=args.link,
             )
-            items = add(read_feed(args.appcast), item)
-            args.appcast.write_text(render_feed(items, args.repository_url), encoding="utf-8")
-            print(f"{args.appcast}: {len(items)} build(s), newest {items[0].build}")
+            existing = read_feed(args.appcast)
+            items = add(existing, item)
+            if not any(entry.build == item.build for entry in items):
+                # Do not rewrite other records when this build did not make the cut.
+                print("superseded")
+            elif items == existing:
+                print("unchanged")
+            else:
+                args.appcast.write_text(render_feed(items, args.repository_url), encoding="utf-8")
+                print("updated")
         else:
             tags = [line.strip() for line in sys.stdin if line.strip()]
             for tag in superseded(tags, read_feed(args.appcast), args.channel):

@@ -29,21 +29,27 @@ struct HistoricalStoreCompaction: Sendable {
         self.coreDataStack = coreDataStack
     }
 
+    struct Row<ID> {
+        let group: String
+        let timestamp: Date
+        let id: ID
+    }
+
     /// Of the rows before `cutoff`, every one that is not the last of its
     /// group and calendar day. Rows must be sorted by group, then time.
     static func redundantRows<ID>(
-        _ rows: [(group: String, timestamp: Date, id: ID)],
+        _ rows: [Row<ID>],
         before cutoff: Date,
         calendar: Calendar = .current
     ) -> [ID] {
         var redundant: [ID] = []
-        var previous: (group: String, day: Date, id: ID)?
+        var previous: (row: Row<ID>, day: Date)?
         for row in rows where row.timestamp < cutoff {
             let day = calendar.startOfDay(for: row.timestamp)
-            if let previous, previous.group == row.group, previous.day == day {
-                redundant.append(previous.id)
+            if let previous, previous.row.group == row.group, previous.day == day {
+                redundant.append(previous.row.id)
             }
-            previous = (row.group, day, row.id)
+            previous = (row, day)
         }
         return redundant
     }
@@ -112,7 +118,7 @@ struct HistoricalStoreCompaction: Sendable {
         groupKey: String,
         before cutoff: Date,
         in context: NSManagedObjectContext
-    ) throws -> [(group: String, timestamp: Date, id: NSManagedObjectID)] {
+    ) throws -> [Row<NSManagedObjectID>] {
         let request = NSFetchRequest<NSDictionary>(entityName: entityName)
         request.resultType = .dictionaryResultType
         request.predicate = NSPredicate(format: "timestamp < %@", cutoff as NSDate)
@@ -124,7 +130,7 @@ struct HistoricalStoreCompaction: Sendable {
         return try context.fetch(request).compactMap { row in
             guard let id = row["objectID"] as? NSManagedObjectID,
                   let timestamp = row["timestamp"] as? Date else { return nil }
-            return (row[groupKey] as? String ?? "", timestamp, id)
+            return Row(group: row[groupKey] as? String ?? "", timestamp: timestamp, id: id)
         }
     }
 

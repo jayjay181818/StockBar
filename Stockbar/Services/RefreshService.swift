@@ -181,6 +181,15 @@ class RefreshService {
             "About to refresh \(finalSymbolsToRefresh.count) of \(candidateSymbols.count) targeted trades: \(finalSymbolsToRefresh)"
         )
 
+        return await fetchAndApplyQuotes(finalSymbolsToRefresh, in: dataModel, request: request, startedAt: now)
+    }
+
+    private func fetchAndApplyQuotes(
+        _ finalSymbolsToRefresh: [String],
+        in dataModel: DataModel,
+        request: RefreshRequest,
+        startedAt now: Date
+    ) async -> QuoteRefreshOutcome {
         do {
             let results = try await networkService.fetchBatchQuotes(for: finalSymbolsToRefresh)
 

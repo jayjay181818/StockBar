@@ -364,9 +364,7 @@ class HistoricalDataCoordinator {
                     await logger.info("⏭️ CHUNKED BACKFILL: \(symbol) skipping year \(yearOffset) - reached earliest available data at \(DateFormatter.debug.string(from: earliestAvailableDate))")
                     break
                 }
-                if chunkStartDate < earliestAvailableDate {
-                    chunkStartDate = earliestAvailableDate
-                }
+                chunkStartDate = max(chunkStartDate, earliestAvailableDate)
             }
 
             if chunkStartDate >= chunkEndDate {

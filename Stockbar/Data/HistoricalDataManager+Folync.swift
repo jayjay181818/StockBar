@@ -97,28 +97,32 @@ extension HistoricalDataManager {
         notePriceDataRevision(changed: nil)
     }
 
+    struct FolyncPriceRequest {
+        let symbol: String
+        let timeRange: ChartTimeRange
+        let customFrom: Date?
+        let customTo: Date?
+    }
+
     func setFolyncPriceOverlay(
         _ snapshots: [PriceSnapshot],
         identity: FolyncInstrumentIdentity,
-        requestedSymbol: String,
         status: FolyncSupplementalSourceStatus,
         metadata: FolyncSeriesMetadata,
-        timeRange: ChartTimeRange,
-        customFrom: Date?,
-        customTo: Date?
+        request: FolyncPriceRequest
     ) {
         let aliases = Set((identity.aliases + [
             identity.canonicalTicker,
             identity.displayTicker,
             identity.quoteSymbol,
-            requestedSymbol
+            request.symbol
         ]).map(normalizedSeriesKey))
         for alias in aliases {
             let key = FolyncLineSeriesKey(
                 symbol: alias,
-                timeRange: timeRange,
-                customFrom: customFrom,
-                customTo: customTo
+                timeRange: request.timeRange,
+                customFrom: request.customFrom,
+                customTo: request.customTo
             ).storageKey
             folyncPriceOverlays[key] = snapshots
             folyncUnavailableSeries.remove(key)
@@ -257,8 +261,8 @@ extension HistoricalDataManager {
             guard configurationRevision == self.folyncSupplementalConfigurationRevision else { return }
             let validated: FolyncRoutedPortfolioResult
             if case .folync(let history, _) = result,
-               (history.scope.id != expectedScope || history.currency?.uppercased() != expectedCurrency.uppercased()
-                || history.range != (timeRange == .custom ? "custom" : timeRange.folyncRange)) {
+               history.scope.id != expectedScope || history.currency?.uppercased() != expectedCurrency.uppercased()
+                || history.range != (timeRange == .custom ? "custom" : timeRange.folyncRange) {
                 validated = .unavailable
             } else { validated = result }
             self.applyFolyncPortfolioHistory(

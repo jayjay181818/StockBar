@@ -226,6 +226,15 @@ struct FolyncCapabilities: Codable, Equatable, Sendable {
             self.tradeAnalysis = tradeAnalysis
         }
 
+        func capability(for route: FolyncSupplementalRoute) -> FolyncCapability {
+            switch route {
+            case .historicalLineCharts: lineHistory
+            case .candlestickCharts: candlesticks
+            case .benchmarkMarketData: benchmarks
+            case .exchangeRates: exchangeRates
+            }
+        }
+
         /// Nil when the server does not list the resource.
         func capability(for route: FolyncLedgerRoute) -> FolyncCapability? {
             switch route {
@@ -236,25 +245,25 @@ struct FolyncCapabilities: Codable, Equatable, Sendable {
         }
     }
 
-    struct FX: Codable, Equatable, Sendable {
+    struct ExchangeRates: Codable, Equatable, Sendable {
         let base: String
         let quotes: [String]
     }
 
+    struct MarketResources: Codable, Equatable, Sendable {
+        let lineHistory: FolyncCapability
+        let candlesticks: FolyncCapability
+    }
+
+    struct IntervalCoverage: Codable, Equatable, Sendable {
+        let availableFrom: String?
+        let availableTo: String?
+        let pointCount: Int
+    }
+
     struct MarketIdentityCapability: Codable, Equatable, Sendable {
-        struct Resources: Codable, Equatable, Sendable {
-            let lineHistory: FolyncCapability
-            let candlesticks: FolyncCapability
-        }
-
-        struct IntervalCoverage: Codable, Equatable, Sendable {
-            let availableFrom: String?
-            let availableTo: String?
-            let pointCount: Int
-        }
-
         let identity: FolyncInstrumentIdentity
-        let resources: Resources
+        let resources: MarketResources
         let intervals: [String: IntervalCoverage]
     }
 
@@ -266,7 +275,7 @@ struct FolyncCapabilities: Codable, Equatable, Sendable {
     let intervals: [String]
     let retentionDays: [String: Int]
     let benchmarks: [FolyncBenchmarkDefinition]
-    let fx: FX
+    let fx: ExchangeRates
     let trackedAssets: [FolyncInstrumentIdentity]
     let trackedSymbols: [String]
     let marketIdentities: [MarketIdentityCapability]?
@@ -305,7 +314,7 @@ struct FolyncCapabilities: Codable, Equatable, Sendable {
             intervals: ["5m", "15m", "1h", "1d"],
             retentionDays: ["5m": 7, "15m": 31, "1h": 365, "1d": 3653],
             benchmarks: [],
-            fx: FX(base: "USD", quotes: ["GBP", "EUR", "JPY", "CAD", "AUD"]),
+            fx: ExchangeRates(base: "USD", quotes: ["GBP", "EUR", "JPY", "CAD", "AUD"]),
             trackedAssets: [],
             trackedSymbols: [],
             marketIdentities: []
@@ -568,7 +577,7 @@ enum FolyncRoutedBenchmarkResult: Sendable {
 enum FolyncRoutedFXResult: Sendable {
     case folync(rates: [String: Double], asOf: Date?, status: FolyncSupplementalSourceStatus)
     case legacy
-    case unavailable
+    case unavailable(credential: FolyncCredentialStoreError? = nil)
 }
 
 protocol FolyncSupplementalOHLCProviding: Sendable {
@@ -637,33 +646,40 @@ actor FolyncSupplementalCache {
             .appendingPathComponent("FolyncSupplemental", isDirectory: true)
     }
 
-    func load<T: Decodable>(
-        endpoint: String,
-        scopeID: String,
-        resource: String,
-        identity: String,
-        range: String,
-        as type: T.Type
-    ) throws -> (payload: T, etag: String?, receiptTime: Date)? {
-        let key = cacheKey(endpoint: endpoint, scopeID: scopeID, resource: resource, identity: identity, range: range)
-        let url = directory.appendingPathComponent("response-\(key.digest).json")
+    struct Key: Sendable {
+        let endpoint: String
+        let scopeID: String
+        let resource: String
+        let identity: String
+        let range: String
+    }
+
+    struct Entry<Payload: Sendable>: Sendable {
+        let payload: Payload
+        let etag: String?
+        let receiptTime: Date
+    }
+
+    func load<T: Decodable & Sendable>(for key: Key, as type: T.Type) throws -> Entry<T>? {
+        let fingerprint = cacheFingerprint(for: key)
+        let url = directory.appendingPathComponent("response-\(fingerprint.digest).json")
         guard fileManager.fileExists(atPath: url.path) else { return nil }
         let envelope = try JSONDecoder().decode(FolyncSupplementalCacheEnvelope.self, from: Data(contentsOf: url))
-        guard envelope.endpointFingerprint == key.endpointFingerprint,
-              envelope.scopeID == scopeID,
-              envelope.resource == resource,
-              envelope.identity == identity,
-              envelope.range == range else { return nil }
-        return (try JSONDecoder().decode(T.self, from: envelope.payload), envelope.etag, envelope.receiptTime)
+        guard envelope.endpointFingerprint == fingerprint.endpointFingerprint,
+              envelope.scopeID == key.scopeID,
+              envelope.resource == key.resource,
+              envelope.identity == key.identity,
+              envelope.range == key.range else { return nil }
+        return Entry(
+            payload: try JSONDecoder().decode(T.self, from: envelope.payload),
+            etag: envelope.etag,
+            receiptTime: envelope.receiptTime
+        )
     }
 
     func save<T: Encodable>(
         _ payload: T,
-        endpoint: String,
-        scopeID: String,
-        resource: String,
-        identity: String,
-        range: String,
+        for key: Key,
         etag: String?,
         receiptTime: Date = Date()
     ) throws {
@@ -672,19 +688,19 @@ actor FolyncSupplementalCache {
             hasRemovedOldEntries = true
             removeEntries()
         }
-        let key = cacheKey(endpoint: endpoint, scopeID: scopeID, resource: resource, identity: identity, range: range)
+        let fingerprint = cacheFingerprint(for: key)
         let envelope = FolyncSupplementalCacheEnvelope(
-            endpointFingerprint: key.endpointFingerprint,
-            scopeID: scopeID,
-            resource: resource,
-            identity: identity,
-            range: range,
+            endpointFingerprint: fingerprint.endpointFingerprint,
+            scopeID: key.scopeID,
+            resource: key.resource,
+            identity: key.identity,
+            range: key.range,
             etag: etag,
             receiptTime: receiptTime,
             payload: try JSONEncoder().encode(payload)
         )
         let data = try JSONEncoder().encode(envelope)
-        try data.write(to: directory.appendingPathComponent("response-\(key.digest).json"), options: .atomic)
+        try data.write(to: directory.appendingPathComponent("response-\(fingerprint.digest).json"), options: .atomic)
     }
 
     /// Responses for holdings since sold, or for a server no longer used, are
@@ -707,15 +723,10 @@ actor FolyncSupplementalCache {
         return removed
     }
 
-    private func cacheKey(
-        endpoint: String,
-        scopeID: String,
-        resource: String,
-        identity: String,
-        range: String
-    ) -> (endpointFingerprint: String, digest: String) {
-        let endpointFingerprint = digest(endpoint.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
-        return (endpointFingerprint, digest([endpointFingerprint, scopeID, resource, identity, range].joined(separator: "|")))
+    private func cacheFingerprint(for key: Key) -> (endpointFingerprint: String, digest: String) {
+        let endpointFingerprint = digest(key.endpoint.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+        let parts = [endpointFingerprint, key.scopeID, key.resource, key.identity, key.range]
+        return (endpointFingerprint, digest(parts.joined(separator: "|")))
     }
 
     private func digest(_ value: String) -> String {
@@ -782,7 +793,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         let ranges = includingLegacy ? [Self.capabilitiesRange, Self.legacyCapabilitiesRange] : [Self.capabilitiesRange]
         for range in ranges {
             if let saved = try? await cache.load(
-                endpoint: endpoint, scopeID: "-", resource: "capabilities", identity: "-", range: range,
+                for: .init(endpoint: endpoint, scopeID: "-", resource: "capabilities", identity: "-", range: range),
                 as: FolyncCapabilities.self
             ) {
                 return (saved.payload, saved.etag)
@@ -816,11 +827,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         memoryCapabilities[endpoint] = capabilities
         try await cache.save(
             capabilities,
-            endpoint: endpoint,
-            scopeID: "-",
-            resource: resource,
-            identity: "-",
-            range: Self.capabilitiesRange,
+            for: .init(endpoint: endpoint, scopeID: "-", resource: resource, identity: "-", range: Self.capabilitiesRange),
             etag: response.etag
         )
         return capabilities
@@ -954,14 +961,14 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         let resource = Self.portfolioHistoryResource
         let query = marketQuery(range: range, from: from, to: to)
         let cacheRange = query.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
-        let cached: (payload: FolyncPortfolioHistory, etag: String?, receiptTime: Date)? = try? await cache.load(
+        let cacheKey = FolyncSupplementalCache.Key(
             endpoint: configuration.endpoint,
             scopeID: configuration.settings.scopeID,
             resource: resource,
             identity: identity,
-            range: cacheRange,
-            as: FolyncPortfolioHistory.self
+            range: cacheRange
         )
+        let cached = try? await cache.load(for: cacheKey, as: FolyncPortfolioHistory.self)
         let confirmationKey = portfolioHistoryKey(endpoint: configuration.endpoint, scopeID: identity, range: cacheRange)
         // Picker navigation may reuse a response confirmed this polling cycle.
         // A refresh, failed validation or switch of source must go through the route.
@@ -990,15 +997,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
             guard isUsablePortfolioHistory(payload) else {
                 throw FolyncPortfolioSourceError.invalidPayload("Portfolio history is unavailable or incomplete")
             }
-            try await cache.save(
-                payload,
-                endpoint: configuration.endpoint,
-                scopeID: configuration.settings.scopeID,
-                resource: resource,
-                identity: identity,
-                range: cacheRange,
-                etag: response.etag
-            )
+            try await cache.save(payload, for: cacheKey, etag: response.etag)
             portfolioHistoryConfirmedAt[confirmationKey] = Date()
             await notePortfolioHistoryRecovered(key: confirmationKey, range: range)
             return .folync(payload, status: sourceStatus(quality: payload.quality, stale: false))
@@ -1061,14 +1060,14 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         guard settings.isEnabled, URL(string: settings.baseURL) != nil else { return nil }
         let cacheRange = marketQuery(range: range, from: nil, to: nil)
             .map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
-        guard let saved = try? await cache.load(
+        let cacheKey = FolyncSupplementalCache.Key(
             endpoint: settings.baseURL,
             scopeID: settings.scopeID,
             resource: Self.portfolioHistoryResource,
             identity: settings.scopeID,
-            range: cacheRange,
-            as: FolyncPortfolioHistory.self
-        ) else { return nil }
+            range: cacheRange
+        )
+        guard let saved = try? await cache.load(for: cacheKey, as: FolyncPortfolioHistory.self) else { return nil }
         let confirmed = portfolioHistoryConfirmedAt[
             portfolioHistoryKey(endpoint: settings.baseURL, scopeID: settings.scopeID, range: cacheRange)
         ]
@@ -1081,14 +1080,14 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         guard let configuration = await currentConfiguration(),
               configuration.settings.isSupplementalRouteActive(.benchmarkMarketData) else { return .legacy }
         let resource = "benchmarks"
-        let cached: (payload: FolyncBenchmarksResponse, etag: String?, receiptTime: Date)? = try? await cache.load(
+        let cacheKey = FolyncSupplementalCache.Key(
             endpoint: configuration.endpoint,
             scopeID: configuration.settings.scopeID,
             resource: resource,
             identity: "configured",
-            range: "1d",
-            as: FolyncBenchmarksResponse.self
+            range: "1d"
         )
+        let cached = try? await cache.load(for: cacheKey, as: FolyncBenchmarksResponse.self)
         guard let capabilities = await capabilitiesForCurrentSettings(),
               capabilities.resources.benchmarks.isUsable else {
             if let cached, isUsableBenchmarks(cached.payload.benchmarks) {
@@ -1113,15 +1112,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
             guard isUsableBenchmarks(payload.benchmarks) else {
                 throw FolyncPortfolioSourceError.invalidPayload("Benchmark response has no complete usable series")
             }
-            try await cache.save(
-                payload,
-                endpoint: configuration.endpoint,
-                scopeID: configuration.settings.scopeID,
-                resource: resource,
-                identity: "configured",
-                range: "1d",
-                etag: response.etag
-            )
+            try await cache.save(payload, for: cacheKey, etag: response.etag)
             return .folync(payload.benchmarks, status: benchmarkStatus(payload.benchmarks))
         } catch {
             if let cached, isUsableBenchmarks(cached.payload.benchmarks) {
@@ -1134,11 +1125,23 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
     func routeFX() async -> FolyncRoutedFXResult {
         let settings = settingsStore.load()
         guard settings.isSupplementalRouteActive(.exchangeRates) else { return .legacy }
-        guard let configuration = await currentConfiguration(settings) else {
-            return settingsStore.load() == settings && settings.supplemental.allowLegacyFallback ? .legacy : .unavailable
+        let configuration: Configuration
+        do {
+            guard let resolved = try await resolveConfiguration(settings) else { return .unavailable() }
+            configuration = resolved
+        } catch {
+            guard settingsStore.load() == settings else { return .unavailable() }
+            if settings.supplemental.allowLegacyFallback { return .legacy }
+            // Never return arbitrary Keychain/provider text to Settings or logs.
+            return .unavailable(credential: error as? FolyncCredentialStoreError ?? .unreadable)
         }
+        return await fetchExchangeRates(configuration)
+    }
+
+    private func fetchExchangeRates(_ configuration: Configuration) async -> FolyncRoutedFXResult {
+        let settings = configuration.settings
         let capabilities = await capabilities(for: configuration)
-        guard settingsStore.load() == settings else { return .unavailable }
+        guard settingsStore.load() == settings else { return .unavailable() }
         let requiredQuotes = Set(Self.requiredFXQuotes).union(
             capabilities?.fx.quotes
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
@@ -1159,19 +1162,19 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         // Keep one rolling cache identity so yesterday's last valid response is
         // still usable as an explicitly stale Folync result after midnight.
         let cacheRange = "rolling-31d|USD|\(quotesValue)"
-        let cached: (payload: FolyncFXResponse, etag: String?, receiptTime: Date)? = try? await cache.load(
+        let cacheKey = FolyncSupplementalCache.Key(
             endpoint: configuration.endpoint,
             scopeID: configuration.settings.scopeID,
             resource: resource,
             identity: "USD",
-            range: cacheRange,
-            as: FolyncFXResponse.self
+            range: cacheRange
         )
+        let cached = try? await cache.load(for: cacheKey, as: FolyncFXResponse.self)
         guard capabilities?.resources.exchangeRates.isUsable == true else {
             if let cached, let parsed = usableFX(cached.payload, requiredQuotes: requiredQuotes) {
                 return .folync(rates: parsed.rates, asOf: parsed.asOf, status: .stale)
             }
-            return configuration.settings.supplemental.allowLegacyFallback ? .legacy : .unavailable
+            return configuration.settings.supplemental.allowLegacyFallback ? .legacy : .unavailable()
         }
         do {
             let response = try await request(
@@ -1195,15 +1198,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
             guard let parsed = usableFX(payload, requiredQuotes: requiredQuotes) else {
                 throw FolyncPortfolioSourceError.invalidPayload("FX response does not contain every required currency")
             }
-            try await cache.save(
-                payload,
-                endpoint: configuration.endpoint,
-                scopeID: configuration.settings.scopeID,
-                resource: resource,
-                identity: "USD",
-                range: cacheRange,
-                etag: response.etag
-            )
+            try await cache.save(payload, for: cacheKey, etag: response.etag)
             return .folync(
                 rates: parsed.rates,
                 asOf: parsed.asOf,
@@ -1213,7 +1208,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
             if let cached, let parsed = usableFX(cached.payload, requiredQuotes: requiredQuotes) {
                 return .folync(rates: parsed.rates, asOf: parsed.asOf, status: .stale)
             }
-            return configuration.settings.supplemental.allowLegacyFallback ? .legacy : .unavailable
+            return configuration.settings.supplemental.allowLegacyFallback ? .legacy : .unavailable()
         }
     }
 
@@ -1251,9 +1246,14 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
            case .folync(let response, _, _) = kept {
             return response
         }
-        let saved = try? await cache.load(endpoint: settings.baseURL, scopeID: scopeID,
-                                          resource: FolyncLedgerRoute.dividends.cacheResource, identity: scopeID,
-                                          range: query.cacheKey, as: FolyncDividendsResponse.self)
+        let cacheKey = FolyncSupplementalCache.Key(
+            endpoint: settings.baseURL,
+            scopeID: scopeID,
+            resource: FolyncLedgerRoute.dividends.cacheResource,
+            identity: scopeID,
+            range: query.cacheKey
+        )
+        let saved = try? await cache.load(for: cacheKey, as: FolyncDividendsResponse.self)
         return saved.flatMap { isUsableLedger($0.payload, scopeID: scopeID) ? $0.payload : nil }
     }
 
@@ -1343,14 +1343,14 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
     ) async -> LedgerFirstPage<Response> {
         let route = Query.route
         let scopeID = configuration.settings.scopeID
-        let saved = try? await cache.load(
+        let cacheKey = FolyncSupplementalCache.Key(
             endpoint: configuration.endpoint,
             scopeID: scopeID,
             resource: route.cacheResource,
             identity: scopeID,
-            range: query.cacheKey,
-            as: Response.self
+            range: query.cacheKey
         )
+        let saved = try? await cache.load(for: cacheKey, as: Response.self)
         let usableSaved = saved.flatMap { isUsableLedger($0.payload, scopeID: scopeID) ? $0 : nil }
         let failureKey = ledgerFailureKey(route: route, configuration: configuration, query: query)
         do {
@@ -1368,15 +1368,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
             }
             let payload: Response = try await decodeLedger(response, scopeID: scopeID)
             // A copy that cannot be written is still a good answer.
-            try? await cache.save(
-                payload,
-                endpoint: configuration.endpoint,
-                scopeID: scopeID,
-                resource: route.cacheResource,
-                identity: scopeID,
-                range: query.cacheKey,
-                etag: response.etag
-            )
+            try? await cache.save(payload, for: cacheKey, etag: response.etag)
             await noteLedgerRecovered(key: failureKey, route: route)
             let status = sourceStatus(quality: payload.quality, stale: false)
             return LedgerFirstPage(result: .folync(payload, status: status, paging: .firstPage), isFresh: true)
@@ -1551,7 +1543,10 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
     }
 
     private func currentConfiguration(_ captured: FolyncStoredSettings? = nil) async -> Configuration? {
-        let settings = captured ?? settingsStore.load()
+        try? await resolveConfiguration(captured ?? settingsStore.load())
+    }
+
+    private func resolveConfiguration(_ settings: FolyncStoredSettings) async throws -> Configuration? {
         guard settings.isEnabled,
               let baseURL = URL(string: settings.baseURL) else { return nil }
         // A Keychain read can wait on a macOS access prompt. Reading off the
@@ -1560,11 +1555,11 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         let endpoint = settings.baseURL
         let credentialStore = self.credentialStore
         let tokenProvider = self.tokenProvider
-        guard let token = try? await Task.detached(priority: .utility, operation: {
+        let token = try await Task.detached(priority: .utility, operation: {
             if let tokenProvider { return try tokenProvider() }
             credentialStore.recordServerIfMissing(endpoint)
             return try credentialStore.load(for: endpoint)
-        }).value else { return nil }
+        }).value
         // A Keychain prompt can outlive a connection change. Never continue
         // with the token that was loaded for the superseded configuration.
         guard settingsStore.load() == settings else { return nil }
@@ -1594,12 +1589,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
             // history requests and apply the user's fallback policy if no cache exists.
             return RoutingContext(configuration: configuration, routeAvailable: false, resolvedSymbol: symbol)
         }
-        let capability: FolyncCapability = switch route {
-        case .historicalLineCharts: capabilities.resources.lineHistory
-        case .candlestickCharts: capabilities.resources.candlesticks
-        case .benchmarkMarketData: capabilities.resources.benchmarks
-        case .exchangeRates: capabilities.resources.exchangeRates
-        }
+        let capability = capabilities.resources.capability(for: route)
         let identityCapability = capabilities.marketIdentities?.first {
             $0.identity.matches(symbol)
         }
@@ -1652,14 +1642,14 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         let query = marketQuery(range: range, from: from, to: to)
         let cacheRange = query.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
         let normalized = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let cached: (payload: FolyncMarketHistory, etag: String?, receiptTime: Date)? = try? await cache.load(
+        let cacheKey = FolyncSupplementalCache.Key(
             endpoint: context.endpoint,
             scopeID: context.settings.scopeID,
             resource: "market-history",
             identity: normalized,
-            range: cacheRange,
-            as: FolyncMarketHistory.self
+            range: cacheRange
         )
+        let cached = try? await cache.load(for: cacheKey, as: FolyncMarketHistory.self)
         if !allowNetwork {
             if let cached, isUsableMarketHistory(cached.payload, requireOHLC: requireOHLC) {
                 return .response(cached.payload, .stale)
@@ -1684,15 +1674,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
             guard isUsableMarketHistory(payload, requireOHLC: requireOHLC) else {
                 throw FolyncPortfolioSourceError.invalidPayload("Market history is unavailable, empty, or non-finite")
             }
-            try await cache.save(
-                payload,
-                endpoint: context.endpoint,
-                scopeID: context.settings.scopeID,
-                resource: "market-history",
-                identity: normalized,
-                range: cacheRange,
-                etag: response.etag
-            )
+            try await cache.save(payload, for: cacheKey, etag: response.etag)
             return .response(payload, sourceStatus(quality: payload.quality, stale: payload.stale))
         } catch {
             if let cached, isUsableMarketHistory(cached.payload, requireOHLC: requireOHLC) {

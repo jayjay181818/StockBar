@@ -439,12 +439,8 @@ struct Trading212BrokerSyncPlanner {
             account: preview.account,
             accountSummary: preview.accountSummary,
             linkedPositions: linkedPositions,
-            rowsByInstrumentLinkID: rowsByInstrumentLinkID,
-            rowsByProviderTicker: rowsByProviderTicker,
-            syncedAt: syncedAt,
-            // No position linked in this account (links of other accounts do not count):
-            // the summary values the account alone, as an unlinked account's does.
-            isAccountOnly: linkedPositions.isEmpty
+            rowForLink: row(for:),
+            syncedAt: syncedAt
         )
 
         return Trading212BrokerSyncPlan(
@@ -470,10 +466,8 @@ struct Trading212BrokerSyncPlanner {
             account: account,
             accountSummary: accountSummary,
             linkedPositions: [],
-            rowsByInstrumentLinkID: [:],
-            rowsByProviderTicker: [:],
-            syncedAt: syncedAt,
-            isAccountOnly: true
+            rowForLink: { _ in nil },
+            syncedAt: syncedAt
         )
     }
 
@@ -481,10 +475,8 @@ struct Trading212BrokerSyncPlanner {
         account: BrokerAccountIdentity,
         accountSummary: Trading212AccountSummary?,
         linkedPositions: [BrokerLinkedPosition],
-        rowsByInstrumentLinkID: [String: Trading212ImportPreviewRow],
-        rowsByProviderTicker: [String: [Trading212ImportPreviewRow]],
-        syncedAt: Date,
-        isAccountOnly: Bool = false
+        rowForLink: (BrokerLinkedPosition) -> Trading212ImportPreviewRow?,
+        syncedAt: Date
     ) -> Trading212BrokerValuationSnapshot? {
         guard let accountSummary,
               let currency = Trading212BrokerValueNormalizer.normalizedCurrency(accountSummary.currency) else {
@@ -500,9 +492,7 @@ struct Trading212BrokerSyncPlanner {
         var hasLinkedTotalCost = false
 
         for link in linkedPositions {
-            let row = rowsByInstrumentLinkID[link.instrumentLinkID]
-                ?? rowsByProviderTicker["\(link.brokerAccountKey)|\(link.providerTicker.uppercased())"]?.first
-            guard let row,
+            guard let row = rowForLink(link),
                   let currentValue = finite(row.currentValue),
                   let instrumentId = row.instrumentId ?? Optional(link.instrumentId) else {
                 continue
@@ -560,7 +550,8 @@ struct Trading212BrokerSyncPlanner {
                 ?? (hasLinkedTotalCost ? linkedTotalCost : nil),
             positionsByManualSymbol: positionsByManualSymbol,
             updatedAt: syncedAt,
-            isAccountOnly: isAccountOnly
+            // Only links in this account count, even when other accounts have holdings.
+            isAccountOnly: linkedPositions.isEmpty
         )
     }
 

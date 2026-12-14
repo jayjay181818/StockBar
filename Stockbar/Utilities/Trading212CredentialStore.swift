@@ -268,7 +268,7 @@ final class Trading212SettingsStore: @unchecked Sendable {
             autoImportBrokerOnlyHoldings: defaults.object(forKey: Key.autoImportBrokerOnlyHoldings) as? Bool
                 ?? fallback.autoImportBrokerOnlyHoldings,
             holdingReconciliationIntervalSeconds: max(
-                Trading212SyncPolicy.defaultHoldingReconciliationIntervalSeconds,
+                Trading212SyncPolicy.defaultReconciliationIntervalSeconds,
                 defaults.object(forKey: Key.holdingReconciliationIntervalSeconds) as? Int
                     ?? fallback.holdingReconciliationIntervalSeconds
             )
@@ -287,7 +287,7 @@ final class Trading212SettingsStore: @unchecked Sendable {
         defaults.set(settings.autoReconcileHoldingsEnabled, forKey: Key.autoReconcileHoldingsEnabled)
         defaults.set(settings.autoImportBrokerOnlyHoldings, forKey: Key.autoImportBrokerOnlyHoldings)
         defaults.set(
-            max(Trading212SyncPolicy.defaultHoldingReconciliationIntervalSeconds, settings.holdingReconciliationIntervalSeconds),
+            max(Trading212SyncPolicy.defaultReconciliationIntervalSeconds, settings.holdingReconciliationIntervalSeconds),
             forKey: Key.holdingReconciliationIntervalSeconds
         )
     }

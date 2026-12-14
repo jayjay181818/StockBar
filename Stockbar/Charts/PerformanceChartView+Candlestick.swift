@@ -94,24 +94,28 @@ extension PerformanceChartView {
             await MainActor.run {
                 guard requestGeneration == ohlcRequestGeneration,
                       configurationRevision == historicalDataManager.folyncSupplementalConfigurationRevision else { return }
-                isLoadingOHLC = false
-                if !staleData.isEmpty {
-                    ohlcData = ChartSeriesProcessing.aggregatedCandles(staleData)
-                    ohlcSourceStatus = .legacy
-                    ohlcCoverageLabel = "\(staleData.count) points · \(selectedTimeRange.suggestedInterval) · stale local cache"
-                    return
-                }
-                ohlcData = []
-                if FolyncSettingsStore.shared.load().isSupplementalRouteActive(.candlestickCharts) {
-                    ohlcSourceStatus = .unavailable
-                    ohlcCoverageLabel = nil
-                }
+                applyOHLCFallback(staleData)
             }
             if error is CancellationError {
                 await Logger.shared.debug("OHLC load cancelled for \(symbol)")
             } else {
                 await Logger.shared.warning("Failed to load OHLC data for \(symbol): \(error)")
             }
+        }
+    }
+
+    private func applyOHLCFallback(_ staleData: [OHLCDataPoint]) {
+        isLoadingOHLC = false
+        if !staleData.isEmpty {
+            ohlcData = ChartSeriesProcessing.aggregatedCandles(staleData)
+            ohlcSourceStatus = .legacy
+            ohlcCoverageLabel = "\(staleData.count) points · \(selectedTimeRange.suggestedInterval) · stale local cache"
+            return
+        }
+        ohlcData = []
+        if FolyncSettingsStore.shared.load().isSupplementalRouteActive(.candlestickCharts) {
+            ohlcSourceStatus = .unavailable
+            ohlcCoverageLabel = nil
         }
     }
 
@@ -149,19 +153,19 @@ extension PerformanceChartView {
                         .font(.subheadline)
                         .foregroundColor(.secondary)
 
-                    Button(action: {
+                    Button {
                         Task {
                             await loadOHLCData()
                         }
-                    }) {
+                    } label: {
                         Label("Load Candlestick Data", systemImage: "arrow.clockwise")
                     }
                     .buttonStyle(.borderedProminent)
                     .padding(.top, 8)
 
-                    Button(action: {
+                    Button {
                         chartVisualizationStyle = .line
-                    }) {
+                    } label: {
                         Label("Switch to Line Chart", systemImage: "chart.xyaxis.line")
                     }
                     .buttonStyle(.bordered)
