@@ -343,18 +343,12 @@ class HistoricalDataCoordinator {
         let existingSnapshots = historicalDataManager.storedPriceSnapshots(for: symbol)
         let existingDates = Set(existingSnapshots.map { calendar.startOfDay(for: $0.timestamp) })
         
-        var oldestExistingDate: Date?
-        var newestExistingDate: Date?
-        
-        if !existingSnapshots.isEmpty {
-            let sortedSnapshots = existingSnapshots.sorted { $0.timestamp < $1.timestamp }
-            oldestExistingDate = sortedSnapshots.first?.timestamp
-            newestExistingDate = sortedSnapshots.last?.timestamp
-            
+        let timestamps = existingSnapshots.lazy.map(\.timestamp)
+        if let oldestExistingDate = timestamps.min(), let newestExistingDate = timestamps.max() {
             let dateFormatter = DateFormatter()
             dateFormatter.dateStyle = .medium
             
-            await logger.info("📊 CHUNKED BACKFILL: \(symbol) existing data: \(existingSnapshots.count) points from \(dateFormatter.string(from: oldestExistingDate!)) to \(dateFormatter.string(from: newestExistingDate!))")
+            await logger.info("📊 CHUNKED BACKFILL: \(symbol) existing data: \(existingSnapshots.count) points from \(dateFormatter.string(from: oldestExistingDate)) to \(dateFormatter.string(from: newestExistingDate))")
         } else {
             await logger.info("📊 CHUNKED BACKFILL: \(symbol) has no existing historical data")
         }

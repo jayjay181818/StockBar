@@ -370,7 +370,6 @@ final class ExportManager {
     }
 }
 
-
 // MARK: - CSV formatting
 
 /// Locale-independent CSV building: ISO 8601 dates, `.` decimals, RFC 4180 quoting and

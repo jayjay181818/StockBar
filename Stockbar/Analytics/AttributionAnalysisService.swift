@@ -215,7 +215,7 @@ actor AttributionAnalysisService {
 
         guard startValue > 0 else { return 0 }
 
-        if cashFlows.isEmpty {
+        guard let firstDate = cashFlows.first?.date else {
             // No cash flows, MWR = TWR
             return ((endValue - startValue) / startValue) * 100
         }
@@ -230,7 +230,7 @@ actor AttributionAnalysisService {
             var npvDerivative = 0.0
 
             for cashFlow in cashFlows {
-                let daysSinceStart = Calendar.current.dateComponents([.day], from: cashFlows.first!.date, to: cashFlow.date).day ?? 0
+                let daysSinceStart = Calendar.current.dateComponents([.day], from: firstDate, to: cashFlow.date).day ?? 0
                 let timeFraction = Double(daysSinceStart) / 365.0
 
                 npv += cashFlow.amount / pow(1 + irr, timeFraction)

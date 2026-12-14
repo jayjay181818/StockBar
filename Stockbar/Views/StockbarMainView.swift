@@ -964,7 +964,6 @@ private struct HoldingsEditableRow: View {
             }
             .labelsHidden()
             .frame(width: layout.currencyWidth)
-
             }
 
             Text(currentPriceText)

@@ -635,8 +635,7 @@ extension DataModel {
         }
         folyncSupplementalRefreshTimer?.invalidate()
         let timer = Timer(fire: FolyncRefreshSchedule.nextRegularCheck(after: Date()),
-                          interval: FolyncRefreshSchedule.interval, repeats: true) {
-            [weak self] _ in
+                          interval: FolyncRefreshSchedule.interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 // Supplemental routes use the same token, so they wait out the same backoff.
                 guard let self,

@@ -167,8 +167,8 @@ struct InstrumentAliasRepairPlanner {
     ) -> BrokerLinkStoreSnapshot {
         let positions = Dictionary(grouping: snapshot.positions, by: \.id).values.flatMap { group -> [BrokerLinkedPosition] in
             guard let first = group.first, !quarantined.contains(first.quarantineKey), group.count > 1 else { return group }
-            let earliest = group.min { $0.linkedAt < $1.linkedAt }!
-            let latest = group.max { $0.updatedAt < $1.updatedAt }!
+            guard let earliest = group.min(by: { $0.linkedAt < $1.linkedAt }),
+                  let latest = group.max(by: { $0.updatedAt < $1.updatedAt }) else { return group }
             return [BrokerLinkedPosition(
                 brokerAccountKey: latest.brokerAccountKey,
                 instrumentId: latest.instrumentId,

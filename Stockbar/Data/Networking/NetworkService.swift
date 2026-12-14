@@ -266,21 +266,11 @@ actor PythonNetworkService: NetworkService {
             marketState = nil
         }
 
-        // Calculate pre/post market changes if we have the data
-        var preMarketChange: Double?
-        var preMarketChangePercent: Double?
-        var postMarketChange: Double?
-        var postMarketChangePercent: Double?
-
-        if let prePrice = preMarketPrice {
-            preMarketChange = prePrice - previousClose
-            preMarketChangePercent = previousClose > 0 ? (preMarketChange! / previousClose) * 100 : 0
-        }
-
-        if let postPrice = postMarketPrice {
-            postMarketChange = postPrice - previousClose
-            postMarketChangePercent = previousClose > 0 ? (postMarketChange! / previousClose) * 100 : 0
-        }
+        // The quote guard above requires a positive previous close.
+        let preMarketChange = preMarketPrice.map { $0 - previousClose }
+        let postMarketChange = postMarketPrice.map { $0 - previousClose }
+        let preMarketChangePercent = preMarketChange.map { ($0 / previousClose) * 100 }
+        let postMarketChangePercent = postMarketChange.map { ($0 / previousClose) * 100 }
 
         // Detect currency and timezone
         let rawCurrency = data["currency"] as? String
