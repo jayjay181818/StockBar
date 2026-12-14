@@ -7,71 +7,32 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
-      <title>3.9.4 (394.13)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-394.13</link>
-      <pubDate>Mon, 14 Dec 2026 12:47:57 +0000</pubDate>
-      <sparkle:version>394.13</sparkle:version>
-      <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
+      <title>3.9.5 (395)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.5</link>
+      <pubDate>Mon, 14 Dec 2026 13:11:10 +0000</pubDate>
+      <sparkle:version>395</sparkle:version>
+      <sparkle:shortVersionString>3.9.5</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 394.13 of Stockbar 3.9.4. Changes since testing-394.11:
+      <description sparkle:format="markdown"># Stockbar 3.9.5
 
-- Use Ribbon as the Stockbar app icon and retain Link and the original artwork</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-394.13/Stockbar-394.13.zip" length="7826449" type="application/octet-stream" sparkle:edSignature="DVxu8z1Q67Av9dxLjwa4/itbVygdprnM4CrRITyZ61InRB4SaCju8KB1VCtC36ZgHy5/qV4xYRmVwKKEfuSJDQ=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.4 (394.11)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-394.11</link>
-      <pubDate>Mon, 14 Dec 2026 11:28:03 +0000</pubDate>
-      <sparkle:version>394.11</sparkle:version>
-      <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 394.11 of Stockbar 3.9.4. Changes since testing-394.7:
+Released December 14, 2026
 
-- Distinguish Folync credential failures and avoid a second request after failed refresh
-- Dismiss sidebar New badges individually and expire them after fourteen days</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-394.11/Stockbar-394.11.zip" length="9069800" type="application/octet-stream" sparkle:edSignature="+diONvN2Nhpuaf6gR1kq6z9g1hvOQ26xzUbaW9hxmZgHCZFg/1bKhwKLAO5tx1hQnGInwkYE/yuf9oeDeYliAw=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.4 (394.7)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-394.7</link>
-      <pubDate>Mon, 14 Dec 2026 11:21:34 +0000</pubDate>
-      <sparkle:version>394.7</sparkle:version>
-      <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 394.7 of Stockbar 3.9.4. Changes since testing-394.4:
+Look for the blue and cyan **Ribbon** S in the Dock and Finder. It replaces the previous Stockbar icon. Your portfolio and settings carry over.
 
-- Simplify filtered loops, timer closures and optional defaults
-- Remove forced unwraps and guard invalid backup retention settings</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-394.7/Stockbar-394.7.zip" length="9061101" type="application/octet-stream" sparkle:edSignature="NR/qEJ4FbOE4cTVSU4UUWbcZbZqhvwCLw4FAPZTWd4gNfnxZhhfYvgAZq4aph8tf1ceASFWKgsRZkSAxAJT6Dw=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.4 (394.4)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-394.4</link>
-      <pubDate>Sun, 13 Dec 2026 18:36:28 +0000</pubDate>
-      <sparkle:version>394.4</sparkle:version>
-      <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 394.4 of Stockbar 3.9.4. Changes since testing-394.2:
+## Sidebar
 
-- Record the 3.9.4 lessons in the views and test guidance</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-394.4/Stockbar-394.4.zip" length="9058757" type="application/octet-stream" sparkle:edSignature="KlJBxMTbliOlGyrQTgt5gv2QBBv+IatdctnozrMfZcfAiMNFRDMmoYNjiWRYq6X92GjlWNRHgkvoFJs2Nk6aAg=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.4 (394.2)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-394.2</link>
-      <pubDate>Sun, 13 Dec 2026 17:41:13 +0000</pubDate>
-      <sparkle:version>394.2</sparkle:version>
-      <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 394.2 of Stockbar 3.9.4. Changes since v3.9.4:
+The **New** badge disappears when you open a section, including when you use a keyboard shortcut. Stockbar remembers which sections you visited across restarts. Unvisited badges expire 14 days after they first appear.
 
-- Use one settings store object in acceptance and test runs</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-394.2/Stockbar-394.2.zip" length="9058758" type="application/octet-stream" sparkle:edSignature="JQ5Kq5GOFvLn6O6WmmxdnZxsMyYa8OQtwBp1wXbJwXCcHFrQDs2s+PEuC1d1t7GUoMhc/v0MWkVJ3bmRG5D8Ag=="></enclosure>
+## Folync
+
+Stockbar now distinguishes a missing token, a token saved for a different server and a Keychain access problem. If a refresh fails, Stockbar keeps the last saved portfolio visible when available and skips the follow-up request for deposit history.
+
+If you see a Keychain warning after updating, check access and try **Settings → Connections → Folync → Refresh Now** before replacing your token.
+
+## Backup safety
+
+Stockbar skips automatic backup deletion if it cannot calculate a valid retention date.</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.5/Stockbar-3.9.5.zip" length="7826448" type="application/octet-stream" sparkle:edSignature="0MhH6nNoA9mxsS7V0JsT6pVMDUDi1T2XNyIFcSdHsoGgStyt91rMaiQuZfEVtAjkZueRRJTPL+Y4pUueIwa1BQ=="></enclosure>
     </item>
     <item>
       <title>3.9.4 (394)</title>
@@ -216,51 +177,8 @@ Setting up or rebuilding Stockbar's own Python environment, which uses a current
 The packages Stockbar pins directly and checks at launch (yfinance, pandas, requests and urllib3) are unchanged, so no setup alert appears after updating.</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.3/Stockbar-3.9.3.zip" length="8927786" type="application/octet-stream" sparkle:edSignature="9Lz0TFPLgfxL4SuqHF8KsE/4kgroL+tU3zbgd5fUkUZYO/gty7nr9d7m4B6mU4+NoU7Gdm9bpwZzY1b84L7uCQ=="></enclosure>
     </item>
-    <item>
-      <title>3.9.2 (392)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.2</link>
-      <pubDate>Tue, 08 Dec 2026 10:32:45 +0000</pubDate>
-      <sparkle:version>392</sparkle:version>
-      <sparkle:shortVersionString>3.9.2</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown"># StockBar v3.9.2 Release Notes
-
-**Status:** Implemented  
-**Date:** 2026-12-08
-
-Each stock's menu-bar item can now follow a schedule, so a London share's item needn't stay in the menu bar for hours after London has closed. Nothing changes until you choose one: every item is still shown at all times by default.
-
-## After updating
-
-- **Nothing moves on its own.** Every market starts on **Always**, so the menu bar looks as it did before.
-- The portfolio item isn't scheduled. A stock whose item is hidden keeps updating, and its alerts still fire.
-- Settings export and import include the schedules.
-- This version arrives through the updater. As before, allow Keychain access once after the update.
-
-## Menu bar schedule
-
-Settings → Menu Bar → **Menu Bar Schedule** has one row each for London shares, US shares and other listings. Click **Edit…** on a row to choose:
-
-| Schedule | Shows the item |
-|---|---|
-| **Always** | At all times (the default) |
-| **Market hours** | While its exchange trades, from a chosen time before the open until a chosen time after the close (London and US shares) |
-| **Custom times** | On chosen days of the week, between two clock times |
-
-- **Market hours follow the exchange's calendar.** London's session is 08:00–16:30 and New York's 09:30–16:00, local time. Weekends, holidays and half days come from the calendars Stockbar carries for 2026 to 2028; outside those years an item is shown at all times. The time before the open and after the close can each be none, 15 or 30 minutes, or 1, 2, 4 or 6 hours.
-- **Choose the session.** Market hours follow the regular session unless you choose another:
-  - US shares can follow **Pre-market and after-hours**, 04:00–20:00 New York.
-  - London and US shares can follow **Around the clock**. It runs from 20:00 New York on the evening before each New York trading day until 20:00 on it, so from Sunday evening until Friday 20:00 New York, when US after-hours end. In the UK that is 01:00 on Saturday for most of the year, or midnight in the weeks when only one of the UK and US has changed its clocks.
-  - A London share on Around the clock follows New York's calendar, so it stays until the US week ends.
-- **Custom times** shows an item on the days you tick, between two times. The times are in the time zone the Mac was in when you first chose Custom times, which is named under them. An end at or before the start runs past midnight. For example, 07:30 to 01:00 on weekdays keeps Friday's item until 01:00 on Saturday.
-- **Give one holding its own schedule.** Click the clock beside a holding's **Menu Bar** switch in Holdings. A filled clock marks a holding with its own schedule.
-- **Which market a holding follows.** A London listing follows London shares and a plain US ticker follows US shares. Anything else follows Other listings, which offer Always and Custom times. So does a holding whose exchange time zone is known but isn't London's or New York's.
-- **See what's shown.** Each row in Settings says whether its items are shown now and when that changes, for example "Shown now; hides Sat 01:00". Data Health's Menu Bar tile counts the items shown now and says when others are hidden by their schedule.
-- **No polling.** Stockbar works out when the next item appears or disappears and wakes once at that time. It also checks after the Mac wakes and when its clock or time zone changes.</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.2/Stockbar-3.9.2.zip" length="8925276" type="application/octet-stream" sparkle:edSignature="ZHZvafTds0VHgXqN9hwU/mJgiEaaHQfCloDnVOgg9BjaSWWxCzCgY6g7wABn+bR5BDw1uppbGLRrK+toJPg4CQ=="></enclosure>
-    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: sbz+hsjpTCD+tDx+4khzNMav7PRrs0hN093EdLiaa5VS5dmPtJu3JCx3GVORpwcoUVApfOM6KU4FAqkVYjeEBw==
-length: 20074
+edSignature: 27AJso7YxVN5NcmcJgLFAvOy0OwMN+/DpAIihD8B6JUfkXO6RuvDDUKIbl65R3a9GwuH8khEadvZKgDuoyfGDg==
+length: 12831
 -->
