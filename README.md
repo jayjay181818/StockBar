@@ -467,7 +467,15 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.9.5 (current) — Ribbon icon and clearer Folync messages
+### 🆕 Version 3.9.6 (current) — Folync setup and exchange rates
+
+- **Test Connection**, **Preview** and **Save & Activate** guide you through choosing a Folync portfolio.
+- **Refresh Now** checks the saved connection and leaves your edits unsaved.
+- Exchange rates show when Stockbar last checked, how old the rates are and why a refresh failed.
+- Settings descriptions wrap in narrow windows.
+- See the [3.9.6 release notes](./Changelogs/release_notes_v3.9.6.md).
+
+### Version 3.9.5 — Ribbon icon and clearer Folync messages
 
 - The new **Ribbon** icon appears in the Dock and Finder.
 - **New** badges disappear when you visit a section or after 14 days.
@@ -659,6 +667,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: December 14, 2026 · Version 3.9.5</sub>
+<sub>Last updated: December 14, 2026 · Version 3.9.6</sub>
 
 </div>
