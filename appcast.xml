@@ -7,30 +7,30 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
-      <title>3.9.6 (395.4)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-395.4</link>
-      <pubDate>Mon, 14 Dec 2026 18:35:58 +0000</pubDate>
-      <sparkle:version>395.4</sparkle:version>
+      <title>3.9.6 (396)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.6</link>
+      <pubDate>Mon, 14 Dec 2026 18:36:17 +0000</pubDate>
+      <sparkle:version>396</sparkle:version>
       <sparkle:shortVersionString>3.9.6</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
       <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 395.4 of Stockbar 3.9.6. Changes since testing-395.2:
+      <description sparkle:format="markdown"># Stockbar 3.9.6
 
-- Wrap settings descriptions and prepare Stockbar 3.9.6 (396) for Stable</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-395.4/Stockbar-395.4.zip" length="7827376" type="application/octet-stream" sparkle:edSignature="F96PpvTS+nFX0EHSjVhglRwE+Ph6lLntujuiStZRgF5HjS/WZcJgGzAa3FEuElzWBKHpFsmkANA7lndbk0JkBw=="></enclosure>
-    </item>
-    <item>
-      <title>3.9.5 (395.2)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-395.2</link>
-      <pubDate>Mon, 14 Dec 2026 17:57:12 +0000</pubDate>
-      <sparkle:version>395.2</sparkle:version>
-      <sparkle:shortVersionString>3.9.5</sparkle:shortVersionString>
-      <sparkle:channel>testing</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Testing build 395.2 of Stockbar 3.9.5. Changes since v3.9.5:
+Released December 14, 2026
 
-- Clarify Folync setup and exchange rates, and harden release publishing</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-395.2/Stockbar-395.2.zip" length="7827241" type="application/octet-stream" sparkle:edSignature="3EooJXZgmZUw3y7seztCxkZ+3+HJyF477g3ED8J8IbrHS6LHjoJbUq1aNat5HKqbUjy52fClwH7b4iNIpnYyDA=="></enclosure>
+## Folync setup
+
+In **Settings → Connections**, choose **Test Connection**, select a portfolio and choose **Preview**. Check the name, holdings count and total, then choose **Save &amp; Activate**. Stockbar shows when the portfolio is active. If you already have a working connection, you can keep using it.
+
+**Refresh Now** checks your saved connection without applying edits. Settings descriptions wrap in narrow windows so you can read the full text beside the status badge.
+
+## Exchange rates
+
+**Settings → General → Exchange Rates** shows when Stockbar checked for rates separately from the age of the rates. If a refresh fails, Stockbar explains what went wrong. If a token belongs to a different server, check the saved Folync address before entering a new token.
+
+## Updates
+
+When Testing and Stable builds finish close together, Stockbar keeps the newer release in the update feed.</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.6/Stockbar-3.9.6.zip" length="7827375" type="application/octet-stream" sparkle:edSignature="Xit5j2/Qwqd53Wf2O5gTNdOQQsCsysXY2bB5xqtQ0gznDMQcQ950eSuwDCDiWzPkapGhg/nZZ2/r6ekeuGtaBQ=="></enclosure>
     </item>
     <item>
       <title>3.9.5 (395)</title>
@@ -164,47 +164,8 @@ In light mode, the solid window is now light grey rather than white, so the card
 - A refresh saves its price cache once, rather than once for each holding.</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.4/Stockbar-3.9.4.zip" length="9057513" type="application/octet-stream" sparkle:edSignature="iYMisW7fKcXFCNcCmh99tg9o4ux2tOPTIlMtazexUzP/6Hb+3Y5GuFmC8C/X4gjQa5a1XxImyFTT125yq+whDA=="></enclosure>
     </item>
-    <item>
-      <title>3.9.3 (393)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.3</link>
-      <pubDate>Tue, 08 Dec 2026 13:52:35 +0000</pubDate>
-      <sparkle:version>393</sparkle:version>
-      <sparkle:shortVersionString>3.9.3</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown"># StockBar v3.9.3 Release Notes
-
-**Status:** Implemented  
-**Date:** 2026-12-08
-
-A small update. The portfolio popover's chart no longer draws over its **Last close** label, and Stockbar's own Python environment installs newer versions of five supporting packages.
-
-## After updating
-
-- There is nothing to do: settings and data are unchanged.
-- An existing Python environment keeps the packages it has, and keeps working. To move it to the newer ones, choose **Rebuild** in Settings → Advanced → Python.
-- This version arrives through the updater. As before, allow Keychain access once after the update.
-
-## The Last close label stays readable
-
-The portfolio popover's chart draws a dotted line at the last close. Its **Last close** label was always at the right-hand end of that line, underneath the chart line, so on a day that ended near the last close the line ran straight through it. The label now sits just above or below the dotted line, at the right-hand end or else the left, wherever the chart line leaves room, and is drawn on top of it.
-
-## Python packages
-
-Setting up or rebuilding Stockbar's own Python environment, which uses a current Python, now installs these supporting packages. Each was released at least a week before it was taken:
-
-| Package | Was | Now |
-|---|---|---|
-| certifi (the list of trusted certificates) | 2026.10.23 | 2026.11.20 |
-| charset-normalizer | 3.5.2 | 3.5.3 |
-| numpy | 2.5.4 | 2.5.5 |
-| platformdirs | 4.14.5 | 4.14.8 |
-| soupsieve | 4.0.1 | 4.1.3 |
-
-The packages Stockbar pins directly and checks at launch (yfinance, pandas, requests and urllib3) are unchanged, so no setup alert appears after updating.</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/v3.9.3/Stockbar-3.9.3.zip" length="8927786" type="application/octet-stream" sparkle:edSignature="9Lz0TFPLgfxL4SuqHF8KsE/4kgroL+tU3zbgd5fUkUZYO/gty7nr9d7m4B6mU4+NoU7Gdm9bpwZzY1b84L7uCQ=="></enclosure>
-    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: mPUUMO5KOiV4fL7ySoui0X2yZJEmlzT4t+/7RhkH+81elEinDE+xwiRkB91lEalCt+1ImcG58Wtu8uqecmf9CQ==
-length: 14684
+edSignature: M9H1p/mf3ui7AUfg8wWGs1eQ/UMyp2zyZHnnXRCdsPaa8sFXatk/+yl5Z109rR0H7pGebXFAO+H7VVwVGC8rDA==
+length: 12116
 -->
