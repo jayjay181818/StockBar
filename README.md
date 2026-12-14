@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="Stockbar/Assets.xcassets/AppIcon.appiconset/Stockbar%20icon%20v0.2%20256.png" alt="Stockbar icon" width="128" height="128">
+<img src="Stockbar/Assets.xcassets/Ribbon.appiconset/Ribbon-256.png" alt="Stockbar’s blue and cyan ribbon S" width="128" height="128">
 
 # StockBar
 
