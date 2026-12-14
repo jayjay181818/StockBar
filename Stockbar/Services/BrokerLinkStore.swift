@@ -60,7 +60,7 @@ struct BrokerLinkedPosition: Codable, Equatable, Identifiable {
     let linkedAt: Date
     let updatedAt: Date
     /// Absent in links saved before ISINs were recorded; filled in at the next sync.
-    var isin: String? = nil
+    var isin: String?
 
     var normalizedISIN: String? {
         let value = isin?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
@@ -432,8 +432,8 @@ actor BrokerLinkStore {
             guard group.count > 1, economicallyEquivalentLinkMetadata(group) else {
                 return group
             }
-            let earliest = group.min { $0.linkedAt < $1.linkedAt }!
-            let latest = group.max { $0.updatedAt < $1.updatedAt }!
+            guard let earliest = group.min(by: { $0.linkedAt < $1.linkedAt }),
+                  let latest = group.max(by: { $0.updatedAt < $1.updatedAt }) else { return group }
             return [BrokerLinkedPosition(
                 brokerAccountKey: latest.brokerAccountKey,
                 instrumentId: latest.instrumentId,

@@ -465,7 +465,6 @@ struct RiskFiguresView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 4)
     }
-
 }
 
 // MARK: - Drawdown chart

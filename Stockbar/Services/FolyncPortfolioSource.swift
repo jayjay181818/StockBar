@@ -354,7 +354,7 @@ struct FolyncPortfolioDecoder {
     }
 
     private func finite(_ value: Double?) -> Bool {
-        value == nil || value!.isFinite
+        value?.isFinite ?? true
     }
 
     private func validIdentity(_ holding: FolyncHolding, schemaVersion: Int) -> Bool {

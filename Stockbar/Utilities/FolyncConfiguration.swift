@@ -98,15 +98,17 @@ final class FolyncSettingsStore: @unchecked Sendable {
 
 enum FolyncCredentialStoreError: Error, LocalizedError, Equatable {
     case keychainStatus(OSStatus)
+    case unreadable
     case missingToken
     /// The stored token was saved for a different server than the one asked for.
     case savedForAnotherServer
 
     var errorDescription: String? {
         switch self {
-        case .keychainStatus(let status): return "Folync Keychain operation failed with status \(status)."
+        case .keychainStatus, .unreadable:
+            return "Stockbar couldn’t access Folync credentials. Check Keychain access and try again."
         case .missingToken: return "Folync client token is not stored in Keychain."
-        case .savedForAnotherServer: return "The stored Folync client token was saved for a different server."
+        case .savedForAnotherServer: return "The saved token is not linked to this Folync server. Check the server address or enter its token."
         }
     }
 }

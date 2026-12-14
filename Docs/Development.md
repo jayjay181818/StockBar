@@ -43,6 +43,12 @@ To look at the acceptance copy quickly, set any of these before starting it; the
 
 The app source folder is synchronized into Xcode. New app Swift files compile automatically; new XCTest Swift files require explicit project membership. Internal agent docs must remain excluded from app resources. Directory `AGENTS.md` files contain local exceptions, while [architecture](Architecture.md) contains background explanations. Keep one canonical instruction file per directory; tool adapters point to shared guidance.
 
+## App icon
+
+Stockbar uses [Ribbon](Branding/Ribbon.svg) in the Dock and Finder. [Link](Branding/Link.svg) is the alternate design. Both have complete macOS icon sets in [Assets.xcassets](../Stockbar/Assets.xcassets). The original artwork remains in `AppIcon.appiconset`.
+
+To switch designs, set **App Icon Set Name** for the Stockbar target in both Debug and Release to `Ribbon`, `Link` or `AppIcon`. Update the README, user guide and wiki images to match. The menu bar items use their own artwork.
+
 ## Branches, releases and dependencies
 
 Work on a branch and open a pull request into `testing`; do not push to `testing` or `main` directly. CI runs on every pull request to either branch.

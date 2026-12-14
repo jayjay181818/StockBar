@@ -45,6 +45,13 @@ enum FolyncRefreshSchedule {
 
     /// A short, stable name for why a poll failed, for the log.
     static func failureCategory(_ error: Error) -> String {
+        if let credentialError = error as? FolyncCredentialStoreError {
+            switch credentialError {
+            case .missingToken: return "missing-token"
+            case .savedForAnotherServer: return "token-server-mismatch"
+            case .keychainStatus, .unreadable: return "keychain-unavailable"
+            }
+        }
         if let sourceError = error as? FolyncPortfolioSourceError {
             switch sourceError {
             case .unauthorized: return "unauthorized"

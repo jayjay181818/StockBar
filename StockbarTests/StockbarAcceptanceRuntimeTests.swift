@@ -1219,6 +1219,64 @@ final class StockbarMainWindowShellTests: XCTestCase {
 
     // Entries: dimmed and New
 
+    func testNewBadgesDismissIndividuallyAcrossNavigationAndRelaunch() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let state = StockbarMainNavigationState(defaults: defaults)
+        state.sidebarAppeared(at: now)
+        XCTAssertTrue(state.newSections.contains(.activity))
+        state.selectedSection = .activity
+        XCTAssertFalse(state.newSections.contains(.activity))
+        XCTAssertTrue(state.newSections.contains(.income))
+        state.toggleSidebar()
+        state.selectedSection = .calendar
+        state.selectedSection = .overview
+
+        let reopened = StockbarMainNavigationState(defaults: defaults)
+        reopened.toggleSidebar()
+        reopened.sidebarAppeared(at: now)
+        XCTAssertFalse(reopened.newSections.contains(.activity))
+        XCTAssertFalse(reopened.newSections.contains(.calendar))
+        XCTAssertTrue(reopened.newSections.contains(.income))
+    }
+
+    func testOnlyTheSectionActuallyOpenedCountsAsTheInitialVisit() {
+        defaults.set(StockbarMainSection.trades.rawValue, forKey: StockbarMainNavigationState.selectedSectionKey)
+        let state = StockbarMainNavigationState(defaults: defaults)
+        state.selectedSection = .income
+        state.visitSelectedSection()
+        state.selectedSection = .overview
+        state.sidebarAppeared(at: Date())
+        XCTAssertTrue(state.newSections.contains(.trades))
+        XCTAssertFalse(state.newSections.contains(.income))
+
+        defaults.set(StockbarMainSection.trades.rawValue, forKey: StockbarMainNavigationState.selectedSectionKey)
+        let opened = StockbarMainNavigationState(defaults: defaults)
+        opened.visitSelectedSection()
+        opened.selectedSection = .overview
+        opened.sidebarAppeared(at: Date())
+        XCTAssertFalse(opened.newSections.contains(.trades))
+    }
+
+    func testNewBadgesExpireFromFirstSidebarDisplayEvenAcrossRelaunch() {
+        let firstDisplay = Date(timeIntervalSince1970: 1_800_000_000)
+        let expiry = firstDisplay.addingTimeInterval(14 * 86_400)
+        let state = StockbarMainNavigationState(defaults: defaults)
+        state.visitSelectedSection()
+        XCTAssertNil(state.nextBadgeExpiry)
+        state.sidebarAppeared(at: firstDisplay)
+        XCTAssertEqual(state.nextBadgeExpiry, expiry)
+
+        let reopened = StockbarMainNavigationState(defaults: defaults)
+        reopened.sidebarAppeared(at: expiry.addingTimeInterval(-1))
+        XCTAssertTrue(reopened.newSections.contains(.calendar))
+        XCTAssertEqual(reopened.nextBadgeExpiry, expiry)
+        reopened.expireBadges(at: expiry)
+        XCTAssertTrue(reopened.newSections.isEmpty)
+        let later = StockbarMainNavigationState(defaults: defaults)
+        later.sidebarAppeared(at: expiry.addingTimeInterval(1))
+        XCTAssertTrue(later.newSections.isEmpty)
+    }
+
     func testEntriesReadTheirPositionAndAnyBadgeOrDimmedReason() throws {
         let plain = StockbarSidebarModel.groups()
         let entries = plain.flatMap(\.entries)

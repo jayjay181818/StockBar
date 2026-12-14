@@ -136,7 +136,7 @@ struct Trading212BrokerOnlyImportPlanner {
         var skippedRows: [String] = []
         let linksByProviderTicker = Dictionary(grouping: existingLinks.positions
             .filter { $0.brokerAccountKey == preview.account.brokerAccountKey }, by: \.normalizedProviderTicker)
-            .mapValues { links in links.min { $0.linkedAt < $1.linkedAt }! }
+            .compactMapValues { links in links.min { $0.linkedAt < $1.linkedAt } }
 
         for row in preview.rows where row.conflictStatus == .none {
             let normalizedProviderTicker = row.providerTicker.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
