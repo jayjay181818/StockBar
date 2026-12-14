@@ -7,6 +7,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.4 (394.7)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-394.7</link>
+      <pubDate>Mon, 14 Dec 2026 11:21:34 +0000</pubDate>
+      <sparkle:version>394.7</sparkle:version>
+      <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 394.7 of Stockbar 3.9.4. Changes since testing-394.4:
+
+- Simplify filtered loops, timer closures and optional defaults
+- Remove forced unwraps and guard invalid backup retention settings</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-394.7/Stockbar-394.7.zip" length="9061101" type="application/octet-stream" sparkle:edSignature="NR/qEJ4FbOE4cTVSU4UUWbcZbZqhvwCLw4FAPZTWd4gNfnxZhhfYvgAZq4aph8tf1ceASFWKgsRZkSAxAJT6Dw=="></enclosure>
+    </item>
+    <item>
       <title>3.9.4 (394.4)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-394.4</link>
       <pubDate>Sun, 13 Dec 2026 18:36:28 +0000</pubDate>
@@ -220,6 +234,6 @@ Settings → Menu Bar → **Menu Bar Schedule** has one row each for London shar
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: MpV29ElUcU60uo0NXTbCDZfOKWoHzKJXxxBErdgvM8nBOCLuMb0+e7huG/gT8KYYxx51grKqE8e2bPv6/52jBQ==
-length: 17112
+edSignature: cb0UZAzOYCx+Tnb5ZF4/aVssQ4LRhoL/6WEEOe036++lvGdTQ+nbgHfzeqYZB5FE7tfMov9DOLjmxB3b06zwDg==
+length: 18101
 -->
