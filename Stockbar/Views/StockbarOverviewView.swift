@@ -96,8 +96,8 @@ struct StockbarOverviewView: View {
     }
 
     var body: some View {
-        let _ = summaryCache.beginPass()
-        GeometryReader { geometry in
+        summaryCache.beginPass()
+        return GeometryReader { geometry in
             let showsSideInspector = geometry.size.width >= 1000
             HStack(alignment: .top, spacing: 0) {
                 ScrollView {

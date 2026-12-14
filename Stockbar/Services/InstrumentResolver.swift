@@ -18,8 +18,6 @@ struct InstrumentResolver {
                     displaySymbol: base,
                     displayName: displayName,
                     currency: "GBP",
-                    isin: nil,
-                    trading212Symbol: nil,
                     legacySymbols: [symbol]
                 ),
                 confidence: .high,
@@ -35,8 +33,6 @@ struct InstrumentResolver {
                     displaySymbol: normalized,
                     displayName: displayName,
                     currency: "GBP",
-                    isin: nil,
-                    trading212Symbol: nil,
                     legacySymbols: [symbol]
                 ),
                 confidence: .medium,
@@ -51,8 +47,6 @@ struct InstrumentResolver {
                     displaySymbol: normalized,
                     displayName: displayName,
                     currency: "USD",
-                    isin: nil,
-                    trading212Symbol: nil,
                     legacySymbols: [symbol]
                 ),
                 confidence: .medium,
@@ -110,8 +104,7 @@ struct InstrumentResolver {
                 displayName: name,
                 currency: currency,
                 isin: isin,
-                trading212Symbol: providerTicker,
-                legacySymbols: []
+                trading212Symbol: providerTicker
             ),
             confidence: confidence,
             warnings: warnings
@@ -211,9 +204,9 @@ struct InstrumentResolver {
         displaySymbol: String,
         displayName: String?,
         currency: String?,
-        isin: String?,
-        trading212Symbol: String?,
-        legacySymbols: [String]
+        isin: String? = nil,
+        trading212Symbol: String? = nil,
+        legacySymbols: [String] = []
     ) -> InstrumentIdentity {
         let normalizedSymbol = displaySymbol.uppercased()
         var providerSymbols: [String: String] = [:]

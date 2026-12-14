@@ -6,8 +6,8 @@
 //  Allocation: a donut by sector, holding or currency, diversification, the correlation grid and attribution
 //
 
-import SwiftUI
 import Charts
+import SwiftUI
 
 struct PortfolioAnalyticsView: View {
     let dataModel: DataModel
@@ -100,20 +100,6 @@ struct PortfolioAnalyticsView: View {
         /// valuation that goes stale and comes back, or a stored one that starts to apply,
         /// passes through nil and so does.
         let brokerValuation: BrokerValuationStamp?
-
-        struct BrokerValuationStamp: Hashable {
-            let accountKey: String
-            let currency: String
-            let accountValue: Double
-            let cashValue: Double?
-
-            init(_ snapshot: Trading212BrokerValuationSnapshot) {
-                accountKey = snapshot.accountKey
-                currency = snapshot.currency
-                accountValue = snapshot.accountValue
-                cashValue = snapshot.cashValue
-            }
-        }
 
         /// The trigger for `dataModel`'s state now. Without a model, no valuation.
         @MainActor
@@ -652,20 +638,7 @@ struct PortfolioAnalyticsView: View {
     /// Each sector keeps the colour it had, except Healthcare, Financials, Real Estate and Basic
     /// Materials, which were red, green, pink and mint: those read as loss and gain here.
     nonisolated static func colorForSector(_ sector: SectorAnalysisService.Sector) -> Color {
-        switch sector {
-        case .technology: return .blue
-        case .healthcare: return StockbarPalette.allocationLavender
-        case .financials: return StockbarPalette.allocationSectorTeal
-        case .consumerCyclical: return .purple
-        case .consumerDefensive: return .orange
-        case .industrials: return .brown
-        case .energy: return .yellow
-        case .utilities: return .cyan
-        case .realEstate: return StockbarPalette.allocationSand
-        case .basicMaterials: return StockbarPalette.allocationSlate
-        case .communicationServices: return .indigo
-        case .unknown: return StockbarPalette.allocationOther
-        }
+        sector.allocationColor
     }
 
     private func colorForDiversificationScore(_ score: Double) -> Color {
@@ -809,9 +782,9 @@ struct PortfolioAnalyticsView: View {
 
                 Spacer()
 
-                Button(action: {
+                Button {
                     showAttributionSheet = true
-                }) {
+                } label: {
                     HStack {
                         Text("View Details")
                         Image(systemName: "chevron.right")
@@ -831,6 +804,41 @@ struct PortfolioAnalyticsView: View {
             Text("Includes top contributors, sector attribution, and time-weighted against money-weighted return.")
                 .font(.caption)
                 .foregroundColor(.secondary)
+        }
+    }
+}
+
+extension PortfolioAnalyticsView.AnalyticsTrigger {
+    struct BrokerValuationStamp: Hashable {
+        let accountKey: String
+        let currency: String
+        let accountValue: Double
+        let cashValue: Double?
+
+        init(_ snapshot: Trading212BrokerValuationSnapshot) {
+            accountKey = snapshot.accountKey
+            currency = snapshot.currency
+            accountValue = snapshot.accountValue
+            cashValue = snapshot.cashValue
+        }
+    }
+}
+
+private extension SectorAnalysisService.Sector {
+    nonisolated var allocationColor: Color {
+        switch self {
+        case .technology: return .blue
+        case .healthcare: return StockbarPalette.allocationLavender
+        case .financials: return StockbarPalette.allocationSectorTeal
+        case .consumerCyclical: return .purple
+        case .consumerDefensive: return .orange
+        case .industrials: return .brown
+        case .energy: return .yellow
+        case .utilities: return .cyan
+        case .realEstate: return StockbarPalette.allocationSand
+        case .basicMaterials: return StockbarPalette.allocationSlate
+        case .communicationServices: return .indigo
+        case .unknown: return StockbarPalette.allocationOther
         }
     }
 }

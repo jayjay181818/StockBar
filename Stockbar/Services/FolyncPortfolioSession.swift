@@ -506,12 +506,8 @@ extension DataModel {
             folyncConnectionState = .connecting
         }
         if folyncETag == nil {
-            if let cached = try? await deps.snapshotCache.load(endpoint: settings.baseURL, scopeID: settings.scopeID) {
-                guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
-                folyncETag = cached.etag
-                applyFolyncSnapshot(cached.snapshot, evaluatingAlerts: false)
-            } else {
-                guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
+            guard await restoreFolyncSnapshot(from: deps.snapshotCache, settings: settings, generation: generation) else {
+                return false
             }
         }
         do {
@@ -545,30 +541,47 @@ extension DataModel {
             }
             folyncBackoffUntil = nil
             await deps.supplementalCoordinator.clearBackoff()
-            guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
-            return true
+            return isFolyncSessionCurrent(generation: generation, settings: settings)
         } catch {
-            guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
-            if folyncPortfolioSnapshot == nil,
-               let cached = try? await deps.snapshotCache.load(endpoint: settings.baseURL, scopeID: settings.scopeID) {
-                guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
-                folyncETag = cached.etag
-                applyFolyncSnapshot(cached.snapshot, evaluatingAlerts: false)
-            } else {
-                guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
-            }
-            markFolyncRefreshFailure(error)
-            noteFolyncPollFailure(error)
-            let now = Date()
-            let backoff = await deps.supplementalCoordinator.recordBackoff(after: error, at: now)
-                ?? FolyncRefreshSchedule.backoff(after: error, at: now)
-                ?? FolyncRefreshSchedule.repeatedFailureBackoff(
-                    consecutiveFailures: folyncConsecutivePollFailures, at: now
-                )
-            guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
-            folyncBackoffUntil = backoff
+            await handleFolyncRefreshFailure(error, deps: deps, settings: settings, generation: generation)
             return false
         }
+    }
+
+    /// A cache miss is fine. A session change while reading it ends the refresh.
+    private func restoreFolyncSnapshot(
+        from cache: FolyncSnapshotCache, settings: FolyncStoredSettings, generation: UUID
+    ) async -> Bool {
+        let cached = try? await cache.load(endpoint: settings.baseURL, scopeID: settings.scopeID)
+        guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return false }
+        if let cached {
+            folyncETag = cached.etag
+            applyFolyncSnapshot(cached.snapshot, evaluatingAlerts: false)
+        }
+        return true
+    }
+
+    private func handleFolyncRefreshFailure(
+        _ error: Error, deps: FolyncSessionDependencies, settings: FolyncStoredSettings, generation: UUID
+    ) async {
+        guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return }
+        if folyncPortfolioSnapshot == nil {
+            guard await restoreFolyncSnapshot(from: deps.snapshotCache, settings: settings, generation: generation) else {
+                return
+            }
+        } else {
+            guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return }
+        }
+        markFolyncRefreshFailure(error)
+        noteFolyncPollFailure(error)
+        let now = Date()
+        let backoff = await deps.supplementalCoordinator.recordBackoff(after: error, at: now)
+            ?? FolyncRefreshSchedule.backoff(after: error, at: now)
+            ?? FolyncRefreshSchedule.repeatedFailureBackoff(
+                consecutiveFailures: folyncConsecutivePollFailures, at: now
+            )
+        guard isFolyncSessionCurrent(generation: generation, settings: settings) else { return }
+        folyncBackoffUntil = backoff
     }
 
     /// `evaluatingAlerts` is false for a snapshot read back from disk: its
@@ -691,11 +704,31 @@ extension DataModel {
               supplementalGeneration == folyncSupplementalGeneration else { return }
         folyncCapabilities = capabilities
 
+        guard await refreshFolyncSupplementalRoutes(
+            deps: deps, settings: settings,
+            refreshGeneration: refreshGeneration, supplementalGeneration: supplementalGeneration
+        ) else { return }
+
+        await refreshFolyncNetDeposits()
+        guard isFolyncSessionCurrent(generation: refreshGeneration, settings: settings),
+              supplementalGeneration == folyncSupplementalGeneration else { return }
+
+        if let backoff = await deps.supplementalCoordinator.backoffUntil(), backoff > Date() {
+            guard isFolyncSessionCurrent(generation: refreshGeneration, settings: settings),
+                  supplementalGeneration == folyncSupplementalGeneration else { return }
+            folyncBackoffUntil = backoff
+        }
+    }
+
+    private func refreshFolyncSupplementalRoutes(
+        deps: FolyncSessionDependencies, settings: FolyncStoredSettings,
+        refreshGeneration: UUID, supplementalGeneration: UUID
+    ) async -> Bool {
         if deps.settingsStore.load().isSupplementalRouteActive(.benchmarkMarketData) {
             let benchmarkResult = await deps.supplementalCoordinator.routeBenchmarks()
             guard isFolyncSessionCurrent(generation: refreshGeneration, settings: settings),
                   supplementalGeneration == folyncSupplementalGeneration,
-                  deps.settingsStore.load().isSupplementalRouteActive(.benchmarkMarketData) else { return }
+                  deps.settingsStore.load().isSupplementalRouteActive(.benchmarkMarketData) else { return false }
             switch benchmarkResult {
             case .folync(let benchmarks, let status):
                 applyFolyncBenchmarkOverlays(benchmarks)
@@ -713,19 +746,10 @@ extension DataModel {
             await currencyConverter.refreshRatesFromConfiguredSource(force: true)
             guard isFolyncSessionCurrent(generation: refreshGeneration, settings: settings),
                   supplementalGeneration == folyncSupplementalGeneration,
-                  deps.settingsStore.load().isSupplementalRouteActive(.exchangeRates) else { return }
+                  deps.settingsStore.load().isSupplementalRouteActive(.exchangeRates) else { return false }
             folyncSupplementalStatuses[.exchangeRates] = currencyConverter.sourceStatus
         }
-
-        await refreshFolyncNetDeposits()
-        guard isFolyncSessionCurrent(generation: refreshGeneration, settings: settings),
-              supplementalGeneration == folyncSupplementalGeneration else { return }
-
-        if let backoff = await deps.supplementalCoordinator.backoffUntil(), backoff > Date() {
-            guard isFolyncSessionCurrent(generation: refreshGeneration, settings: settings),
-                  supplementalGeneration == folyncSupplementalGeneration else { return }
-            folyncBackoffUntil = backoff
-        }
+        return true
     }
 
     /// Reads net deposits from the scope's portfolio history, at most every

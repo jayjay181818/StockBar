@@ -44,24 +44,18 @@ final class MenuBarFormattingService {
 
     // MARK: - Public Methods
 
-    /// Formats a stock for menu bar display
-    /// - Parameters:
-    ///   - symbol: Stock symbol
-    ///   - price: Current price
-    ///   - change: Dollar change per share
-    ///   - changePct: Percentage change
-    ///   - dayPL: Day P&L for entire position
-    ///   - currency: Currency code
-    ///   - settings: Display settings
-    ///   - useColorCoding: Whether to apply color coding
-    /// - Returns: Formatted NSAttributedString
+    struct StockQuote {
+        let symbol: String
+        let price: Double
+        let change: Double
+        let changePct: Double
+        let dayPL: Double
+        let currency: String
+    }
+
+    /// Formats a stock for menu bar display.
     func formatStockTitle(
-        symbol: String,
-        price: Double,
-        change: Double,
-        changePct: Double,
-        dayPL: Double,
-        currency: String,
+        _ quote: StockQuote,
         settings: MenuBarDisplaySettings,
         useColorCoding: Bool
     ) -> NSAttributedString {
@@ -69,12 +63,12 @@ final class MenuBarFormattingService {
         // NaN != NaN, so unknown values share one sentinel to keep cache lookups stable.
         func keyed(_ value: Double) -> Double { value.isNaN ? -.infinity : value }
         let cacheKey = CacheKey(
-            symbol: symbol,
-            price: keyed(price),
-            change: keyed(change),
-            changePct: keyed(changePct),
-            dayPL: keyed(dayPL),
-            currency: currency,
+            symbol: quote.symbol,
+            price: keyed(quote.price),
+            change: keyed(quote.change),
+            changePct: keyed(quote.changePct),
+            dayPL: keyed(quote.dayPL),
+            currency: quote.currency,
             useColorCoding: useColorCoding,
             settingsHash: settings.hashValue
         )
@@ -86,12 +80,7 @@ final class MenuBarFormattingService {
 
         // Generate formatted string
         let formatted = generateFormattedString(
-            symbol: symbol,
-            price: price,
-            change: change,
-            changePct: changePct,
-            dayPL: dayPL,
-            currency: currency,
+            quote,
             settings: settings,
             useColorCoding: useColorCoding
         )
@@ -113,19 +102,16 @@ final class MenuBarFormattingService {
     // MARK: - Private Methods
 
     private func generateFormattedString(
-        symbol: String,
-        price: Double,
-        change: Double,
-        changePct: Double,
-        dayPL: Double,
-        currency: String,
+        _ quote: StockQuote,
         settings: MenuBarDisplaySettings,
         useColorCoding: Bool
     ) -> NSAttributedString {
+        let symbol = quote.symbol
+        let currency = quote.currency
         // Zero (and unknown) change is neutral: no arrow, no green. So is a change
         // too small to show at the chosen precision: "+0.00%" in green says nothing.
-        let shownChange = Self.roundedForDisplay(change, decimalPlaces: settings.decimalPlaces)
-        let shownChangePct = Self.roundedForDisplay(changePct, decimalPlaces: settings.decimalPlaces)
+        let shownChange = Self.roundedForDisplay(quote.change, decimalPlaces: settings.decimalPlaces)
+        let shownChangePct = Self.roundedForDisplay(quote.changePct, decimalPlaces: settings.decimalPlaces)
         let direction = shownChange != 0 ? shownChange : shownChangePct
         let isPositive = direction > 0
         let isNegative = direction < 0
@@ -135,10 +121,10 @@ final class MenuBarFormattingService {
         let templateHasArrow = template.contains("{arrow}")
 
         // Prepare formatted values
-        let formattedPrice = formatPrice(price, currency: currency, settings: settings)
-        let formattedChange = formatChange(change, currency: currency, settings: settings)
-        let formattedChangePct = formatChangePercent(changePct, settings: settings)
-        let formattedDayPL = formatChange(dayPL, currency: currency, settings: settings)
+        let formattedPrice = formatPrice(quote.price, currency: currency, settings: settings)
+        let formattedChange = formatChange(quote.change, currency: currency, settings: settings)
+        let formattedChangePct = formatChangePercent(quote.changePct, settings: settings)
+        let formattedDayPL = formatChange(quote.dayPL, currency: currency, settings: settings)
         let arrow = isPositive ? settings.arrowStyle.upArrow() :
                     isNegative ? settings.arrowStyle.downArrow() : ""
 

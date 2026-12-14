@@ -13,6 +13,12 @@ actor CorrelationMatrixService {
 
     // MARK: - Data Models
 
+    struct DefinedPair {
+        let i: Int
+        let j: Int
+        let value: Double
+    }
+
     /// Correlation matrix with metadata
     struct CorrelationMatrix {
         let symbols: [String]
@@ -33,11 +39,11 @@ actor CorrelationMatrixService {
         }
 
         /// Defined off-diagonal pairs (upper triangle) in matrix order.
-        func definedPairs() -> [(i: Int, j: Int, value: Double)] {
-            var pairs: [(i: Int, j: Int, value: Double)] = []
+        func definedPairs() -> [DefinedPair] {
+            var pairs: [DefinedPair] = []
             for i in 0..<symbols.count {
                 for j in (i + 1)..<symbols.count where i < matrix.count && j < matrix[i].count {
-                    if let value = matrix[i][j] { pairs.append((i, j, value)) }
+                    if let value = matrix[i][j] { pairs.append(DefinedPair(i: i, j: j, value: value)) }
                 }
             }
             return pairs
@@ -84,23 +90,6 @@ actor CorrelationMatrixService {
                 return .high
             }
         }
-
-        enum RiskLevel: String {
-            case low = "Low"
-            case medium = "Medium"
-            case high = "High"
-
-            var description: String {
-                switch self {
-                case .low:
-                    return "Well diversified portfolio"
-                case .medium:
-                    return "Moderate diversification"
-                case .high:
-                    return "Concentrated portfolio - consider diversifying"
-                }
-            }
-        }
     }
 
     // MARK: - Correlation Calculation
@@ -113,7 +102,7 @@ actor CorrelationMatrixService {
 
         let symbols = Array(returns.keys).sorted()
         let n = symbols.count
-        var matrix = Array(repeating: Array<Double?>(repeating: nil, count: n), count: n)
+        var matrix = Array(repeating: [Double?](repeating: nil, count: n), count: n)
 
         for i in 0..<n {
             for j in 0..<n {
@@ -316,20 +305,15 @@ actor CorrelationMatrixService {
         return returns
     }
 
-    /// Builds date-aligned daily return series. Each symbol contributes its
-    /// last valid price per calendar day; only days present for every symbol
-    /// are used, so return `i` covers the same interval for all series.
-    /// Pearson correlation is meaningless for series paired by index alone.
-    ///
-    /// With `minimumCommonDays`, holdings are left out one at a time (the one
-    /// whose absence adds the most shared days first) until the rest share at
-    /// least that many days, and are named in `excluded`. One newly added
-    /// holding then no longer blanks the correlation for all the others.
-    nonisolated static func alignedDailyReturns(
-        from snapshots: [String: [PriceSnapshot]],
-        calendar: Calendar = .current,
-        minimumCommonDays: Int? = nil
-    ) -> (returns: [String: [Double]], commonDays: Int, excluded: [String]) {
+    struct AlignedDailyReturns {
+        let returns: [String: [Double]]
+        let commonDays: Int
+        let excluded: [String]
+    }
+
+    private nonisolated static func dailyClosingPrices(
+        from snapshots: [String: [PriceSnapshot]], calendar: Calendar
+    ) -> [String: [Date: Double]] {
         var dailyPrices: [String: [Date: Double]] = [:]
         for (symbol, prices) in snapshots {
             var byDay: [Date: (timestamp: Date, price: Double)] = [:]
@@ -343,6 +327,24 @@ actor CorrelationMatrixService {
                 dailyPrices[symbol] = byDay.mapValues(\.price)
             }
         }
+        return dailyPrices
+    }
+
+    /// Builds date-aligned daily return series. Each symbol contributes its
+    /// last valid price per calendar day; only days present for every symbol
+    /// are used, so return `i` covers the same interval for all series.
+    /// Pearson correlation is meaningless for series paired by index alone.
+    ///
+    /// With `minimumCommonDays`, holdings are left out one at a time (the one
+    /// whose absence adds the most shared days first) until the rest share at
+    /// least that many days, and are named in `excluded`. One newly added
+    /// holding then no longer blanks the correlation for all the others.
+    nonisolated static func alignedDailyReturns(
+        from snapshots: [String: [PriceSnapshot]],
+        calendar: Calendar = .current,
+        minimumCommonDays: Int? = nil
+    ) -> AlignedDailyReturns {
+        var dailyPrices = dailyClosingPrices(from: snapshots, calendar: calendar)
 
         func sharedDays(_ symbols: some Sequence<String>) -> Set<Date> {
             var shared: Set<Date>?
@@ -373,16 +375,16 @@ actor CorrelationMatrixService {
             excluded.sort()
         }
 
-        guard dailyPrices.count > 1 else { return ([:], 0, excluded) }
+        guard dailyPrices.count > 1 else { return AlignedDailyReturns(returns: [:], commonDays: 0, excluded: excluded) }
         let commonDays = sharedDays(dailyPrices.keys).sorted()
-        guard commonDays.count > 2 else { return ([:], commonDays.count, excluded) }
+        guard commonDays.count > 2 else { return AlignedDailyReturns(returns: [:], commonDays: commonDays.count, excluded: excluded) }
 
         var returns: [String: [Double]] = [:]
         for (symbol, prices) in dailyPrices {
             let series = commonDays.compactMap { prices[$0] }
             returns[symbol] = zip(series, series.dropFirst()).map { ($1 - $0) / $0 }
         }
-        return (returns, commonDays.count, excluded)
+        return AlignedDailyReturns(returns: returns, commonDays: commonDays.count, excluded: excluded)
     }
 
     /// Annualised volatility (252 trading days) of a daily return series.
@@ -392,5 +394,24 @@ actor CorrelationMatrixService {
         let variance = returns.reduce(0) { $0 + pow($1 - mean, 2) } / Double(returns.count - 1)
         let volatility = sqrt(variance) * sqrt(252)
         return volatility.isFinite ? volatility : nil
+    }
+}
+
+extension CorrelationMatrixService.DiversificationMetrics {
+    enum RiskLevel: String {
+        case low = "Low"
+        case medium = "Medium"
+        case high = "High"
+
+        var description: String {
+            switch self {
+            case .low:
+                return "Well diversified portfolio"
+            case .medium:
+                return "Moderate diversification"
+            case .high:
+                return "Concentrated portfolio - consider diversifying"
+            }
+        }
     }
 }

@@ -588,6 +588,25 @@ actor InstrumentEventsService {
             )
         }
 
+        let failures = await settle(valid, forceRefresh: forceRefresh, copies: copies)
+        return order.map { symbol in
+            guard valid.contains(symbol) else { return (symbol, .invalidSymbol) }
+            let entry = savedEntry(symbol, in: copies)
+            if let failure = failures[symbol] {
+                if let entry { return (symbol, .answer(entry.events, .stale(failure))) }
+                return (symbol, .failed(failure))
+            }
+            if let entry {
+                let freshness: InstrumentEventsResult.Freshness = isFresh(symbol, in: copies) ? .current : .stale(.noData)
+                return (symbol, .answer(entry.events, freshness))
+            }
+            return (symbol, .failed(.noData))
+        }
+    }
+
+    private func settle<Payload>(
+        _ valid: [String], forceRefresh: Bool, copies: Copies<Payload>
+    ) async -> [String: InstrumentEventsFailure] {
         var settled = Set<String>()
         var failures: [String: InstrumentEventsFailure] = [:]
         while true {
@@ -625,20 +644,7 @@ actor InstrumentEventsService {
                 if let failure = outcome.failures[symbol] { failures[symbol] = failure }
             }
         }
-
-        return order.map { symbol in
-            guard valid.contains(symbol) else { return (symbol, .invalidSymbol) }
-            let entry = savedEntry(symbol, in: copies)
-            if let failure = failures[symbol] {
-                if let entry { return (symbol, .answer(entry.events, .stale(failure))) }
-                return (symbol, .failed(failure))
-            }
-            if let entry {
-                let freshness: InstrumentEventsResult.Freshness = isFresh(symbol, in: copies) ? .current : .stale(.noData)
-                return (symbol, .answer(entry.events, freshness))
-            }
-            return (symbol, .failed(.noData))
-        }
+        return failures
     }
 
     // MARK: Running the script
@@ -737,6 +743,12 @@ actor InstrumentEventsService {
             return RunOutcome(failures: Self.all(symbols, .scriptFailed("The script's answer was not a list")))
         }
 
+        return processAnswers(envelopes, for: symbols, copies: copies)
+    }
+
+    private func processAnswers<Payload>(
+        _ envelopes: [[String: Any]], for symbols: [String], copies: Copies<Payload>
+    ) -> RunOutcome {
         var bySymbol: [String: [String: Any]] = [:]
         for envelope in envelopes {
             guard let symbol = (envelope["symbol"] as? String)?.uppercased(), bySymbol[symbol] == nil else { continue }

@@ -61,11 +61,21 @@ signature="$(printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-fil
 /usr/bin/swift "$ROOT_DIR/script/verify_update_signature.swift" "$archive" "$signature" "$public_key"
 
 mkdir -p "$(dirname "$appcast")"
-python3 "$ROOT_DIR/Scripts/release_feed.py" add --appcast "$appcast" --channel "$channel" \
+verify_feed() {
+  printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-file - --verify "$appcast"
+}
+# Never trust a damaged feed for a no-op or sign its contents again.
+if [[ -f "$appcast" ]]; then verify_feed; fi
+result="$(python3 "$ROOT_DIR/Scripts/release_feed.py" add --appcast "$appcast" --channel "$channel" \
   --build "$build" --version "$version" --url "$url" --length "$(/usr/bin/stat -f %z "$archive")" \
-  --signature "$signature" --minimum-system "$minimum_system" --notes-file "$notes_file" --link "$link"
+  --signature "$signature" --minimum-system "$minimum_system" --notes-file "$notes_file" --link "$link")"
 
 # The app accepts a feed only with this signature (SURequireSignedFeed).
-printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-file - "$appcast"
-printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-file - --verify "$appcast"
-echo "Signed Stockbar $version (build $build) and listed it on the $channel channel."
+case "$result" in
+  updated)
+    printf '%s' "$SPARKLE_ED_PRIVATE_KEY" | "$sign_update" --ed-key-file - "$appcast"
+    verify_feed ;;
+  unchanged|superseded) ;; # Already verified above, including the original signature.
+  *) echo "Unexpected feed result." >&2; exit 1 ;;
+esac
+echo "Stockbar $version (build $build) on $channel: $result."

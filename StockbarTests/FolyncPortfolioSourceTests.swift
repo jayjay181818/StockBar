@@ -4,6 +4,56 @@ import XCTest
 @testable import Stockbar
 
 final class FolyncPortfolioSourceTests: XCTestCase {
+    func testSetupRequiresAPreviewForTheCurrentConnectionAndSelection() throws {
+        let snapshot = try FolyncPortfolioDecoder().decodeSnapshot(Data(snapshotJSON.utf8))
+        let all = FolyncPortfolio(id: "all", name: "All portfolios", kind: .aggregate, currency: "GBP")
+        var draft = FolyncSetupDraft()
+        draft.endpoint = "https://folync.test"
+        draft.token = "fixture"
+        XCTAssertFalse(draft.canPreview)
+        draft.tested([all, snapshot.scope])
+        XCTAssertTrue(draft.canPreview)
+        XCTAssertFalse(draft.canActivate, "Testing alone must not save or activate")
+        draft.acceptPreview(snapshot)
+        XCTAssertNil(draft.preview, "Ignore previews of a different portfolio")
+        draft.selectedScope = snapshot.scope.id
+        draft.acceptPreview(snapshot)
+        XCTAssertTrue(draft.canActivate)
+
+        draft.selectedScope = all.id
+        XCTAssertNil(draft.preview)
+        XCTAssertTrue(draft.canPreview)
+        draft.selectedScope = snapshot.scope.id
+        XCTAssertFalse(draft.canActivate)
+        draft.acceptPreview(snapshot)
+        draft.token = "replacement"
+        XCTAssertFalse(draft.canPreview)
+        XCTAssertFalse(draft.canActivate)
+        draft.tested([snapshot.scope])
+        draft.acceptPreview(snapshot)
+        draft.endpoint = "https://replacement.test"
+        XCTAssertTrue(draft.token.isEmpty)
+        XCTAssertFalse(draft.canPreview)
+        XCTAssertNil(draft.preview)
+    }
+
+    func testRetestingClearsOldPreviewAndExplainsAnEmptyPortfolioList() throws {
+        let snapshot = try FolyncPortfolioDecoder().decodeSnapshot(Data(snapshotJSON.utf8))
+        var draft = FolyncSetupDraft()
+        draft.tested([snapshot.scope])
+        XCTAssertEqual(draft.selectedScope, snapshot.scope.id)
+        draft.acceptPreview(snapshot)
+        XCTAssertTrue(draft.canActivate)
+        draft.tested([])
+        XCTAssertFalse(draft.canPreview)
+        XCTAssertFalse(draft.canActivate)
+        XCTAssertNotNil(draft.error)
+        draft.tested([snapshot.scope])
+        XCTAssertNil(draft.error)
+        XCTAssertTrue(draft.canPreview)
+        XCTAssertFalse(draft.canActivate)
+    }
+
     /// These tests drive Folync through a stubbed URLProtocol, so no live request
     /// is ever made. The real `.current` policy denies `.folync` under XCTest,
     /// which is the behaviour we want in production — so inject a permissive
@@ -283,8 +333,8 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         let cache = FolyncSupplementalCache(directory: cacheDirectory)
         let weekPayload = try JSONDecoder().decode(FolyncPortfolioHistory.self, from: Data(body("1w", [200, 210]).utf8))
         try await cache.save(
-            weekPayload, endpoint: "https://folync.test", scopeID: "all", resource: "portfolio-history",
-            identity: "all", range: "range=1w", etag: "\"w1\"", receiptTime: Date().addingTimeInterval(-2 * 24 * 60 * 60)
+            weekPayload, for: .init(endpoint: "https://folync.test", scopeID: "all", resource: "portfolio-history",
+            identity: "all", range: "range=1w"), etag: "\"w1\"", receiptTime: Date().addingTimeInterval(-2 * 24 * 60 * 60)
         )
         let weekBeforeCheck = await coordinator.savedPortfolioHistory(range: "1w")
         XCTAssertNil(weekBeforeCheck, "Received two days ago and not confirmed since")
@@ -2259,8 +2309,8 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         let cache = FolyncSupplementalCache(directory: directory)
         for identity in ["OLD", "NEW"] {
             try await cache.save(
-                ["value": 1], endpoint: "https://folync.example.test", scopeID: "all",
-                resource: "chart", identity: identity, range: "1m", etag: nil
+                ["value": 1], for: .init(endpoint: "https://folync.example.test", scopeID: "all",
+                resource: "chart", identity: identity, range: "1m"), etag: nil
             )
         }
         let unrelated = directory.appendingPathComponent("notes.txt")
@@ -2824,7 +2874,7 @@ extension FolyncPortfolioSourceTests {
         // Saved by a build that did not know the ledger resources.
         try await cache.save(
             FolyncCapabilities.fixture(lineHistory: true, candlesticks: true, benchmarks: true, exchangeRates: true),
-            endpoint: "https://folync.test", scopeID: "-", resource: "capabilities", identity: "-", range: "-",
+            for: .init(endpoint: "https://folync.test", scopeID: "-", resource: "capabilities", identity: "-", range: "-"),
             etag: "W/\"saved-before\""
         )
         let stub = FolyncHTTPStub()
@@ -5449,6 +5499,39 @@ extension FolyncPortfolioSourceTests {
 }
 
 extension FolyncPortfolioSourceTests {
+    @MainActor
+    func testManualFXRefreshExplainsServerMismatchWithoutSendingRequests() async throws {
+        let suite = TestDefaultsSuite.makeName("FXCredentialMismatch")
+        let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
+        defer { TestDefaultsSuite.remove(suite) }
+        let store = FolyncSettingsStore(defaults: defaults)
+        store.save(marketRoutingSettings())
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        let coordinator = FolyncSupplementalCoordinator(
+            settingsStore: store, session: Self.stubSession(), providerPolicy: Self.testProviderPolicy,
+            tokenProvider: { throw FolyncCredentialStoreError.savedForAnotherServer }
+        )
+        let converter = CurrencyConverter(
+            refreshOnInit: false, loadHistoryOnInit: false, supplementalRouter: coordinator,
+            legacyRefreshObserver: { XCTFail("Fallback is disabled") }, defaults: defaults
+        )
+        XCTAssertEqual(converter.refreshOutcome, .pending)
+        await converter.refreshRatesFromConfiguredSource(force: true)
+        guard case .failed(let first, let message) = converter.refreshOutcome else { return XCTFail("Expected a failed check") }
+        XCTAssertTrue(message.contains("not linked"))
+        XCTAssertTrue(message.contains("Connections"))
+        XCTAssertFalse(converter.isRefreshing)
+        XCTAssertEqual(converter.getTimeSinceRefresh(), "Never")
+        XCTAssertTrue(converter.exchangeRates.isEmpty)
+        await converter.refreshRatesFromConfiguredSource(force: true)
+        guard case .failed(let next, _) = converter.refreshOutcome else { return XCTFail("Expected a second check") }
+        XCTAssertGreaterThanOrEqual(next, first)
+        XCTAssertTrue(stub.requests.isEmpty)
+        converter.deactivateFolyncOverlay()
+        XCTAssertEqual(converter.refreshOutcome, .pending)
+    }
+
     func testMissingCredentialsRespectFallbackAndLocalWatchlist() async throws {
         let suite = TestDefaultsSuite.makeName("MissingMarketCredentials")
         let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))

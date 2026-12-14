@@ -268,7 +268,7 @@ struct StockbarFolyncIncomeView: View {
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
             }
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            ForEach(Array(rows.enumerated()), id: \.element.id) { _, row in
                 Divider()
                 StockbarIncomeHoldingRowView(row: row, currency: model.currency)
             }

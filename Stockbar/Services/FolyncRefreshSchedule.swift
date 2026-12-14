@@ -53,27 +53,35 @@ enum FolyncRefreshSchedule {
             }
         }
         if let sourceError = error as? FolyncPortfolioSourceError {
-            switch sourceError {
-            case .unauthorized: return "unauthorized"
-            case .rateLimited: return "rate-limited"
-            case .unavailable(let status): return "http-\(status)"
-            case .unsupportedSchema: return "unsupported-schema"
-            case .invalidPayload, .invalidResponse: return "invalid-response"
-            case .missingToken: return "missing-token"
-            case .invalidEndpoint, .insecureTransport, .invalidScope: return "configuration"
-            }
+            return sourceFailureCategory(sourceError)
         }
         if let urlError = error as? URLError {
-            switch urlError.code {
-            case .timedOut: return "timeout"
-            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: return "offline"
-            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed: return "unreachable"
-            case .cancelled: return "cancelled"
-            default: return "network-\(urlError.code.rawValue)"
-            }
+            return networkFailureCategory(urlError)
         }
         if error is DecodingError { return "invalid-response" }
         return "other"
+    }
+
+    private static func sourceFailureCategory(_ sourceError: FolyncPortfolioSourceError) -> String {
+        switch sourceError {
+        case .unauthorized: return "unauthorized"
+        case .rateLimited: return "rate-limited"
+        case .unavailable(let status): return "http-\(status)"
+        case .unsupportedSchema: return "unsupported-schema"
+        case .invalidPayload, .invalidResponse: return "invalid-response"
+        case .missingToken: return "missing-token"
+        case .invalidEndpoint, .insecureTransport, .invalidScope: return "configuration"
+        }
+    }
+
+    private static func networkFailureCategory(_ urlError: URLError) -> String {
+        switch urlError.code {
+        case .timedOut: return "timeout"
+        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: return "offline"
+        case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed: return "unreachable"
+        case .cancelled: return "cancelled"
+        default: return "network-\(urlError.code.rawValue)"
+        }
     }
 
     /// True for an address on this Mac, which needs no network to reach.

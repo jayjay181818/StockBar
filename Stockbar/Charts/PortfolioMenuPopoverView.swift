@@ -500,39 +500,7 @@ final class PortfolioMenuChartViewModel: ObservableObject {
                         range: range.chartTimeRange.folyncRange, confirmedSince: confirmedSince
                     )
                     guard !Task.isCancelled, revision == historicalDataManager.folyncSupplementalConfigurationRevision else { return }
-                    observedSpan = nil
-                    switch result {
-                    case .folync(let history, let status):
-                        guard let points = PortfolioMenuChartDataBuilder.providerPoints(
-                            history, scopeID: scopeID, currency: currency, range: range
-                        ) else {
-                            showUnavailable("Folync history does not match this portfolio, currency or period.", context: context)
-                            return
-                        }
-                        chartData = points
-                        folyncUnreachable = false
-                        folyncStale = status == .stale
-                        hasRangeCoverage = history.coverage.complete == true && history.quality == .complete && status == .current && points.count > 1
-                        if !hasRangeCoverage, status == .current || status == .partial, history.quality != .unavailable {
-                            observedSpan = PortfolioMenuChartDataBuilder.observedSpan(for: points, range: range)
-                        }
-                        coverageLabel = "\(status.label) · \(history.coverage.pointCount) observations · \(history.interval)"
-                        if !hasRangeCoverage { coverageLabel += " · partial history" }
-                        // Folync's 1d series is rolling history; Today's P&L still uses its daily reference.
-                        if range == .day { coverageLabel = "Past 24 hours · " + coverageLabel }
-                    case .unreachable:
-                        chartData = []
-                        hasRangeCoverage = false
-                        folyncUnreachable = true
-                        folyncStale = false
-                        coverageLabel = "Couldn't reach Folync, and nothing is saved for this period yet."
-                    case .legacy, .unavailable:
-                        chartData = []
-                        hasRangeCoverage = false
-                        folyncUnreachable = false
-                        folyncStale = false
-                        coverageLabel = "Folync portfolio history is unavailable for this period. Check the connection and source history."
-                    }
+                    applyPortfolioHistory(result, scopeID: scopeID, context: context)
                 } else {
                     let stored = await historicalDataManager.loadPortfolioValuesFromCoreData(timeRange: range.chartTimeRange)
                     guard !Task.isCancelled else { return }
@@ -564,6 +532,44 @@ final class PortfolioMenuChartViewModel: ObservableObject {
         markLoaded(context)
     }
 
+    private func applyPortfolioHistory(_ result: FolyncRoutedPortfolioResult, scopeID: String, context: LoadContext) {
+        let currency = context.currency
+        let range = context.range
+        observedSpan = nil
+        switch result {
+        case .folync(let history, let status):
+            guard let points = PortfolioMenuChartDataBuilder.providerPoints(
+                history, scopeID: scopeID, currency: currency, range: range
+            ) else {
+                showUnavailable("Folync history does not match this portfolio, currency or period.")
+                return
+            }
+            chartData = points
+            folyncUnreachable = false
+            folyncStale = status == .stale
+            hasRangeCoverage = history.coverage.complete == true && history.quality == .complete && status == .current && points.count > 1
+            if !hasRangeCoverage, status == .current || status == .partial, history.quality != .unavailable {
+                observedSpan = PortfolioMenuChartDataBuilder.observedSpan(for: points, range: range)
+            }
+            coverageLabel = "\(status.label) · \(history.coverage.pointCount) observations · \(history.interval)"
+            if !hasRangeCoverage { coverageLabel += " · partial history" }
+            // Folync's 1d series is rolling history; Today's P&L still uses its daily reference.
+            if range == .day { coverageLabel = "Past 24 hours · " + coverageLabel }
+        case .unreachable:
+            chartData = []
+            hasRangeCoverage = false
+            folyncUnreachable = true
+            folyncStale = false
+            coverageLabel = "Couldn't reach Folync, and nothing is saved for this period yet."
+        case .legacy, .unavailable:
+            chartData = []
+            hasRangeCoverage = false
+            folyncUnreachable = false
+            folyncStale = false
+            coverageLabel = "Folync portfolio history is unavailable for this period. Check the connection and source history."
+        }
+    }
+
     private func clearChartIfNeeded(for context: LoadContext) {
         guard let shownContext, shownContext != context else { return }
         self.shownContext = nil
@@ -582,13 +588,12 @@ final class PortfolioMenuChartViewModel: ObservableObject {
         isLoading = false
     }
 
-    private func showUnavailable(_ message: String, context: LoadContext) {
+    private func showUnavailable(_ message: String) {
         chartData = []
         hasRangeCoverage = false
         folyncUnreachable = false
         folyncStale = false
         coverageLabel = message
-        markLoaded(context)
     }
 }
 
@@ -663,7 +668,7 @@ struct PortfolioMenuPopoverView: View {
     }
 
     var body: some View {
-        let _ = summaryCache.beginPass()
+        summaryCache.beginPass()
         let range = viewModel.selectedTimeRange
         let history = dataModel.historicalDataManager
         let configuration = history.folyncSupplementalConfigurationRevision
@@ -676,7 +681,7 @@ struct PortfolioMenuPopoverView: View {
             priceRevision: viewModel.moverRevision
         )
         let listRoom = maximumHeight.map { $0 - chromeHeight }
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             PortfolioMenuHeadline(
                 figures: PortfolioMenuFigures(summary: summary, change: displayedChange, range: viewModel.selectedTimeRange,
                                               basis: dataModel.portfolioGainBasis, observedSpan: viewModel.observedSpan),

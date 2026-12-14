@@ -23,7 +23,7 @@ struct FolyncStatusAccessibilityAnnouncer {
             notification: .announcementRequested,
             userInfo: [
                 .announcement: "Folync status: \(message)",
-                .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+                .priority: NSAccessibilityPriorityLevel.medium.rawValue
             ]
         )
     }

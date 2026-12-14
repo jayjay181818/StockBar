@@ -173,14 +173,116 @@ enum LocalIncomeFigures {
         Int((end.formattingDate.timeIntervalSince(start.formattingDate) / 86_400).rounded())
     }
 
+    private static func nearestEstimate(in payments: [LocalIncomePayment], to date: FolyncLedgerDay) -> Int? {
+        let nearest = payments.indices
+            .filter { payments[$0].dateSource == .estimated }
+            .min { abs(days(from: payments[$0].date, to: date)) < abs(days(from: payments[$1].date, to: date)) }
+        guard let nearest, abs(days(from: payments[nearest].date, to: date)) <= matchingWindowDays else { return nil }
+        return nearest
+    }
+
+    private struct EstimatePeriod {
+        let today: FolyncLedgerDay
+        let lastStart: FolyncLedgerDay
+        let nextEnd: FolyncLedgerDay
+    }
+
+    private struct PaymentSchedule {
+        let past: [LocalIncomePayment]
+        let coming: [LocalIncomePayment]
+        let ownCurrency: String
+        let exDay: FolyncLedgerDay?
+        let payDay: FolyncLedgerDay?
+    }
+
+    private static func paymentSchedule(
+        for holding: LocalIncomeHolding, dividends: [InstrumentDividend], events: InstrumentEvents,
+        period: EstimatePeriod, convert: (Double, String) -> Double?
+    ) -> PaymentSchedule {
+        let today = period.today
+        let lastStart = period.lastStart
+        let nextEnd = period.nextEnd
+        let ownCurrency = events.dividendCurrency?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        func payment(_ id: String, date: FolyncLedgerDay, source: LocalIncomeDateSource,
+                     perUnit: Double?, payDay: FolyncLedgerDay? = nil) -> LocalIncomePayment {
+            let own = perUnit.map { $0 * holding.units }
+            let converted = own.flatMap { value in ownCurrency.isEmpty ? nil : convert(value, ownCurrency) }
+            return LocalIncomePayment(id: id, holding: holding.symbol, date: date, dateSource: source,
+                                      payDay: payDay, perUnit: perUnit, units: holding.units, ownAmount: own,
+                                      ownCurrency: ownCurrency, amount: converted)
+        }
+
+        var past: [LocalIncomePayment] = []
+        var coming: [LocalIncomePayment] = []
+        for (index, dividend) in dividends.enumerated() where dividend.amount.isFinite {
+            let date = day(dividend.date)
+            let id = "\(holding.symbol)#\(index)"
+            if date > today {
+                // Yahoo lists one still to come: its own date and amount.
+                if date <= nextEnd {
+                    coming.append(payment("\(id)#listed", date: date, source: .yahooUpcoming, perUnit: dividend.amount))
+                }
+            } else if date > lastStart {
+                past.append(payment(id, date: date, source: .yahooRecord, perUnit: dividend.amount))
+                let repeated = date.adding(months: 12)
+                if repeated > today, repeated <= nextEnd {
+                    coming.append(payment("\(id)#next", date: repeated, source: .estimated, perUnit: dividend.amount))
+                }
+            }
+        }
+
+        // A payment Yahoo already lists as still to come is the one that last
+        // year's repeat stands for (the helper's day can be ahead of the
+        // user's), so the nearest repeat goes rather than counting it twice.
+        for listed in coming where listed.id.hasSuffix("#listed") {
+            if let nearest = nearestEstimate(in: coming, to: listed.date) {
+                coming.remove(at: nearest)
+            }
+        }
+
+        // Yahoo's own upcoming ex-dividend date takes the place of the
+        // nearest estimated date, within the matching window; an estimate
+        // already on that very day is matched too, and takes Yahoo's pay date.
+        let exDay = events.exDividendDate.map(day)
+        let payDay = events.dividendPayDate.map(day)
+        if let exDay, exDay > today, exDay <= nextEnd,
+           !coming.contains(where: { $0.date == exDay && $0.dateSource == .yahooUpcoming }) {
+            let pays = payDay.flatMap { $0 >= exDay ? $0 : nil }
+            if let nearest = nearestEstimate(in: coming, to: exDay) {
+                let old = coming[nearest]
+                coming[nearest] = payment(old.id, date: exDay, source: .yahooUpcoming, perUnit: old.perUnit, payDay: pays)
+            } else {
+                coming.append(payment("\(holding.symbol)#yahoo", date: exDay, source: .yahooUpcoming,
+                                      perUnit: nil, payDay: pays))
+            }
+        }
+
+        return PaymentSchedule(past: past, coming: coming, ownCurrency: ownCurrency, exDay: exDay, payDay: payDay)
+    }
+
+    private static func chart(
+        lastYear: [LocalIncomePayment], nextYear: [LocalIncomePayment], today: FolyncLedgerDay, currency: String
+    ) -> LocalIncomeChart {
+        var months = chartMonths(around: today).map { LocalIncomeChartMonth(month: $0) }
+        let index = Dictionary(months.enumerated().map { ($1.month, $0) }, uniquingKeysWith: { first, _ in first })
+        for payment in lastYear {
+            guard let amount = payment.amount, let position = index[payment.date.incomeMonth] else { continue }
+            months[position].lastYear += amount
+        }
+        for payment in nextYear {
+            guard let amount = payment.amount, let position = index[payment.date.incomeMonth] else { continue }
+            months[position].nextYear += amount
+        }
+        return LocalIncomeChart(months: months, currentMonth: today.incomeMonth, currency: currency)
+    }
+
     /// The estimate for `holdings` from Yahoo's answers. A holding with no
     /// answer, or an answer with no dividend list, is unknown. `convert`
     /// turns an amount in a currency into the page's currency with loaded
     /// rates only, or gives nil.
     static func estimate(holdings: [LocalIncomeHolding], answers: [String: InstrumentEvents], currency: String,
                          today: FolyncLedgerDay, convert: (Double, String) -> Double?) -> LocalIncomeEstimate {
-        let lastStart = today.adding(months: -12)
-        let nextEnd = today.adding(months: 12)
+        let period = EstimatePeriod(today: today, lastStart: today.adding(months: -12), nextEnd: today.adding(months: 12))
         var lastYear: [LocalIncomePayment] = []
         var nextYear: [LocalIncomePayment] = []
         var rows: [LocalIncomeHoldingRow] = []
@@ -195,67 +297,12 @@ enum LocalIncomeFigures {
                                                   isLeftOut: false, nextDate: nil))
                 continue
             }
-            let ownCurrency = events.dividendCurrency?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            func payment(_ id: String, date: FolyncLedgerDay, source: LocalIncomeDateSource,
-                         perUnit: Double?, payDay: FolyncLedgerDay? = nil) -> LocalIncomePayment {
-                let own = perUnit.map { $0 * holding.units }
-                let converted = own.flatMap { value in ownCurrency.isEmpty ? nil : convert(value, ownCurrency) }
-                return LocalIncomePayment(id: id, holding: holding.symbol, date: date, dateSource: source,
-                                          payDay: payDay, perUnit: perUnit, units: holding.units, ownAmount: own,
-                                          ownCurrency: ownCurrency, amount: converted)
-            }
-
-            var past: [LocalIncomePayment] = []
-            var coming: [LocalIncomePayment] = []
-            for (index, dividend) in dividends.enumerated() where dividend.amount.isFinite {
-                let date = day(dividend.date)
-                let id = "\(holding.symbol)#\(index)"
-                if date > today {
-                    // Yahoo lists one still to come: its own date and amount.
-                    if date <= nextEnd {
-                        coming.append(payment("\(id)#listed", date: date, source: .yahooUpcoming, perUnit: dividend.amount))
-                    }
-                } else if date > lastStart {
-                    past.append(payment(id, date: date, source: .yahooRecord, perUnit: dividend.amount))
-                    let repeated = date.adding(months: 12)
-                    if repeated > today, repeated <= nextEnd {
-                        coming.append(payment("\(id)#next", date: repeated, source: .estimated, perUnit: dividend.amount))
-                    }
-                }
-            }
-
-            // A payment Yahoo already lists as still to come is the one that last
-            // year's repeat stands for (the helper's day can be ahead of the
-            // user's), so the nearest repeat goes rather than counting it twice.
-            for listed in coming where listed.id.hasSuffix("#listed") {
-                let nearest = coming.indices
-                    .filter { coming[$0].dateSource == .estimated }
-                    .min { abs(days(from: coming[$0].date, to: listed.date)) < abs(days(from: coming[$1].date, to: listed.date)) }
-                if let nearest, abs(days(from: coming[nearest].date, to: listed.date)) <= matchingWindowDays {
-                    coming.remove(at: nearest)
-                }
-            }
-
-            // Yahoo's own upcoming ex-dividend date takes the place of the
-            // nearest estimated date, within the matching window; an estimate
-            // already on that very day is matched too, and takes Yahoo's pay date.
-            let exDay = events.exDividendDate.map(day)
-            let payDay = events.dividendPayDate.map(day)
-            if let exDay, exDay > today, exDay <= nextEnd,
-               !coming.contains(where: { $0.date == exDay && $0.dateSource == .yahooUpcoming }) {
-                let pays = payDay.flatMap { $0 >= exDay ? $0 : nil }
-                let nearest = coming.indices
-                    .filter { coming[$0].dateSource == .estimated }
-                    .min { abs(days(from: coming[$0].date, to: exDay)) < abs(days(from: coming[$1].date, to: exDay)) }
-                if let nearest, abs(days(from: coming[nearest].date, to: exDay)) <= matchingWindowDays {
-                    let old = coming[nearest]
-                    coming[nearest] = payment(old.id, date: exDay, source: .yahooUpcoming, perUnit: old.perUnit, payDay: pays)
-                } else {
-                    coming.append(payment("\(holding.symbol)#yahoo", date: exDay, source: .yahooUpcoming,
-                                          perUnit: nil, payDay: pays))
-                }
-            }
-
+            let schedule = paymentSchedule(
+                for: holding, dividends: dividends, events: events, period: period, convert: convert
+            )
+            let past = schedule.past
+            let coming = schedule.coming
+            let ownCurrency = schedule.ownCurrency
             let paying = !past.isEmpty
             let hasAmounts = (past + coming).contains { $0.ownAmount != nil }
             let converted = (past + coming).allSatisfy { $0.ownAmount == nil || $0.amount != nil }
@@ -266,7 +313,7 @@ enum LocalIncomeFigures {
             }
             let next: (day: FolyncLedgerDay, kind: LocalIncomeHoldingRow.DateKind)? = {
                 let candidates: [(FolyncLedgerDay, LocalIncomeHoldingRow.DateKind)] =
-                    [exDay.map { ($0, .exDividend) }, payDay.map { ($0, .payment) }].compactMap { $0 }
+                    [schedule.exDay.map { ($0, .exDividend) }, schedule.payDay.map { ($0, .payment) }].compactMap { $0 }
                         .filter { $0.0 >= today }
                 return candidates.min { $0.0 < $1.0 }.map { (day: $0.0, kind: $0.1) }
             }()
@@ -291,17 +338,6 @@ enum LocalIncomeFigures {
             return lhs.holding < rhs.holding
         }
 
-        var months = chartMonths(around: today).map { LocalIncomeChartMonth(month: $0) }
-        let index = Dictionary(months.enumerated().map { ($1.month, $0) }, uniquingKeysWith: { first, _ in first })
-        for payment in lastYear {
-            guard let amount = payment.amount, let position = index[payment.date.incomeMonth] else { continue }
-            months[position].lastYear += amount
-        }
-        for payment in nextYear {
-            guard let amount = payment.amount, let position = index[payment.date.incomeMonth] else { continue }
-            months[position].nextYear += amount
-        }
-
         let known = rows.filter { $0.state != .unknown && !$0.isLeftOut }
         let nothingKnown = known.isEmpty && rows.contains { $0.state == .unknown || $0.isLeftOut }
         rows.sort { lhs, rhs in
@@ -320,7 +356,7 @@ enum LocalIncomeFigures {
 
         return LocalIncomeEstimate(
             currency: currency, today: today, lastYear: lastYear, nextYear: nextYear, holdings: rows,
-            chart: LocalIncomeChart(months: months, currentMonth: today.incomeMonth, currency: currency),
+            chart: chart(lastYear: lastYear, nextYear: nextYear, today: today, currency: currency),
             lastYearTotal: nothingKnown ? nil : known.compactMap(\.lastYear).reduce(0, +),
             nextYearTotal: nothingKnown ? nil : known.compactMap(\.nextYear).reduce(0, +),
             leftOut: leftOut, unknown: unknown

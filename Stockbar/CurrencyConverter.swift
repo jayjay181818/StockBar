@@ -71,7 +71,22 @@ public final class CurrencyConverter: @unchecked Sendable {
     private let legacyRefreshObserver: (@Sendable () -> Void)?
     private let defaults: UserDefaults
     private let providerPolicy: StockbarProviderAccessPolicy
-    @ObservationIgnored private var folyncOverlayBaseline: (rates: [String: Double], refreshTime: Date, success: Bool)?
+    private struct RateBaseline {
+        let rates: [String: Double]
+        let refreshTime: Date
+        let success: Bool
+        let outcome: RefreshOutcome
+    }
+
+    enum RefreshOutcome: Equatable {
+        case pending
+        case checked(Date)
+        case failed(Date, String)
+    }
+
+    private(set) var refreshOutcome: RefreshOutcome = .pending
+    private(set) var isRefreshing = false
+    @ObservationIgnored private var folyncOverlayBaseline: RateBaseline?
     
     // Currency history tracking (keep last 30 days)
     @ObservationIgnored private var rateHistory: [CurrencyRateSnapshot] = []
@@ -150,19 +165,25 @@ public final class CurrencyConverter: @unchecked Sendable {
         }
     }
 
+    public struct ExchangeRateInfo: Sendable {
+        public let rate: Double
+        public let timestamp: Date
+        public let isFallback: Bool
+    }
+
     // Get exchange rate with metadata for UI display
-    public func getExchangeRateInfo(from: String, to: String) -> (rate: Double, timestamp: Date, isFallback: Bool) {
+    public func getExchangeRateInfo(from: String, to: String) -> ExchangeRateInfo {
         let sourceIsPence = Self.isPenceCurrency(from)
         let targetIsPence = Self.isPenceCurrency(to)
         let sourceCurrency = sourceIsPence ? "GBP" : Self.normalizedCurrencyCode(from)
         let targetCurrency = targetIsPence ? "GBP" : Self.normalizedCurrencyCode(to)
 
         if sourceIsPence && targetIsPence {
-            return (1.0, lastRefreshTime, false)
+            return ExchangeRateInfo(rate: 1.0, timestamp: lastRefreshTime, isFallback: false)
         }
         if sourceCurrency == targetCurrency {
             let scale = (sourceIsPence ? 0.01 : 1) * (targetIsPence ? 100 : 1)
-            return (scale, lastRefreshTime, false)
+            return ExchangeRateInfo(rate: scale, timestamp: lastRefreshTime, isFallback: false)
         }
 
         // Determine if we're using fallback rates
@@ -172,24 +193,24 @@ public final class CurrencyConverter: @unchecked Sendable {
         let normalizedRate: Double
         if sourceCurrency == "USD" {
             guard let resolved = exchangeRates[targetCurrency] ?? legacyFallbackRate(to: targetCurrency) else {
-                return (.nan, lastRefreshTime, false)
+                return ExchangeRateInfo(rate: .nan, timestamp: lastRefreshTime, isFallback: false)
             }
             normalizedRate = resolved
         } else if targetCurrency == "USD" {
             guard let sourceRate = exchangeRates[sourceCurrency] ?? legacyFallbackRate(to: sourceCurrency) else {
-                return (.nan, lastRefreshTime, false)
+                return ExchangeRateInfo(rate: .nan, timestamp: lastRefreshTime, isFallback: false)
             }
             normalizedRate = 1.0 / sourceRate
         } else {
             guard let sourceRate = exchangeRates[sourceCurrency] ?? legacyFallbackRate(to: sourceCurrency),
                   let targetRate = exchangeRates[targetCurrency] ?? legacyFallbackRate(to: targetCurrency) else {
-                return (.nan, lastRefreshTime, false)
+                return ExchangeRateInfo(rate: .nan, timestamp: lastRefreshTime, isFallback: false)
             }
             normalizedRate = targetRate / sourceRate
         }
 
         let rate = normalizedRate * (sourceIsPence ? 0.01 : 1) * (targetIsPence ? 100 : 1)
-        return (rate, lastRefreshTime, usingFallback)
+        return ExchangeRateInfo(rate: rate, timestamp: lastRefreshTime, isFallback: usingFallback)
     }
 
     /// `amount` converted with rates from the loaded rate table only, or nil. Unlike
@@ -262,10 +283,11 @@ public final class CurrencyConverter: @unchecked Sendable {
             return
         }
 
-        let preRouteBaseline = (
+        let preRouteBaseline = RateBaseline(
             rates: exchangeRates,
             refreshTime: lastRefreshTime,
-            success: lastRefreshSuccess
+            success: lastRefreshSuccess,
+            outcome: refreshOutcome
         )
         setRateRefreshInFlight(true)
         lastRefreshAttemptTime = now
@@ -285,18 +307,20 @@ public final class CurrencyConverter: @unchecked Sendable {
             self.lastRefreshSuccess = true
             self.sourceStatus = status
             self.clearFallbackUsage()
+            refreshOutcome = .checked(Date())
             setRateRefreshInFlight(false)
             await Logger.shared.info("💱 [CurrencyConverter] Using Folync USD-base rates (\(status.label))")
         case .legacy:
             restoreLegacyBaseline()
             refreshLegacyRates()
-        case .unavailable:
+        case .unavailable(let credential):
             if self.folyncOverlayBaseline == nil {
                 self.folyncOverlayBaseline = preRouteBaseline
             }
             self.exchangeRates = [:]
             self.lastRefreshSuccess = false
             self.sourceStatus = .unavailable
+            refreshOutcome = .failed(Date(), Self.folyncFailureMessage(credential))
             setRateRefreshInFlight(false)
             await Logger.shared.warning(
                 "💱 [CurrencyConverter] Folync FX is unavailable and legacy fallback is disabled"
@@ -304,9 +328,18 @@ public final class CurrencyConverter: @unchecked Sendable {
         }
     }
 
+    private static func folyncFailureMessage(_ credential: FolyncCredentialStoreError?) -> String {
+        if credential == .savedForAnotherServer {
+            return "The saved token is not linked to this server. Check the server address in Settings → Connections → Folync."
+        }
+        let detail = credential?.errorDescription ?? "Folync couldn’t provide a usable set of exchange rates."
+        return detail + " Check Settings → Connections → Folync."
+    }
+
     @MainActor
     func deactivateFolyncOverlay() {
         refreshGeneration = UUID()
+        isRefreshing = false
         fallbackNoticeLock.withLock { rateRefreshInFlight = false }
         restoreLegacyBaseline()
     }
@@ -320,6 +353,7 @@ public final class CurrencyConverter: @unchecked Sendable {
         exchangeRates = baseline.rates
         lastRefreshTime = baseline.refreshTime
         lastRefreshSuccess = baseline.success
+        refreshOutcome = baseline.outcome
         sourceStatus = .legacy
         folyncOverlayBaseline = nil
     }
@@ -331,6 +365,7 @@ public final class CurrencyConverter: @unchecked Sendable {
     func finishFailedLegacyRefresh() {
         _ = activateLatestHistoricalRatesIfAvailable()
         lastRefreshSuccess = false
+        refreshOutcome = .failed(Date(), "The local provider couldn’t update rates. Check your connection and try again.")
         sourceStatus = .legacy
         setRateRefreshInFlight(false)
         if exchangeRates.isEmpty {
@@ -362,6 +397,7 @@ public final class CurrencyConverter: @unchecked Sendable {
         exchangeRates = rates
         lastRefreshTime = Date()
         lastRefreshSuccess = true
+        refreshOutcome = .checked(lastRefreshTime)
         sourceStatus = .legacy
         setRateRefreshInFlight(false)
         clearFallbackUsage()
@@ -390,12 +426,13 @@ public final class CurrencyConverter: @unchecked Sendable {
             Task { await Logger.shared.warning("💱 [CurrencyConverter] Direct FX request blocked: \(error.localizedDescription)") }
             lastRefreshSuccess = false
             sourceStatus = .unavailable
+            refreshOutcome = .failed(Date(), "Direct exchange-rate requests are disabled.")
             setRateRefreshInFlight(false)
             return
         }
         legacyRefreshObserver?()
         guard let url = URL(string: baseURL) else {
-            setRateRefreshInFlight(false)
+            finishFailedLegacyRefresh()
             return
         }
         Task { await Logger.shared.info("💱 [CurrencyConverter] Fetching exchange rates from legacy API...") }
@@ -596,7 +633,9 @@ public final class CurrencyConverter: @unchecked Sendable {
     /// Distinct from `lastRefreshTime`, which only moves on success.
     @ObservationIgnored private var firstRefreshAttemptCompleted = false
 
+    @MainActor
     private func setRateRefreshInFlight(_ inFlight: Bool) {
+        isRefreshing = inFlight
         fallbackNoticeLock.lock()
         rateRefreshInFlight = inFlight
         if !inFlight { firstRefreshAttemptCompleted = true }

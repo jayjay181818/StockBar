@@ -78,7 +78,7 @@ that hold the passes are measured as the idle window is:
 
 | Figure | What it is |
 | --- | --- |
-| `refresh_passes` | Refresh passes the app logged as completed in the window. Four, unless a pass failed |
+| `refresh_passes` | Benchmark calls that returned in this launch. Four are expected. This does not count successful quotes |
 | `refresh_cpu_s`, `refresh_energy_j`, `refresh_wakeups` | CPU time, CPU energy and CPU wake-ups over the window |
 | `refresh_disk_written_mb` | What the app wrote to disk over the window: the store, its caches and its settings |
 | `refresh_footprint_mb_median` | Physical footprint over the window |

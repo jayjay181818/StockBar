@@ -410,7 +410,7 @@ struct CandlestickChartView: View {
         } message: {
             Text("The notes and markers you added to this chart will be deleted. This can't be undone.")
         }
-        .sheet(isPresented: $showAnnotationEditor, onDismiss: { draftAnnotation = nil }) {
+        .sheet(isPresented: $showAnnotationEditor, onDismiss: { draftAnnotation = nil }, content: {
             if let draft = draftAnnotation {
                 AnnotationEditorView(
                     annotation: Binding(
@@ -430,7 +430,7 @@ struct CandlestickChartView: View {
                     isPresented: $showAnnotationEditor
                 )
             }
-        }
+        })
     }
 
     // MARK: - Volume Chart

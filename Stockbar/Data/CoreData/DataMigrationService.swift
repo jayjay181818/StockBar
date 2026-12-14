@@ -57,7 +57,7 @@ final class DataMigrationService: @unchecked Sendable {
         static let tradesMigrated = "tradesMigratedToCoreData"
         static let tradingInfoMigrated = "tradingInfoMigratedToCoreData"
         static let migrationVersion = "coreDataMigrationVersion"
-        static let needsRetroactiveCalculationAfterMigration = "needsRetroactiveCalculationAfterMigration" // New flag
+        static let needsRetroactiveCalculation = "needsRetroactiveCalculationAfterMigration"
         /// Set once the pre-v3 PortfolioSnapshotEntity rows are deleted, so a
         /// migration that fails later does not delete history again next launch.
         static let preV3PortfolioSnapshotsDeleted = "preV3PortfolioSnapshotsDeleted"
@@ -91,8 +91,8 @@ final class DataMigrationService: @unchecked Sendable {
     }
 
     var needsRetroactiveCalculation: Bool {
-        get { userDefaults.bool(forKey: MigrationKeys.needsRetroactiveCalculationAfterMigration) }
-        set { userDefaults.set(newValue, forKey: MigrationKeys.needsRetroactiveCalculationAfterMigration) }
+        get { userDefaults.bool(forKey: MigrationKeys.needsRetroactiveCalculation) }
+        set { userDefaults.set(newValue, forKey: MigrationKeys.needsRetroactiveCalculation) }
     }
     
     // MARK: - Full Migration
@@ -137,32 +137,7 @@ final class DataMigrationService: @unchecked Sendable {
         Task { await Logger.shared.info("DataMigrationService: Migration required from version \(migrationVersionStored) to \(currentMigrationVersion).") }
 
         do {
-            // Handle PortfolioSnapshotEntity schema change (if migrating from version < 3)
-            if migrationVersionStored < 3 {
-                Task { await Logger.shared.info("DataMigrationService: Migrating schema aspects related to pre-version 3 for PortfolioSnapshotEntity. Stored version: \(migrationVersionStored).") }
-
-                // Delete the old-schema entities exactly once. Without its own marker this
-                // ran on every launch until verification passed, deleting newly
-                // computed snapshots each time.
-                // Version 0 means there is no record of an older version: a fresh install, or
-                // preferences that were reset. Neither has old-schema rows, and after a reset the
-                // store holds current snapshots that must not be deleted.
-                if migrationVersionStored > 0,
-                   !userDefaults.bool(forKey: MigrationKeys.preV3PortfolioSnapshotsDeleted) {
-                    try await deleteOldPortfolioSnapshotEntities()
-                    userDefaults.set(true, forKey: MigrationKeys.preV3PortfolioSnapshotsDeleted)
-                    Task { await Logger.shared.info("DataMigrationService: Deleted old PortfolioSnapshotEntity instances (if any existed).") }
-                }
-
-                // Only set the retroactive calculation flag if we are upgrading from an actual previous version (1 or 2)
-                // that would have had data in the old format.
-                if migrationVersionStored > 0 {
-                    needsRetroactiveCalculation = true
-                    Task { await Logger.shared.info("DataMigrationService: Marked that retroactive portfolio calculation is needed post-migration from version \(migrationVersionStored).") }
-                } else {
-                    Task { await Logger.shared.info("DataMigrationService: Fresh install (version 0). Schema is current. No v3-specific retroactive calculation trigger needed from this step.") }
-                }
-            }
+            try await preparePortfolioSchemaMigration()
 
             // Migrate price snapshots from UserDefaults (if not done and older version)
             if !userDefaults.bool(forKey: MigrationKeys.priceSnapshotsMigrated) && migrationVersionStored < currentMigrationVersion {
@@ -218,6 +193,33 @@ final class DataMigrationService: @unchecked Sendable {
         } catch {
             Task { await Logger.shared.error("DataMigrationService: Migration failed: \(error)") }
             throw error
+        }
+    }
+
+    private func preparePortfolioSchemaMigration() async throws {
+        guard migrationVersionStored < 3 else { return }
+        Task { await Logger.shared.info("DataMigrationService: Migrating schema aspects related to pre-version 3 for PortfolioSnapshotEntity. Stored version: \(migrationVersionStored).") }
+
+        // Delete the old-schema entities exactly once. Without its own marker this
+        // ran on every launch until verification passed, deleting newly
+        // computed snapshots each time.
+        // Version 0 means there is no record of an older version: a fresh install, or
+        // preferences that were reset. Neither has old-schema rows, and after a reset the
+        // store holds current snapshots that must not be deleted.
+        if migrationVersionStored > 0,
+           !userDefaults.bool(forKey: MigrationKeys.preV3PortfolioSnapshotsDeleted) {
+            try await deleteOldPortfolioSnapshotEntities()
+            userDefaults.set(true, forKey: MigrationKeys.preV3PortfolioSnapshotsDeleted)
+            Task { await Logger.shared.info("DataMigrationService: Deleted old PortfolioSnapshotEntity instances (if any existed).") }
+        }
+
+        // Only set the retroactive calculation flag if we are upgrading from an actual previous version (1 or 2)
+        // that would have had data in the old format.
+        if migrationVersionStored > 0 {
+            needsRetroactiveCalculation = true
+            Task { await Logger.shared.info("DataMigrationService: Marked that retroactive portfolio calculation is needed post-migration from version \(migrationVersionStored).") }
+        } else {
+            Task { await Logger.shared.info("DataMigrationService: Fresh install (version 0). Schema is current. No v3-specific retroactive calculation trigger needed from this step.") }
         }
     }
 

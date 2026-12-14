@@ -50,15 +50,11 @@ struct Position: Codable, Equatable {
         }
     }
     var unitSize: Double {
-        get {
-            return Self.parseAmount(unitSizeString) ?? 0
-        }
+        Self.parseAmount(unitSizeString) ?? 0
     }
     var positionAvgCostString: String
     var positionAvgCost: Double {
-        get {
-            return Self.parseAmount(positionAvgCostString) ?? .nan
-        }
+        Self.parseAmount(positionAvgCostString) ?? .nan
     }
 
     /// Parses a typed units or cost value. A plain "1234.5" works in any locale;

@@ -64,7 +64,7 @@ enum StatusButtonClickPolicy {
 @MainActor
 enum PopoverDismissal {
     static func isEscape(_ event: NSEvent) -> Bool {
-        event.keyCode == 53 && event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
+        event.keyCode == 53 && event.modifierFlags.isDisjoint(with: .deviceIndependentFlagsMask)
     }
 
     /// A popover left open on another Space would be stranded there.
@@ -803,12 +803,14 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
 
         Task { @MainActor in
             let formatted = formattingService.formatStockTitle(
-                symbol: displaySymbol,
-                price: safeDisplay,
-                change: changeSummary.change,
-                changePct: changeSummary.percent,
-                dayPL: changeSummary.positionPnL,
-                currency: data.currency,
+                .init(
+                    symbol: displaySymbol,
+                    price: safeDisplay,
+                    change: changeSummary.change,
+                    changePct: changeSummary.percent,
+                    dayPL: changeSummary.positionPnL,
+                    currency: data.currency
+                ),
                 settings: settings,
                 useColorCoding: dataModel.showColorCoding
             )
@@ -892,8 +894,11 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
             let pct = display.percent ?? .nan
             let delta = pct > -100 ? price * (pct / (100 + pct)) : .nan
             let formatted = formattingService.formatStockTitle(
-                symbol: realTimeTrade.trade.name, price: price, change: delta, changePct: pct, dayPL: .nan,
-                currency: currency, settings: settings, useColorCoding: dataModel.showColorCoding
+                .init(
+                    symbol: realTimeTrade.trade.name, price: price, change: delta, changePct: pct, dayPL: .nan,
+                    currency: currency
+                ),
+                settings: settings, useColorCoding: dataModel.showColorCoding
             )
             title = NSMutableAttributedString(string: realTimeTrade.trade.isWatchlistOnly ? "👁 " : "")
             title.append(formatted)
@@ -1093,23 +1098,9 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
         // Clicks on this item's own status button are handled by its toggle action.
         popoverGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             guard let self, !self.isStatusButtonEvent(event) else { return }
-            guard let popoverWindow = self.detailPopover?.contentViewController?.view.window else {
-                if self.detailPopover?.isShown == true {
-                    self.detailPopover?.performClose(nil)
-                    self.stopPopoverEventMonitors()
-                }
-                return
-            }
-
-            let mouseLocation = NSEvent.mouseLocation
-            if popoverWindow.frame.contains(mouseLocation) {
-                return
-            }
-
-            if self.detailPopover?.isShown == true {
-                self.detailPopover?.performClose(nil)
-                self.stopPopoverEventMonitors()
-            }
+            if let window = self.detailPopover?.contentViewController?.view.window,
+               window.frame.contains(NSEvent.mouseLocation) { return }
+            self.closePopoverIfShown()
         }
 
         popoverLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
@@ -1128,18 +1119,19 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
                 return event
             }
 
-            if self.detailPopover?.isShown == true {
-                self.detailPopover?.performClose(nil)
-                self.stopPopoverEventMonitors()
-            }
+            self.closePopoverIfShown()
             return event
         }
 
         popoverSpaceObserver = PopoverDismissal.observeSpaceChange { [weak self] in
-            guard let self, self.detailPopover?.isShown == true else { return }
-            self.detailPopover?.performClose(nil)
-            self.stopPopoverEventMonitors()
+            self?.closePopoverIfShown()
         }
+    }
+
+    private func closePopoverIfShown() {
+        guard detailPopover?.isShown == true else { return }
+        detailPopover?.performClose(nil)
+        stopPopoverEventMonitors()
     }
 
     private func isStatusButtonEvent(_ event: NSEvent) -> Bool {

@@ -12,6 +12,14 @@ final class ExportManager {
     
     private init() {}
     
+    private struct ChartExport {
+        let chartData: [ChartDataPoint]
+        let chartType: ChartType
+        let timeRange: ChartTimeRange
+        let metrics: PerformanceMetrics?
+        let filterNotes: [String]
+    }
+
     // MARK: - CSV Export
     
     /// Exports chart data to CSV format
@@ -31,14 +39,11 @@ final class ExportManager {
         
         savePanel.begin { result in
             if result == .OK, let url = savePanel.url {
-                self.performCSVExport(
-                    chartData: chartData,
-                    chartType: chartType,
-                    timeRange: timeRange,
-                    metrics: metrics,
-                    filterNotes: filterNotes,
-                    to: url
+                let export = ChartExport(
+                    chartData: chartData, chartType: chartType, timeRange: timeRange,
+                    metrics: metrics, filterNotes: filterNotes
                 )
+                self.performCSVExport(export, to: url)
             }
         }
     }
@@ -62,17 +67,10 @@ final class ExportManager {
         }
     }
     
-    private func performCSVExport(
-        chartData: [ChartDataPoint],
-        chartType: ChartType,
-        timeRange: ChartTimeRange,
-        metrics: PerformanceMetrics?,
-        filterNotes: [String],
-        to url: URL
-    ) {
+    private func performCSVExport(_ export: ChartExport, to url: URL) {
         do {
-            var csvContent = generateCSVHeader(chartType: chartType, timeRange: timeRange, metrics: metrics, filterNotes: filterNotes)
-            csvContent += generateCSVData(chartData: chartData)
+            var csvContent = generateCSVHeader(export)
+            csvContent += generateCSVData(chartData: export.chartData)
             
             try csvContent.write(to: url, atomically: true, encoding: .utf8)
             Task { await logger.info("Successfully exported CSV to \(url.lastPathComponent)") }
@@ -118,37 +116,18 @@ final class ExportManager {
         
         savePanel.begin { result in
             if result == .OK, let url = savePanel.url {
-                self.performPDFExport(
-                    chartData: chartData,
-                    chartType: chartType,
-                    timeRange: timeRange,
-                    metrics: metrics,
-                    chartImage: chartImage,
-                    filterNotes: filterNotes,
-                    to: url
+                let export = ChartExport(
+                    chartData: chartData, chartType: chartType, timeRange: timeRange,
+                    metrics: metrics, filterNotes: filterNotes
                 )
+                self.performPDFExport(export, chartImage: chartImage, to: url)
             }
         }
     }
     
-    private func performPDFExport(
-        chartData: [ChartDataPoint],
-        chartType: ChartType,
-        timeRange: ChartTimeRange,
-        metrics: PerformanceMetrics?,
-        chartImage: NSImage?,
-        filterNotes: [String],
-        to url: URL
-    ) {
+    private func performPDFExport(_ export: ChartExport, chartImage: NSImage?, to url: URL) {
         do {
-            let pdfData = generatePDFData(
-                chartData: chartData,
-                chartType: chartType,
-                timeRange: timeRange,
-                metrics: metrics,
-                chartImage: chartImage,
-                filterNotes: filterNotes
-            )
+            let pdfData = generatePDFData(export, chartImage: chartImage)
             // An empty file must not be reported as a finished export.
             guard !pdfData.isEmpty else { throw CocoaError(.fileWriteUnknown) }
 
@@ -161,14 +140,7 @@ final class ExportManager {
         }
     }
     
-    private func generatePDFData(
-        chartData: [ChartDataPoint],
-        chartType: ChartType,
-        timeRange: ChartTimeRange,
-        metrics: PerformanceMetrics?,
-        chartImage: NSImage?,
-        filterNotes: [String]
-    ) -> Data {
+    private func generatePDFData(_ export: ChartExport, chartImage: NSImage?) -> Data {
         let pdfData = NSMutableData()
         // The layout below is drawn for US Letter; on another paper size it is
         // kept at the top of the page and centred across it.
@@ -192,7 +164,7 @@ final class ExportManager {
         )
         
         // Draw title
-        let title = "\(chartType.title) - \(timeRange.description)"
+        let title = "\(export.chartType.title) - \(export.timeRange.description)"
         drawText(context: context, text: title, point: CGPoint(x: 50, y: 750), fontSize: 20, bold: true)
         
         // Draw export date
@@ -201,7 +173,7 @@ final class ExportManager {
         dateFormatter.timeStyle = .short
         let exportDate = "Generated on \(dateFormatter.string(from: Date()))"
         drawText(context: context, text: exportDate, point: CGPoint(x: 50, y: 720), fontSize: 12)
-        for (index, note) in filterNotes.enumerated() {
+        for (index, note) in export.filterNotes.enumerated() {
             drawText(context: context, text: "Filter: \(note)", point: CGPoint(x: 50, y: 704 - CGFloat(index) * 14), fontSize: 10)
         }
         
@@ -214,12 +186,12 @@ final class ExportManager {
         }
         
         // Draw metrics
-        if let metrics = metrics {
+        if let metrics = export.metrics {
             drawMetrics(context: context, metrics: metrics, startY: 380)
         }
         
         // Draw data summary
-        drawDataSummary(context: context, chartData: chartData, startY: 200)
+        drawDataSummary(context: context, chartData: export.chartData, startY: 200)
         
         context.endPDFPage()
         context.closePDF()
@@ -241,16 +213,16 @@ final class ExportManager {
         return "\(basePrefix)-\(chartName)-\(rangeName)-\(timestamp).\(type)"
     }
     
-    private func generateCSVHeader(chartType: ChartType, timeRange: ChartTimeRange, metrics: PerformanceMetrics?, filterNotes: [String]) -> String {
+    private func generateCSVHeader(_ export: ChartExport) -> String {
         var header = CSVExportFormatter.comment("Stockbar Export Report")
-        header += CSVExportFormatter.comment("Chart Type: \(chartType.title)")
-        header += CSVExportFormatter.comment("Time Range: \(timeRange.description)")
+        header += CSVExportFormatter.comment("Chart Type: \(export.chartType.title)")
+        header += CSVExportFormatter.comment("Time Range: \(export.timeRange.description)")
         header += CSVExportFormatter.comment("Generated: \(CSVExportFormatter.isoDate(Date()))")
-        for note in filterNotes {
+        for note in export.filterNotes {
             header += CSVExportFormatter.comment("Filter: \(note)")
         }
         
-        if let metrics = metrics {
+        if let metrics = export.metrics {
             header += CSVExportFormatter.comment("")
             header += CSVExportFormatter.comment("Performance Summary:")
             header += CSVExportFormatter.comment("Total Return: \(metrics.formattedTotalReturn)")

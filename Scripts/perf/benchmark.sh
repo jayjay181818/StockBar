@@ -229,7 +229,11 @@ measure_refresh() {
   "$proc_usage" "$app_pid" --interval 5 --duration "$window_s" --series "$results/refresh-$run-series.txt" \
     >"$work/refresh.txt"
   wait_for_log "Benchmark refresh: pass $refresh_passes of $refresh_passes finished" 60 >/dev/null
-  passes="$(tail -n "+$((log_start + 1))" "$app_log" | grep -c "Refresh completed: " || true)"
+  # Count only this launch's benchmark driver messages, never background refreshes.
+  passes="$(awk -v start="$log_start" -v total="$refresh_passes" '
+    NR > start && $0 ~ "Benchmark refresh: pass [0-9]+ of " total " finished" { count++ }
+    END { print count + 0 }
+  ' "$app_log")"
   /usr/bin/heap -s "$app_pid" >"$work/heap-refresh.txt" 2>&1 || true
   head -n 60 "$work/heap-refresh.txt" >"$results/refresh-$run-heap.txt"
   "$python_bin" - "$work/refresh.txt" "$window_s" "$passes" "$heap_before" "$(heap_allocated_mb "$work/heap-refresh.txt")" \
@@ -351,7 +355,7 @@ order = [
     "refresh_footprint_mb_median", "refresh_heap_growth_mb", "refresh_unsupported",
 ]
 values = {}
-for prefix in ("run", "helper"):
+for prefix in ("run", "helper", "refresh"):
     for index in range(1, runs + 1):
         try:
             lines = open(f"{work}/{prefix}-{index}.txt").read().splitlines()

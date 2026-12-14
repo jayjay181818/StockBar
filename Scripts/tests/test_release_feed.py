@@ -253,6 +253,15 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(feed.superseded(['testing-360.3'], [item('370', channel='stable')], 'testing'),
                          ['testing-360.3'])
 
+    def test_cleanup_preserves_gaps_and_in_flight_uploads_above_the_retained_range(self):
+        testing = [item('395.12'), item('395.9'), item('395', channel='stable')]
+        tags = ['testing-394.15', 'testing-395.09', 'testing-395.10', 'testing-395.13', 'testing-396.1']
+        self.assertEqual(feed.superseded(tags, testing, 'testing'), ['testing-394.15'])
+        self.assertEqual(feed.superseded(tags, [testing[-1]], 'testing'), ['testing-394.15'])
+        experimental = [item('395.0.9', channel='experimental')]
+        tags = ['experimental-395.0.8', 'experimental-395.0.9', 'experimental-395.0.10', 'experimental-395.1.0']
+        self.assertEqual(feed.superseded(tags, experimental, 'experimental'), ['experimental-395.0.8'])
+
     def test_superseded_refuses_a_feed_that_is_not_the_channels_own(self):
         testing = [item('360.3'), item('360', channel='stable')]
         experimental = [item('360.2.4', channel='experimental')]
@@ -351,6 +360,28 @@ class CommandTests(unittest.TestCase):
             return self.run_command('superseded', '--appcast', self.root / 'appcast.xml', '--channel', channel)
         finally:
             sys.stdin = stdin
+
+    def test_late_testing_and_identical_uploads_preserve_the_signed_bytes(self):
+        path = self.root / 'appcast.xml'
+        original = feed.render_feed([item('395', channel='stable')], 'https://example.org')
+        original += '<!-- signing fixture -->\n'
+        path.write_text(original)
+        self.assertEqual(self.add('394.15', 'testing'), (0, 'superseded\n', ''))
+        self.assertEqual(path.read_text(), original)
+        self.assertEqual(self.add('395', 'stable'), (0, 'unchanged\n', ''))
+        self.assertEqual(path.read_text(), original)
+        self.assertEqual(self.add('395', 'stable', 'New notes'), (0, 'updated\n', ''))
+        self.assertEqual(feed.read_feed(path)[0].notes, 'New notes')
+
+    def test_a_late_build_does_not_make_a_broken_feed_a_success(self):
+        path = self.root / 'appcast.xml'
+        for xml in ('<rss><channel/></rss>', '<other/>',
+                    feed.render_feed([item('395', channel='stable', signature='invalid')], 'https://example.org')):
+            with self.subTest(xml=xml):
+                path.write_text(xml)
+                self.assertEqual(self.add('394.15', 'testing')[0], 1)
+                self.assertEqual(self.superseded('testing', 'testing-394.15\n')[:2], (1, ''))
+                self.assertEqual(path.read_text(), xml)
 
     def test_add_then_superseded_names_the_builds_to_remove(self):
         self.assertEqual(self.add('360', 'stable')[0], 0)

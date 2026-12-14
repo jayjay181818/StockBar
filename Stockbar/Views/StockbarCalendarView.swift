@@ -104,40 +104,7 @@ struct StockbarCalendarView: View {
         case .none:
             loading("Asking for your holdings' dates…")
         case .folync:
-            switch model.folync.phase {
-            case .idle, .loading:
-                loading("Asking Folync for your dividends…")
-            case .needsFolync:
-                StockbarIncomeMessage(
-                    systemImage: "calendar",
-                    title: "Calendar needs a Folync portfolio",
-                    message: "With Folync connected, this page shows the dividends Folync records for your holdings. "
-                        + "Your Folync portfolio isn't loaded yet, so there is nothing to show here."
-                )
-            case .unreachable:
-                StockbarIncomeMessage(
-                    systemImage: "exclamationmark.triangle", tint: .orange,
-                    title: "Couldn't reach Folync",
-                    message: "Folync didn't answer, and nothing is saved for your dividends yet. "
-                        + "This page fills in once Folync answers.",
-                    action: ("Try now", { model.refresh(inputs) })
-                )
-            case .unavailable:
-                StockbarIncomeMessage(
-                    systemImage: "questionmark.circle",
-                    title: "Dividends aren't available from this Folync server",
-                    message: "This Folync server doesn't provide dividend records, or isn't ready to yet."
-                )
-            case .switchedOff:
-                StockbarIncomeMessage(
-                    systemImage: "pause.circle",
-                    title: "Dividends are switched off",
-                    message: "Folync isn't connected, or dividends are switched off for this connection. "
-                        + "Check Settings → Connections → Folync."
-                )
-            case .loaded, .saved:
-                calendar(rows, inputs: inputs, proxy: proxy)
-            }
+            folyncContent(rows, inputs: inputs, proxy: proxy)
         case .local:
             switch model.local.phase {
             case .idle, .loading:
@@ -158,6 +125,44 @@ struct StockbarCalendarView: View {
             case .loaded:
                 calendar(rows, inputs: inputs, proxy: proxy)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func folyncContent(_ rows: CalendarRows, inputs: StockbarCalendarInputs, proxy: ScrollViewProxy) -> some View {
+        switch model.folync.phase {
+        case .idle, .loading:
+            loading("Asking Folync for your dividends…")
+        case .needsFolync:
+            StockbarIncomeMessage(
+                systemImage: "calendar",
+                title: "Calendar needs a Folync portfolio",
+                message: "With Folync connected, this page shows the dividends Folync records for your holdings. "
+                    + "Your Folync portfolio isn't loaded yet, so there is nothing to show here."
+            )
+        case .unreachable:
+            StockbarIncomeMessage(
+                systemImage: "exclamationmark.triangle", tint: .orange,
+                title: "Couldn't reach Folync",
+                message: "Folync didn't answer, and nothing is saved for your dividends yet. "
+                    + "This page fills in once Folync answers.",
+                action: ("Try now", { model.refresh(inputs) })
+            )
+        case .unavailable:
+            StockbarIncomeMessage(
+                systemImage: "questionmark.circle",
+                title: "Dividends aren't available from this Folync server",
+                message: "This Folync server doesn't provide dividend records, or isn't ready to yet."
+            )
+        case .switchedOff:
+            StockbarIncomeMessage(
+                systemImage: "pause.circle",
+                title: "Dividends are switched off",
+                message: "Folync isn't connected, or dividends are switched off for this connection. "
+                    + "Check Settings → Connections → Folync."
+            )
+        case .loaded, .saved:
+            calendar(rows, inputs: inputs, proxy: proxy)
         }
     }
 
