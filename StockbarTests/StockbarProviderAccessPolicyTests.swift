@@ -372,6 +372,10 @@ final class StockbarProviderAccessPolicyTests: XCTestCase {
 
         await converter.refreshRatesFromConfiguredSource(force: true)
 
+        XCTAssertFalse(converter.isRefreshing)
+        guard case .failed(_, let detail) = converter.refreshOutcome else { return XCTFail("Expected a blocked refresh") }
+        XCTAssertTrue(detail.contains("disabled"))
+        XCTAssertFalse(detail.contains("Folync"))
         XCTAssertEqual(observer.value, 0)
     }
 }

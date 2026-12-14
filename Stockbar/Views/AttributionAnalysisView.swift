@@ -84,20 +84,20 @@ struct AttributionAnalysisView: View {
 
             Spacer()
 
-            Button(action: {
+            Button {
                 Task {
                     await loadAttributionData()
                 }
-            }) {
+            } label: {
                 Image(systemName: "arrow.clockwise")
             }
             .buttonStyle(.borderless)
             .help("Recalculate attribution")
             .accessibilityLabel("Recalculate attribution")
 
-            Button(action: {
+            Button {
                 dismiss()
-            }) {
+            } label: {
                 Image(systemName: "xmark.circle.fill")
                     .foregroundColor(.secondary)
             }
@@ -467,7 +467,7 @@ struct AttributionAnalysisView: View {
             startDate: startDate,
             endDate: endDate,
             historicalSnapshots: historicalSnapshots,
-            cashFlows: [] // TODO: Add cash flow tracking in future version
+            cashFlows: [] // This calculation excludes external cash flows.
         )
 
         await MainActor.run {

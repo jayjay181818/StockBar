@@ -182,6 +182,18 @@ struct StockbarAcceptanceRuntime: Sendable {
         guard runID.range(of: #"^[A-Za-z0-9][A-Za-z0-9-]{7,63}$"#, options: .regularExpression) != nil else {
             throw StockbarAcceptanceRuntimeError.invalidRunID
         }
+        let root = try validatedRoot(rootValue, runID: runID, fileManager: fileManager)
+
+        return Self(
+            root: root,
+            runID: runID,
+            folyncKeychainService: "\(productionFolyncKeychainService).acceptance.\(runID)",
+            liveProviderRequestsAllowed: false,
+            loopbackFolyncAllowed: true
+        )
+    }
+
+    private static func validatedRoot(_ rootValue: String, runID: String, fileManager: FileManager) throws -> URL {
         guard rootValue.hasPrefix("/") else {
             throw StockbarAcceptanceRuntimeError.unsafeRoot
         }
@@ -213,14 +225,7 @@ struct StockbarAcceptanceRuntime: Sendable {
                 }
             }
         }
-
-        return Self(
-            root: root,
-            runID: runID,
-            folyncKeychainService: "\(productionFolyncKeychainService).acceptance.\(runID)",
-            liveProviderRequestsAllowed: false,
-            loopbackFolyncAllowed: true
-        )
+        return root
     }
 
     static func resolveCurrent(

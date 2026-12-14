@@ -8,8 +8,8 @@
 
 import Combine
 import Foundation
-import Observation
 import Network
+import Observation
 
 @MainActor
 @Observable

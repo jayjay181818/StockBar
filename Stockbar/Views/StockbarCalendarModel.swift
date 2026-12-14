@@ -429,8 +429,15 @@ final class StockbarNextUpModel {
     private let timeZone: TimeZone
     private var task: Task<Void, Never>?
     private var generation = 0
+
+    private struct ReadKey: Equatable {
+        let inputs: StockbarCalendarInputs
+        let currency: String
+        let day: FolyncLedgerDay
+    }
+
     /// What the last reload was for, so a quote update alone reads nothing again.
-    @ObservationIgnored private var lastRead: (inputs: StockbarCalendarInputs, currency: String, day: FolyncLedgerDay)?
+    @ObservationIgnored private var lastRead: ReadKey?
 
     init(dividends: any StockbarSavedDividendsReading = FolyncSupplementalCoordinator.shared,
          events: any InstrumentEventsSavedReading = InstrumentEventsService.shared,
@@ -450,7 +457,7 @@ final class StockbarNextUpModel {
         generation += 1
         let generation = generation
         let today = FolyncLedgerDay(now(), in: timeZone)
-        lastRead = (inputs, currency, today)
+        lastRead = ReadKey(inputs: inputs, currency: currency, day: today)
         let dividends = dividends
         let events = events
         task = Task { [weak self] in
@@ -469,15 +476,15 @@ final class StockbarNextUpModel {
     func reloadIfChanged(_ inputs: StockbarCalendarInputs, currency: String,
                          convert: @escaping @MainActor (Double, String) -> Double?) {
         let today = FolyncLedgerDay(now(), in: timeZone)
-        if let lastRead, lastRead.inputs == inputs, lastRead.currency == currency, lastRead.day == today { return }
+        if lastRead == ReadKey(inputs: inputs, currency: currency, day: today) { return }
         reload(inputs, currency: currency, convert: convert)
     }
 
     /// "Next up" from saved data, for `today`.
     static func read(_ inputs: StockbarCalendarInputs, today: FolyncLedgerDay, currency: String,
                      convert: @MainActor (Double, String) -> Double?,
-                     dividends: any StockbarSavedDividendsReading,
-                     events: any InstrumentEventsSavedReading) async -> [CalendarRow] {
+                     dividends: any StockbarSavedDividendsReading = FolyncSupplementalCoordinator.shared,
+                     events: any InstrumentEventsSavedReading = InstrumentEventsService.shared) async -> [CalendarRow] {
         let upcoming = await savedUpcomingRows(inputs, today: today, currency: currency, convert: convert,
                                                dividends: dividends, events: events)
         return CalendarFigures.nextUp(upcoming, today: today)
@@ -488,8 +495,8 @@ final class StockbarNextUpModel {
     /// no request. Reminders plan from these.
     static func savedUpcomingRows(_ inputs: StockbarCalendarInputs, today: FolyncLedgerDay, currency: String,
                                   convert: @MainActor (Double, String) -> Double?,
-                                  dividends: any StockbarSavedDividendsReading,
-                                  events: any InstrumentEventsSavedReading) async -> [CalendarRow] {
+                                  dividends: any StockbarSavedDividendsReading = FolyncSupplementalCoordinator.shared,
+                                  events: any InstrumentEventsSavedReading = InstrumentEventsService.shared) async -> [CalendarRow] {
         var dividendRows = CalendarRows.empty
         var answers: [String: InstrumentEvents] = [:]
         if inputs.isFolyncEnabled {

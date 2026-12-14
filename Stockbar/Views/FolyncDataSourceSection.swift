@@ -1,16 +1,62 @@
 import SwiftUI
 
+/// Only a preview made with the current connection and portfolio can be saved.
+/// The draft never writes to the saved connection or to Keychain.
+struct FolyncSetupDraft {
+    var endpoint = "" {
+        didSet {
+            guard endpoint != oldValue else { return }
+            // A pasted token must never follow an edit to a different server.
+            token = ""
+            resetTest()
+        }
+    }
+    var token = "" {
+        didSet { if token != oldValue { resetTest() } }
+    }
+    var selectedScope = "all" {
+        didSet {
+            if selectedScope != oldValue { clearPreview() }
+        }
+    }
+    private(set) var portfolios: [FolyncPortfolio] = []
+    private(set) var preview: FolyncPortfolioSnapshot?
+    var error: String?
+
+    var canPreview: Bool { portfolios.contains { $0.id == selectedScope } }
+    var canActivate: Bool { canPreview && preview?.scope.id == selectedScope }
+
+    mutating func resetTest() {
+        portfolios = []
+        clearPreview()
+    }
+
+    mutating func tested(_ choices: [FolyncPortfolio]) {
+        resetTest()
+        portfolios = choices
+        if !canPreview { selectedScope = choices.first?.id ?? "all" }
+        if choices.isEmpty { error = "Folync returned no portfolios. Check access on the server." }
+    }
+
+    mutating func clearPreview() {
+        preview = nil
+        error = nil
+    }
+
+    mutating func acceptPreview(_ snapshot: FolyncPortfolioSnapshot) {
+        clearPreview()
+        guard canPreview, snapshot.scope.id == selectedScope else { return }
+        preview = snapshot
+    }
+}
+
 @MainActor
 struct FolyncDataSourceSection: View {
     let dataModel: DataModel
-    @State private var endpoint = ""
-    @State private var token = ""
+    @State private var draft = FolyncSetupDraft()
     @State private var hasStoredToken = false
     @State private var isCheckingStoredToken = false
     @State private var didLoadStoredSettings = false
-    @State private var portfolios: [FolyncPortfolio] = []
-    @State private var selectedScope = "all"
-    @State private var preview: FolyncPortfolioSnapshot?
     @State private var supplemental = FolyncSupplementalSettings.disabled
     @State private var isWorking = false
     @State private var confirmingDisable = false
@@ -18,7 +64,6 @@ struct FolyncDataSourceSection: View {
     /// Per-holding menu-bar choices, read once. Decoding the stored JSON
     /// inside each row's binding ran it for every holding on every render.
     @State private var overlays: [String: FolyncHoldingOverlay] = [:]
-    @State private var statusMessage: String?
     @State private var manualRefreshInProgress = false
     @State private var announcementPolicy = FolyncStatusAnnouncementPolicy()
     private let accessibilityAnnouncer = FolyncStatusAccessibilityAnnouncer.live
@@ -26,14 +71,14 @@ struct FolyncDataSourceSection: View {
     var body: some View {
         StockbarSettingsSection(
             "Folync Portfolio Source",
-            subtitle: "Read-only authoritative holdings, valuation, cash, P/L, and freshness.",
+            subtitle: "Use Folync’s read-only figures and keep your local holdings and broker links.",
             separatesRows: false
         ) {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                 GridRow {
                     Text("HTTPS URL:")
                         .foregroundStyle(.secondary)
-                    TextField("https://folync.example.com", text: $endpoint)
+                    TextField("https://folync.example.com", text: $draft.endpoint)
                         .textFieldStyle(.roundedBorder)
                         // Otherwise VoiceOver reads the example address as the field's name.
                         .accessibilityLabel("Folync HTTPS URL")
@@ -41,16 +86,16 @@ struct FolyncDataSourceSection: View {
                 GridRow {
                     Text("Client token:")
                         .foregroundStyle(.secondary)
-                    SecureField(tokenPlaceholder, text: $token)
+                    SecureField(tokenPlaceholder, text: $draft.token)
                         .textFieldStyle(.roundedBorder)
                         .accessibilityLabel("Folync client token")
                 }
-                if !portfolios.isEmpty {
+                if !draft.portfolios.isEmpty {
                     GridRow {
                         Text("Portfolio:")
                             .foregroundStyle(.secondary)
-                        Picker("Portfolio", selection: $selectedScope) {
-                            ForEach(portfolios) { portfolio in
+                        Picker("Portfolio", selection: $draft.selectedScope) {
+                            ForEach(draft.portfolios) { portfolio in
                                 Text(portfolio.name).tag(portfolio.id)
                             }
                         }
@@ -58,87 +103,14 @@ struct FolyncDataSourceSection: View {
                     }
                 }
             }
+            .disabled(isWorking)
 
-            // One row that wraps at the minimum window size.
-            StockbarWrappingRow(spacing: 6) {
-                Button("Test Connection") { testConnection() }
-                    .disabled(isWorking || !canSubmitConnectionRequest)
-                Button("Preview") { loadPreview() }
-                    .disabled(isWorking || !canSubmitConnectionRequest || portfolios.isEmpty)
-                Button("Activate Folync") { activate() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isWorking || !canSubmitConnectionRequest || preview?.scope.id != selectedScope)
-                    .help(preview?.scope.id == selectedScope
-                          ? "Show this Folync portfolio in Stockbar"
-                          : "Preview the selected portfolio first")
-                if dataModel.isFolyncEnabled {
-                    Button("Refresh Now") { refreshNow() }
-                    .disabled(isWorking)
-                    Button(dataModel.isFolyncPortfolioActive ? "Use Local Portfolio…" : "Disable Folync…") {
-                        confirmingDisable = true
-                    }
-                    .disabled(isWorking)
-                    .confirmationDialog(
-                        dataModel.isFolyncPortfolioActive ? "Switch back to the local portfolio?" : "Disable Folync?",
-                        isPresented: $confirmingDisable,
-                        titleVisibility: .visible
-                    ) {
-                        Button(dataModel.isFolyncPortfolioActive ? "Use Local Portfolio" : "Disable Folync", role: .destructive) {
-                            dataModel.deactivateFolyncPortfolio()
-                            showStatus("Folync has been disabled.")
-                        }
-                        Button("Cancel", role: .cancel) {}
-                    } message: {
-                        Text("Stockbar stops showing Folync's holdings and figures and goes back to the holdings entered here. The saved address and token are kept, so you can activate it again.")
-                    }
-                }
-                if hasStoredToken {
-                    Button("Remove Token…") { confirmingTokenRemoval = true }
-                        .disabled(isWorking)
-                        .confirmationDialog(
-                            "Remove the Folync token?",
-                            isPresented: $confirmingTokenRemoval,
-                            titleVisibility: .visible
-                        ) {
-                            Button("Remove Token", role: .destructive) { removeToken() }
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            Text("Stockbar stops using Folync and deletes the token from the Keychain. The saved address is kept.")
-                        }
-                }
-                if isWorking {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel("Folync request in progress")
-                }
-            }
+            setupActions
+            setupFeedback
 
-            if let setupHint, !dataModel.isFolyncEnabled {
-                Text(setupHint)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            if dataModel.isFolyncEnabled,
-               let schedule = FolyncScheduleText.line(lastChecked: dataModel.folyncLastCheckedAt,
-                                                      next: dataModel.folyncNextCheckAt) {
-                Text(schedule)
-                    .font(.callout)
-                    .monospacedDigit()
-            }
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(displayedStatusMessage)
-                    .font(.caption)
-                    .foregroundStyle(statusColor)
-                    .accessibilityLabel("Folync status")
-                    .accessibilityValue(Text(displayedStatusMessage))
-                    .accessibilityAddTraits(.updatesFrequently)
-                    .accessibilityIdentifier("folync-connection-status")
-                if dataModel.isFolyncEnabled {
-                    Text("Checks five seconds after each minute, with one follow-up if the broker sync is still pending.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+            if dataModel.isFolyncEnabled || hasStoredToken {
+                Divider()
+                savedConnection
             }
 
             if dataModel.isFolyncEnabled {
@@ -146,11 +118,13 @@ struct FolyncDataSourceSection: View {
                 VStack(alignment: .leading, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("What Stockbar reads from Folync").font(.subheadline).fontWeight(.semibold)
-                        Text("Portfolio pages are fetched when you open them, not on a timer. With a reminder switched on in Alerts, dividend dates are also fetched once a day.")
+                        Text("Portfolio pages load when opened. Dividend reminders also check dates daily.")
+                            .fixedSize(horizontal: false, vertical: true)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Text("Each enabled chart, benchmark or exchange-rate category uses Folync’s cached data. Existing Stockbar history is retained and becomes active again when a route is disabled.")
+                    Text("Switch off charts, benchmarks or exchange rates to use local data again.")
+                        .fixedSize(horizontal: false, vertical: true)
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
@@ -181,7 +155,8 @@ struct FolyncDataSourceSection: View {
                         .toggleStyle(.checkbox)
                         .padding(.top, 6)
 
-                    Text("Stockbar-only watchlist symbols remain on the local provider. Folync responses are cached separately and never replace Core Data chart history.")
+                    Text("Your local watchlist keeps its own provider. Folync’s cache stays separate from local chart history.")
+                        .fixedSize(horizontal: false, vertical: true)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     if let capabilities = dataModel.folyncCapabilities {
@@ -190,16 +165,6 @@ struct FolyncDataSourceSection: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-            }
-
-            if let preview {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Preview: \(preview.scope.name)").fontWeight(.semibold)
-                    Text("\(preview.displayHoldings.count) holdings · \(formatted(preview.totalValue)) · \(preview.freshness.status)")
-                    Text("Activation preserves the existing local portfolio and broker links; Folync values remain read-only.")
-                        .foregroundStyle(.secondary)
-                }
-                .font(.caption)
             }
 
             if let snapshot = dataModel.folyncPortfolioSnapshot, !snapshot.displayHoldings.isEmpty {
@@ -214,15 +179,13 @@ struct FolyncDataSourceSection: View {
                 }
             }
         } accessory: {
-            statusPill
+            statusPill.font(.callout.weight(.semibold)).fixedSize()
         }
         .onAppear(perform: loadStoredSettings)
         .onAppear { overlays = dataModel.folyncSessionDependencies.overlayStore.load() }
-        .onChange(of: selectedScope) { _, _ in preview = nil }
         .onChange(of: dataModel.folyncConnectionState) { _, newState in
             // Background checks only; a manual refresh announces its own result.
             guard !manualRefreshInProgress,
-                  statusMessage == nil,
                   dataModel.isFolyncEnabled,
                   let message = announcementPolicy.announcement(for: newState) else { return }
             accessibilityAnnouncer.announce(message)
@@ -232,35 +195,150 @@ struct FolyncDataSourceSection: View {
     /// Where a checkbox's title starts, so a detail line sits under the name.
     private static let checkboxLabelInset: CGFloat = 20
 
-    /// Active, or enabled but not showing Folync's portfolio, as a pill at
-    /// the card's top right.
+    private var setupActions: some View {
+        StockbarWrappingRow(spacing: 8) {
+            Button("Test Connection") { testConnection() }
+                .disabled(!canSubmitConnectionRequest)
+            Button("Preview") { loadPreview() }
+                .disabled(!canSubmitConnectionRequest || !draft.canPreview)
+            Button("Save & Activate") { activate() }
+                .buttonStyle(.borderedProminent)
+                .disabled(!canSubmitConnectionRequest || !draft.canActivate)
+                .help(draft.canActivate ? "Save this connection and use the previewed portfolio" : "Preview the selected portfolio first")
+            if isWorking {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Folync request in progress")
+            }
+        }
+        .disabled(isWorking)
+    }
+
+    private var setupFeedback: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if draft.canPreview {
+                Label {
+                    Text("Connection tested")
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+                .fontWeight(.medium)
+            }
+            if let preview = draft.preview {
+                let count = preview.displayHoldings.count
+                Text("Preview · \(preview.scope.name)").fontWeight(.semibold)
+                Text("\(count) \(count == 1 ? "holding" : "holdings") · \(formatted(preview.totalValue)) · \(preview.freshness.status)")
+            }
+            if let error = draft.error {
+                Label {
+                    Text(error)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+            }
+            Text(setupGuidance)
+                .foregroundStyle(.secondary)
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("folync-setup-status")
+    }
+
+    private var setupGuidance: String {
+        if let setupHint { return setupHint }
+        if draft.canActivate { return "Review these figures, then choose Save & Activate to use this portfolio." }
+        if draft.canPreview { return "Choose a portfolio, then click Preview to enable Save & Activate." }
+        if dataModel.isFolyncPortfolioActive, draft.token.isEmpty,
+           draft.endpoint == dataModel.folyncSessionDependencies.settingsStore.load().baseURL {
+            return "To switch portfolios, choose Test Connection and preview another portfolio."
+        }
+        return "Choose Test Connection to load the available portfolios."
+    }
+
+    private var savedConnection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if dataModel.isFolyncEnabled {
+                Text(dataModel.folyncPortfolioSnapshot.map { "Saved connection · " + $0.scope.name } ?? "Saved connection")
+                    .font(.subheadline.weight(.semibold))
+                Text(dataModel.folyncConnectionState.message)
+                    .accessibilityLabel("Folync status")
+                    .accessibilityValue(Text(dataModel.folyncConnectionState.message))
+                    .accessibilityAddTraits(.updatesFrequently)
+                    .accessibilityIdentifier("folync-connection-status")
+                if let schedule = FolyncScheduleText.line(lastChecked: dataModel.folyncLastCheckedAt,
+                                                          next: dataModel.folyncNextCheckAt) {
+                    Text(schedule).monospacedDigit().foregroundStyle(.secondary)
+                }
+                Text("Refresh Now checks the saved connection. It won’t save changes above.")
+                    .foregroundStyle(.secondary)
+            }
+            StockbarWrappingRow(spacing: 6) {
+                if dataModel.isFolyncEnabled {
+                    Button("Refresh Now") { refreshNow() }
+                        .disabled(isWorking)
+                    Button(dataModel.isFolyncPortfolioActive ? "Use Local Portfolio…" : "Disable Folync…") {
+                        confirmingDisable = true
+                    }
+                    .disabled(isWorking)
+                    .confirmationDialog(
+                        dataModel.isFolyncPortfolioActive ? "Switch back to the local portfolio?" : "Disable Folync?",
+                        isPresented: $confirmingDisable,
+                        titleVisibility: .visible
+                    ) {
+                        Button(dataModel.isFolyncPortfolioActive ? "Use Local Portfolio" : "Disable Folync", role: .destructive) {
+                            dataModel.deactivateFolyncPortfolio()
+                            draft.resetTest()
+                            accessibilityAnnouncer.announce("Folync has been disabled.")
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Stockbar stops showing Folync's holdings and figures and goes back to the holdings entered here. The saved address and token are kept, so you can activate it again.")
+                    }
+                }
+                if hasStoredToken {
+                    Button("Remove Token…") { confirmingTokenRemoval = true }
+                        .disabled(isWorking)
+                        .confirmationDialog(
+                            "Remove the Folync token?",
+                            isPresented: $confirmingTokenRemoval,
+                            titleVisibility: .visible
+                        ) {
+                            Button("Remove Token", role: .destructive) { removeToken() }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("Stockbar stops using Folync and deletes the token from the Keychain. The saved address is kept.")
+                        }
+                }
+            }
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     @ViewBuilder
     private var statusPill: some View {
         if dataModel.isFolyncPortfolioActive {
-            Label("Active", systemImage: "checkmark")
-                .font(.callout.weight(.semibold))
+            Label("Portfolio active", systemImage: "checkmark")
                 .foregroundStyle(.green)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 2)
                 .stockbarPill(tint: .green)
         } else if dataModel.isFolyncEnabled {
-            Label("Enabled", systemImage: "exclamationmark.triangle.fill")
-                .font(.callout.weight(.semibold))
+            Label("Portfolio inactive", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 2)
                 .stockbarPill(tint: .orange)
+        } else {
+            Text("Off").foregroundStyle(.secondary).stockbarPill(tint: .secondary)
         }
     }
 
     private var endpointURL: URL? {
-        let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = draft.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let url = URL(string: trimmed) else { return nil }
         return url
     }
 
     private var hasUsableToken: Bool {
-        !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || storedTokenAppliesToEndpoint
+        !draft.token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || storedTokenAppliesToEndpoint
     }
 
     /// The stored token is only reused for the server it was saved for.
@@ -275,7 +353,7 @@ struct FolyncDataSourceSection: View {
     }
 
     private var setupHint: String? {
-        let trimmedEndpoint = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedEndpoint = draft.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedEndpoint.isEmpty {
             return "Enter a Folync HTTPS URL and client token to test the connection."
         }
@@ -288,36 +366,19 @@ struct FolyncDataSourceSection: View {
             return error.localizedDescription
         }
         if !hasUsableToken {
-            if isCheckingStoredToken { return nil }
-            if hasStoredToken { return FolyncCredentialStoreError.savedForAnotherServer.errorDescription }
+            if isCheckingStoredToken { return "Checking Keychain…" }
+            if hasStoredToken { return "Check the server address, then enter the client token for this server." }
             return "Enter a Folync client token to test the connection."
         }
         return nil
-    }
-
-    private var displayedStatusMessage: String {
-        if let statusMessage {
-            return statusMessage
-        }
-        if dataModel.isFolyncEnabled || dataModel.folyncConnectionState != .notConfigured {
-            return dataModel.folyncConnectionState.message
-        }
-        return "Folync has not been tested."
-    }
-
-    private var statusColor: Color {
-        if let statusMessage, statusMessage.hasPrefix("Connected") {
-            return .green
-        }
-        return .secondary
     }
 
     private func loadStoredSettings() {
         guard !didLoadStoredSettings else { return }
         didLoadStoredSettings = true
         let settings = dataModel.folyncSessionDependencies.settingsStore.load()
-        endpoint = settings.baseURL
-        selectedScope = settings.scopeID
+        draft.endpoint = settings.baseURL
+        draft.selectedScope = settings.scopeID
         supplemental = settings.supplemental
         isCheckingStoredToken = true
         Task {
@@ -334,15 +395,13 @@ struct FolyncDataSourceSection: View {
         return isCheckingStoredToken ? "Checking Keychain…" : "Required"
     }
 
-    /// Shows a result of the user's own action and announces it, even when it
-    /// repeats the previous one.
-    private func showStatus(_ message: String?) {
-        statusMessage = message
-        if let message { accessibilityAnnouncer.announce(message) }
+    private func reportSetupError(_ error: Error) {
+        let message = LogRedactor.redact(error.localizedDescription)
+        draft.error = message
+        accessibilityAnnouncer.announce(message)
     }
 
     private func refreshNow() {
-        statusMessage = nil
         isWorking = true
         manualRefreshInProgress = true
         Task {
@@ -356,64 +415,57 @@ struct FolyncDataSourceSection: View {
         }
     }
 
-    func testConnection() {
-        guard let endpointURL else {
-            showStatus(FolyncPortfolioSourceError.invalidEndpoint.errorDescription)
-            return
-        }
+    private func testConnection() {
+        guard !isWorking, canSubmitConnectionRequest, let endpointURL else { return }
+        draft.resetTest()
         isWorking = true
         Task {
             defer { isWorking = false }
             do {
-                let fetchedPortfolios = try await dataModel.testFolyncConnection(baseURL: endpointURL, token: token)
-                if !fetchedPortfolios.contains(where: { $0.id == selectedScope }) {
-                    selectedScope = fetchedPortfolios.first?.id ?? "all"
-                }
-                portfolios = fetchedPortfolios
-                showStatus("Connected. Select a portfolio and preview it before activation.")
+                let choices = try await dataModel.testFolyncConnection(baseURL: endpointURL, token: draft.token)
+                draft.tested(choices)
+                accessibilityAnnouncer.announce(draft.error ?? "Connection tested. \(setupGuidance)")
             } catch {
-                portfolios = []
-                preview = nil
-                showStatus(LogRedactor.redact(error.localizedDescription))
+                reportSetupError(error)
             }
         }
     }
 
     private func loadPreview() {
-        guard let endpointURL else {
-            showStatus(FolyncPortfolioSourceError.invalidEndpoint.errorDescription)
-            return
-        }
+        guard !isWorking, draft.canPreview, canSubmitConnectionRequest, let endpointURL else { return }
+        draft.clearPreview()
         isWorking = true
         Task {
             defer { isWorking = false }
             do {
-                preview = try await dataModel.previewFolyncPortfolio(baseURL: endpointURL, token: token, scopeID: selectedScope)
-                showStatus("Preview loaded. No local holdings were changed.")
+                let snapshot = try await dataModel.previewFolyncPortfolio(
+                    baseURL: endpointURL, token: draft.token, scopeID: draft.selectedScope
+                )
+                draft.acceptPreview(snapshot)
+                accessibilityAnnouncer.announce("Preview loaded. \(setupGuidance)")
             } catch {
-                preview = nil
-                showStatus(LogRedactor.redact(error.localizedDescription))
+                reportSetupError(error)
             }
         }
     }
 
     private func activate() {
-        guard let endpointURL else {
-            showStatus(FolyncPortfolioSourceError.invalidEndpoint.errorDescription)
-            return
-        }
+        guard !isWorking, draft.canActivate, canSubmitConnectionRequest, let endpointURL else { return }
+        draft.error = nil
         isWorking = true
         Task {
             defer { isWorking = false }
             do {
-                try await dataModel.activateFolyncPortfolio(baseURL: endpointURL, token: token, scopeID: selectedScope)
+                try await dataModel.activateFolyncPortfolio(
+                    baseURL: endpointURL, token: draft.token, scopeID: draft.selectedScope
+                )
                 supplemental = dataModel.folyncSessionDependencies.settingsStore.load().supplemental
                 hasStoredToken = true
-                token = ""
-                statusMessage = nil
-                accessibilityAnnouncer.announce("Folync is active.")
+                draft.token = ""
+                draft.resetTest()
+                accessibilityAnnouncer.announce("Connection saved. Folync is active.")
             } catch {
-                showStatus(LogRedactor.redact(error.localizedDescription))
+                reportSetupError(error)
             }
         }
     }
@@ -425,10 +477,11 @@ struct FolyncDataSourceSection: View {
             do {
                 try await dataModel.removeStoredFolyncToken()
                 hasStoredToken = false
-                token = ""
-                showStatus("The Folync token has been removed.")
+                draft.token = ""
+                draft.resetTest()
+                accessibilityAnnouncer.announce("The Folync token has been removed.")
             } catch {
-                showStatus(LogRedactor.redact(error.localizedDescription))
+                reportSetupError(error)
             }
         }
     }
@@ -482,7 +535,8 @@ struct FolyncDataSourceSection: View {
     }
 
     private func capabilityLabel(for route: FolyncSupplementalRoute) -> String {
-        FolyncRouteSettingsStatus.label(
+        guard dataModel.folyncCapabilities != nil else { return "Availability unknown" }
+        return FolyncRouteSettingsStatus.label(
             for: capability(for: route),
             readyLabel: dataModel.folyncSupplementalStatuses[route]?.label ?? "Ready"
         )
@@ -509,7 +563,7 @@ struct FolyncDataSourceSection: View {
             .disabled(!FolyncRouteSettingsStatus.canChange(isOn: value.wrappedValue, capability: capability))
             .accessibilityLabel(route.settingsAccessibilityLabel)
             Spacer(minLength: 8)
-            Text(FolyncRouteSettingsStatus.label(for: capability))
+            Text(dataModel.folyncCapabilities == nil ? "Availability unknown" : FolyncRouteSettingsStatus.label(for: capability))
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -551,7 +605,7 @@ struct FolyncDataSourceSection: View {
     private func visibilityBinding(_ holding: FolyncHolding) -> Binding<Bool> {
         Binding(
             get: {
-                let key = holding.overlayKey(scopeID: dataModel.folyncPortfolioSnapshot?.scope.id ?? selectedScope)
+                let key = holding.overlayKey(scopeID: dataModel.folyncPortfolioSnapshot?.scope.id ?? draft.selectedScope)
                 return overlays[key]?.showInMenuBar ?? true
             },
             set: {

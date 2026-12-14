@@ -44,29 +44,32 @@ extension HistoricalDataManager {
         await logger.debug("📊 Cached \(portfolioValues.count) historical portfolio values")
     }
 
-    /// Calculates historical portfolio values using historical price data (sync, for background use)
-    func calculateHistoricalPortfolioValues(from startDate: Date, using dataModel: DataModel, useSampling: Bool = false) async -> [ChartDataPoint] {
-        let actualStartDate = startDate
-        
+    private func historicalPriceDays(from startDate: Date) async -> Set<Date> {
         // Get all available historical dates across all symbols with chunked processing
         var allDates = Set<Date>()
         let calendar = Calendar.current
-        
+
         await Task.yield() // Allow UI updates
-        
+
         for (_, snapshots) in priceSnapshots {
-            for snapshot in snapshots where snapshot.timestamp >= actualStartDate {
+            for snapshot in snapshots where snapshot.timestamp >= startDate {
                 // Use start of day to group by date
                 let dayStart = calendar.startOfDay(for: snapshot.timestamp)
                 allDates.insert(dayStart)
             }
-            
+
             // Yield periodically to prevent blocking
             if allDates.count % 100 == 0 {
                 await Task.yield()
             }
         }
-        
+
+        return allDates
+    }
+
+    /// Calculates historical portfolio values using historical price data (sync, for background use)
+    func calculateHistoricalPortfolioValues(from startDate: Date, using dataModel: DataModel, useSampling: Bool = false) async -> [ChartDataPoint] {
+        let allDates = await historicalPriceDays(from: startDate)
         guard !allDates.isEmpty else {
             Task { await logger.debug("📊 No historical price data available for portfolio calculation") }
             return []

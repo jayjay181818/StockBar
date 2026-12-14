@@ -251,23 +251,15 @@ actor SectorAnalysisService {
 
         /// Above this share the sector view says more about the lookup table than the portfolio.
         static let maximumUnclassifiedPercentage: Double = 50.0
-
-        enum ConcentrationRisk: String {
-            case low = "Low"
-            case medium = "Medium"
-            case high = "High"
-
-            var threshold: Double {
-                switch self {
-                case .low: return 25.0
-                case .medium: return 50.0
-                case .high: return 100.0
-                }
-            }
-        }
     }
 
     // MARK: - Sector Allocation Calculation
+
+    private struct SectorTotals {
+        var value: Double
+        var change: Double
+        var positions: [PositionSummary]
+    }
 
     /// Calculate sector allocations from portfolio positions
     /// - Parameters:
@@ -286,7 +278,7 @@ actor SectorAnalysisService {
         guard totalPortfolioValue.isFinite, totalPortfolioValue > 0 else { return [] }
 
         // Group positions by sector
-        var sectorMap: [Sector: (value: Double, change: Double, positions: [PositionSummary])] = [:]
+        var sectorMap: [Sector: SectorTotals] = [:]
 
         for (symbol, value) in validPositions {
             let sector = Sector.forSymbol(symbol)
@@ -307,7 +299,7 @@ actor SectorAnalysisService {
                 existing.positions.append(positionSummary)
                 sectorMap[sector] = existing
             } else {
-                sectorMap[sector] = (value: value, change: change, positions: [positionSummary])
+                sectorMap[sector] = SectorTotals(value: value, change: change, positions: [positionSummary])
             }
         }
 
@@ -451,5 +443,21 @@ actor SectorAnalysisService {
             topHeavySectors: topHeavySectors,
             unclassifiedPercentage: unclassifiedPercentage
         )
+    }
+}
+
+extension SectorAnalysisService.DiversificationAnalysis {
+    enum ConcentrationRisk: String {
+        case low = "Low"
+        case medium = "Medium"
+        case high = "High"
+
+        var threshold: Double {
+            switch self {
+            case .low: return 25.0
+            case .medium: return 50.0
+            case .high: return 100.0
+            }
+        }
     }
 }

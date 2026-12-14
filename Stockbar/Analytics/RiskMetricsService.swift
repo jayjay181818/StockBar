@@ -97,6 +97,12 @@ actor RiskMetricsService {
         )
     }
 
+    struct NormalizedSnapshots {
+        let snapshots: [HistoricalPortfolioSnapshot]
+        let convertedCount: Int
+        let droppedCount: Int
+    }
+
     /// Brings every snapshot's portfolio-level amounts into `targetCurrency`. A snapshot recorded
     /// in another currency has `totalValue`, `totalGains` and `totalCost` converted with `convert`
     /// (which also handles pence); one that cannot be converted (no rate) is dropped and counted,
@@ -106,7 +112,7 @@ actor RiskMetricsService {
         _ snapshots: [HistoricalPortfolioSnapshot],
         to targetCurrency: String,
         convert: (_ amount: Double, _ from: String, _ to: String) -> Double
-    ) -> (snapshots: [HistoricalPortfolioSnapshot], convertedCount: Int, droppedCount: Int) {
+    ) -> NormalizedSnapshots {
         let target = targetCurrency.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         var result: [HistoricalPortfolioSnapshot] = []
         var converted = 0
@@ -130,7 +136,7 @@ actor RiskMetricsService {
                 currency: targetCurrency, portfolioComposition: snapshot.portfolioComposition
             ))
         }
-        return (result, converted, dropped)
+        return NormalizedSnapshots(snapshots: result, convertedCount: converted, droppedCount: dropped)
     }
 
     /// Day-to-day price ratios outside this range are treated as data breaks.
@@ -179,24 +185,7 @@ actor RiskMetricsService {
             if prevHoldings.isEmpty && nowHoldings.isEmpty {
                 periodReturn = (now.totalValue - prev.totalValue) / prev.totalValue
             } else if !prevHoldings.isEmpty && !nowHoldings.isEmpty {
-                var before = 0.0
-                var after = 0.0
-                for position in prevHoldings {
-                    let value = convert(position.valueAtDate, position.currency)
-                    guard value.isFinite, value > 0 else { continue }
-                    var ratio = 1.0
-                    if let current = nowHoldings[position.symbol],
-                       position.priceAtDate.isFinite, position.priceAtDate > 0,
-                       current.priceAtDate.isFinite, current.priceAtDate > 0 {
-                        let change = current.priceAtDate / position.priceAtDate
-                        // A price ratio this extreme is a split or a pence/pound slip in
-                        // the stored price, not performance; hold the holding flat.
-                        if discontinuityRange.contains(change) { ratio = change }
-                    }
-                    before += value
-                    after += value * ratio
-                }
-                if before > 0 { periodReturn = after / before - 1 }
+                periodReturn = revaluedReturn(from: prevHoldings, to: nowHoldings, convert: convert)
             }
             if let periodReturn, periodReturn.isFinite {
                 // Drawdown follows observed prices across gaps. Only adjacent
@@ -211,6 +200,31 @@ actor RiskMetricsService {
             dates: days.map(\.date), values: indexValues, returns: returns,
             currentValue: last.totalValue, sessionCoverage: sessionAnalysis.coverage
         )
+    }
+
+    private nonisolated static func revaluedReturn(
+        from prevHoldings: PositionSnapshots,
+        to nowHoldings: PositionSnapshots,
+        convert: (Double, String) -> Double
+    ) -> Double? {
+        var before = 0.0
+        var after = 0.0
+        for position in prevHoldings {
+            let value = convert(position.valueAtDate, position.currency)
+            guard value.isFinite, value > 0 else { continue }
+            var ratio = 1.0
+            if let current = nowHoldings[position.symbol],
+               position.priceAtDate.isFinite, position.priceAtDate > 0,
+               current.priceAtDate.isFinite, current.priceAtDate > 0 {
+                let change = current.priceAtDate / position.priceAtDate
+                // A price ratio this extreme is a split or a pence/pound slip in
+                // the stored price, not performance; hold the holding flat.
+                if discontinuityRange.contains(change) { ratio = change }
+            }
+            before += value
+            after += value * ratio
+        }
+        return before > 0 ? after / before - 1 : nil
     }
 
     // MARK: - Value at Risk (VaR) Calculation
@@ -556,11 +570,11 @@ actor RiskMetricsService {
             )
         }
         let values = rawValues.filter { $0.isFinite && $0 > 0 }
-        return await computeMetrics(
+        let observations = RiskObservations(
             values: values, dates: nil, returns: calculateReturns(from: values),
-            currentValue: values.last ?? 0, riskFreeRate: riskFreeRate, marketReturns: marketReturns,
-            sessionCoverage: nil
+            currentValue: values.last ?? 0, sessionCoverage: nil
         )
+        return await computeMetrics(observations, riskFreeRate: riskFreeRate, marketReturns: marketReturns)
     }
 
     /// Calculate comprehensive risk metrics from daily closes or a flow-adjusted series.
@@ -573,22 +587,29 @@ actor RiskMetricsService {
             await logger.warning("⚠️ Insufficient portfolio data for risk metrics calculation")
             return nil
         }
-        return await computeMetrics(
+        let observations = RiskObservations(
             values: series.values, dates: series.dates, returns: series.returns,
-            currentValue: series.currentValue, riskFreeRate: riskFreeRate, marketReturns: marketReturns,
-            sessionCoverage: series.sessionCoverage
+            currentValue: series.currentValue, sessionCoverage: series.sessionCoverage
         )
+        return await computeMetrics(observations, riskFreeRate: riskFreeRate, marketReturns: marketReturns)
+    }
+
+    /// Undated observations measure drawdown duration in periods instead of calendar days.
+    private struct RiskObservations {
+        let values: [Double]
+        let dates: [Date]?
+        let returns: [Double]
+        let currentValue: Double
+        let sessionCoverage: TradingSessionCoverage?
     }
 
     private func computeMetrics(
-        values portfolioValues: [Double],
-        dates: [Date]?,
-        returns: [Double],
-        currentValue: Double,
+        _ observations: RiskObservations,
         riskFreeRate: Double,
-        marketReturns: [Double]?,
-        sessionCoverage: TradingSessionCoverage?
+        marketReturns: [Double]?
     ) async -> RiskMetrics? {
+        let returns = observations.returns
+        let currentValue = observations.currentValue
         guard !returns.isEmpty else {
             await logger.warning("⚠️ No valid returns calculated")
             return nil
@@ -607,7 +628,7 @@ actor RiskMetricsService {
             beta = await calculateBeta(portfolioReturns: returns, marketReturns: marketReturns)
         }
 
-        let drawdownResult = await calculateMaxDrawdown(portfolioValues: portfolioValues, dates: dates)
+        let drawdownResult = await calculateMaxDrawdown(portfolioValues: observations.values, dates: observations.dates)
         let maxDrawdown = drawdownResult?.maxDrawdown ?? .nan
         let maxDrawdownDuration = drawdownResult?.duration ?? 0
 
@@ -626,7 +647,7 @@ actor RiskMetricsService {
             downsideDeviation: downsideDeviation,
             sortinoRatio: sortino,
             calculationDate: Date(),
-            sessionCoverage: sessionCoverage
+            sessionCoverage: observations.sessionCoverage
         )
 
         let sharpeText = sharpe.map { String(format: "%.3f", $0) } ?? "n/a"

@@ -8,6 +8,12 @@
 
 import Foundation
 
+struct PortfolioMetrics: Sendable {
+    let gains: Double
+    let value: Double
+    let currency: String
+}
+
 struct DisplayPortfolioSummary {
     let totalValue: Double
     let totalGain: Double
@@ -569,10 +575,10 @@ class PortfolioCalculationService {
         trades: [RealTimeTrade],
         preferredCurrency: String,
         memoryOptimizer: MemoryOptimizedDataModel?
-    ) -> (gains: Double, value: Double, currency: String) {
+    ) -> PortfolioMetrics {
         // The same single pass handles mixed quote currencies even in low-memory mode.
         let summary = localSummary(trades: trades, preferredCurrency: preferredCurrency, dayAt: nil)
-        return (summary.totalGain, summary.totalValue, preferredCurrency)
+        return PortfolioMetrics(gains: summary.totalGain, value: summary.totalValue, currency: preferredCurrency)
     }
 
     private func convertBrokerAmount(_ amount: Double, from sourceCurrency: String, to targetCurrency: String) -> Double {

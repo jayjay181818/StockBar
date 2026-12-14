@@ -53,7 +53,7 @@ class DataModel {
     @ObservationIgnored private var trading212BrokerSyncGeneration = 0
     @ObservationIgnored private var lastTrading212ScheduledReconciliation = Date.distantPast
     @ObservationIgnored private var isTrading212BrokerSyncInProgress = false
-    @ObservationIgnored private var isTrading212HoldingReconciliationInProgress = false
+    @ObservationIgnored private var isTrading212ReconciliationInProgress = false
     /// Bumped whenever the Trading 212 account changes under the app: credentials saved,
     /// replaced or cleared, Trading 212 turned on or off, or another environment or account
     /// type chosen. A request started before a bump stores nothing when it returns.
@@ -750,7 +750,7 @@ class DataModel {
         guard settings.isEnabled, settings.accountType.isSupportedByPublicAPI else { return nil }
         guard ConnectivityMonitor.shared.isConnected else { return "Trading 212 is offline." }
         guard Date() >= trading212NextScheduledAttempt else { return "Trading 212 sync is paused." }
-        guard !isTrading212HoldingReconciliationInProgress else { return "Trading 212 reconciliation is running." }
+        guard !isTrading212ReconciliationInProgress else { return "Trading 212 reconciliation is running." }
         let generation = trading212AccountGeneration
         do {
             let result = try await syncLinkedTrading212Holdings(reason: "manual-refresh")
@@ -854,7 +854,7 @@ class DataModel {
 
             let settings = self.trading212SettingsStore.load()
             let reconciliationInterval = TimeInterval(max(
-                Trading212SyncPolicy.defaultHoldingReconciliationIntervalSeconds,
+                Trading212SyncPolicy.defaultReconciliationIntervalSeconds,
                 settings.holdingReconciliationIntervalSeconds
             ))
             let shouldReconcile = settings.autoReconcileHoldingsEnabled
@@ -981,6 +981,14 @@ class DataModel {
                 skippedReason: "Trading 212 credentials need Keychain approval. Open Settings and run Test Connection or Sync Linked Holdings once."
             )
         }
+        return try await syncTrading212Account(settings: settings, credentials: credentials, reason: reason)
+    }
+
+    private func syncTrading212Account(
+        settings: Trading212StoredSettings,
+        credentials: Trading212AuthConfiguration,
+        reason: String
+    ) async throws -> Trading212BrokerSyncResult {
         let generation = trading212AccountGeneration
         var links = try await trading212BrokerLinkStore.loadSnapshot()
         // Links of another environment or account type belong to another account; only the
@@ -1266,14 +1274,14 @@ class DataModel {
         return result
     }
 
-    func reconcileTrading212Holdings(reason: String = "manual-reconcile") async throws -> Trading212HoldingReconciliationResult {
+    private func trading212ReconciliationBlocked() -> Trading212HoldingReconciliationResult? {
         guard localPortfolioReadyForBroker else {
             return Trading212HoldingReconciliationResult(
                 syncedCount: 0, importedCount: 0, deletedCount: 0, missingCount: 0,
                 brokerOnlyCount: 0, skippedReason: Self.trading212UnreadPortfolioReason
             )
         }
-        guard !isTrading212HoldingReconciliationInProgress else {
+        guard !isTrading212ReconciliationInProgress else {
             return Trading212HoldingReconciliationResult(
                 syncedCount: 0,
                 importedCount: 0,
@@ -1304,8 +1312,13 @@ class DataModel {
                 skippedReason: Self.trading212SkippedForFolyncReason
             )
         }
-        isTrading212HoldingReconciliationInProgress = true
-        defer { isTrading212HoldingReconciliationInProgress = false }
+        return nil
+    }
+
+    func reconcileTrading212Holdings(reason: String = "manual-reconcile") async throws -> Trading212HoldingReconciliationResult {
+        if let skipped = trading212ReconciliationBlocked() { return skipped }
+        isTrading212ReconciliationInProgress = true
+        defer { isTrading212ReconciliationInProgress = false }
 
         let settings = trading212SettingsStore.load()
         guard settings.isEnabled,
@@ -1391,6 +1404,18 @@ class DataModel {
             return result
         }
 
+        return try await applyTrading212Reconciliation(
+            preview: preview, links: links, settings: settings, generation: generation, reason: reason
+        )
+    }
+
+    private func applyTrading212Reconciliation(
+        preview: Trading212ImportPreview,
+        links: BrokerLinkStoreSnapshot,
+        settings: Trading212StoredSettings,
+        generation: Int,
+        reason: String
+    ) async throws -> Trading212HoldingReconciliationResult {
         let syncedAt = trading212Clock()
         let syncPlan = trading212BrokerSyncPlanner.plan(
             existingTrades: realTimeTrades.map(\.trade),
@@ -1768,10 +1793,10 @@ class DataModel {
     }
 
     /// Memory-efficient calculation of portfolio metrics - delegates to PortfolioCalculationService
-    func calculatePortfolioMetricsEfficiently() -> (gains: Double, value: Double, currency: String) {
+    func calculatePortfolioMetricsEfficiently() -> PortfolioMetrics {
         guard let service = portfolioCalculationService else {
             // Fallback if service not initialized yet
-            return (0.0, 0.0, preferredCurrency)
+            return PortfolioMetrics(gains: 0, value: 0, currency: preferredCurrency)
         }
         return service.calculatePortfolioMetricsEfficiently(
             trades: realTimeTrades,
@@ -2661,6 +2686,45 @@ extension RealTimeTrade {
         return lastSnapshot.price
     }
 
+    @MainActor
+    private func updateRetainedQuoteMetadata(_ updatedInfo: inout TradingInfo, from result: StockFetchResult) {
+        updatedInfo.exchangeTimezoneName = result.exchangeTimezoneName ?? updatedInfo.exchangeTimezoneName
+        updatedInfo.shortName = result.shortName ?? updatedInfo.shortName
+
+        // Market state handling: if result provides a state, use it; otherwise infer from current time
+        if let newMarketState = result.marketState?.rawValue {
+            updatedInfo.marketState = newMarketState
+        } else {
+            // When FMP fallback is used (no market state), infer based on current time
+            updatedInfo.marketState = inferMarketState(for: result.providerSymbol ?? self.trade.name)
+        }
+
+        // Also update pre/post market times if available
+        if let preTime = result.preMarketTime {
+            updatedInfo.preMarketTime = preTime
+        }
+        if let postTime = result.postMarketTime {
+            updatedInfo.postMarketTime = postTime
+        }
+    }
+
+    @MainActor
+    private func resolvedPreviousClose(
+        _ previousClose: Double, regularPrice: Double, symbol: String, listing: String
+    ) -> Double {
+        // UK symbols sometimes return previousClose == currentPrice.
+        guard SymbolMetadata.isUKSymbol(listing),
+              regularPrice.isFinite, regularPrice > 0,
+              previousClose.isFinite, previousClose > 0 else { return previousClose }
+        let epsilon = max(0.0001, regularPrice * 0.0001)
+        guard abs(previousClose - regularPrice) <= epsilon,
+              let fallbackPrev = resolvePreviousCloseFromSnapshots(
+                symbol: symbol, listing: listing, referenceDate: Date(), cutoff: regularPrice, epsilon: epsilon
+              ) else { return previousClose }
+        Task { await Logger.shared.info("Resolved prev close from snapshots for \(symbol): \(fallbackPrev)") }
+        return fallbackPrev
+    }
+
     /// Updates the trade with new data from the network service
     /// Returns true if the update was successful (non-NaN data), false if it failed and old data was retained
     @MainActor
@@ -2691,25 +2755,7 @@ extension RealTimeTrade {
                 // stamping a failed attempt as fresh would present a stale price as current.
                 Task { await Logger.shared.info("Retaining last successful data for \(result.symbol)") }
 
-                updatedInfo.exchangeTimezoneName = result.exchangeTimezoneName ?? updatedInfo.exchangeTimezoneName
-                updatedInfo.shortName = result.shortName ?? updatedInfo.shortName
-
-                // Market state handling: if result provides a state, use it; otherwise infer from current time
-                if let newMarketState = result.marketState?.rawValue {
-                    updatedInfo.marketState = newMarketState
-                } else {
-                    // When FMP fallback is used (no market state), infer based on current time
-                    updatedInfo.marketState = inferMarketState(for: result.providerSymbol ?? self.trade.name)
-                }
-
-                // Also update pre/post market times if available
-                if let preTime = result.preMarketTime {
-                    updatedInfo.preMarketTime = preTime
-                }
-                if let postTime = result.postMarketTime {
-                    updatedInfo.postMarketTime = postTime
-                }
-
+                updateRetainedQuoteMetadata(&updatedInfo, from: result)
                 self.realTimeInfo = updatedInfo
                 return false // Indicate failure
             } else {
@@ -2732,23 +2778,9 @@ extension RealTimeTrade {
         // Only update price data if fetch was successful or retainOnFailure is false
         if !isFetchFailure || !retainOnFailure {
             updatedInfo.currentPrice = finalRegularPrice  // Use regular market price for day calculations
-            var resolvedPrevClose = finalPrevClose
-
-            // UK symbols sometimes return previousClose == currentPrice; fall back to prior-day snapshot if available.
-            if SymbolMetadata.isUKSymbol(listing),
-               finalRegularPrice.isFinite,
-               finalRegularPrice > 0,
-               resolvedPrevClose.isFinite,
-               resolvedPrevClose > 0 {
-                let epsilon = max(0.0001, finalRegularPrice * 0.0001)
-                if abs(resolvedPrevClose - finalRegularPrice) <= epsilon {
-                    if let fallbackPrev = resolvePreviousCloseFromSnapshots(symbol: symbol, listing: listing, referenceDate: Date(), cutoff: finalRegularPrice, epsilon: epsilon) {
-                        resolvedPrevClose = fallbackPrev
-                        Task { await Logger.shared.info("Resolved prev close from snapshots for \(symbol): \(fallbackPrev)") }
-                    }
-                }
-            }
-
+            let resolvedPrevClose = resolvedPreviousClose(
+                finalPrevClose, regularPrice: finalRegularPrice, symbol: symbol, listing: listing
+            )
             updatedInfo.previousClose = resolvedPrevClose // Use the (potentially adjusted) prev close
             updatedInfo.prevClosePrice = resolvedPrevClose // Also set the field that StockStatusBar reads
             // The 1D baseline is worked out from these as the clock moves. A

@@ -340,7 +340,7 @@ public actor Logger {
                     }
                     let complete = carry[carry.startIndex..<cut]
                     let rest = Data(carry[cut...])
-                    let repaired = String(decoding: complete, as: UTF8.self)
+                    let repaired = complete.utf8StringRepairingInvalidBytes
                         .split(separator: "\n", omittingEmptySubsequences: false)
                         .map { LogRedactor.redact(String($0)) }
                         .joined(separator: "\n")
@@ -350,7 +350,7 @@ public actor Logger {
             }
 
             if !carry.isEmpty {
-                let repaired = LogRedactor.redact(String(decoding: carry, as: UTF8.self))
+                let repaired = LogRedactor.redact(carry.utf8StringRepairingInvalidBytes)
                 try output.write(contentsOf: Data(repaired.utf8))
             }
             try output.synchronize()
@@ -478,7 +478,7 @@ public actor Logger {
 
             var buffer = Data()
             for chunk in chunks.reversed() { buffer.append(chunk) }
-            var lines = String(decoding: buffer, as: UTF8.self)
+            var lines = buffer.utf8StringRepairingInvalidBytes
                 .split(whereSeparator: \.isNewline)
             // Not at the start of the file: the first piece is the tail of a line.
             if position > 0, !lines.isEmpty { lines.removeFirst() }

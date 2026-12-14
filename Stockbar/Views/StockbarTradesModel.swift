@@ -321,10 +321,6 @@ enum StockbarTradesText {
     // MARK: Rows
 
     struct Pill: Equatable {
-        enum Kind: Equatable {
-            case open, partial, closed, other
-        }
-
         let title: String
         let kind: Kind
     }
@@ -507,5 +503,11 @@ enum StockbarTradesText {
         guard let value, value.isFinite else { return nil }
         let digits = abs(value) < 1 ? 2 : 1
         return String(format: "%.\(digits)f%% of average value", value)
+    }
+}
+
+extension StockbarTradesText.Pill {
+    enum Kind: Equatable {
+        case open, partial, closed, other
     }
 }

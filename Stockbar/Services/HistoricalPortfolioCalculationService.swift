@@ -105,12 +105,8 @@ struct HistoricalPortfolioCalculationService: Sendable {
 
             for position in composition.positions {
                 guard let symbolSnapshots = priceSnapshots[position.symbol],
-                      let historicalSnapshot = latestSnapshot(in: symbolSnapshots, onOrBefore: date) else {
-                    continue
-                }
-
-                let price = historicalSnapshot.price
-                guard price.isFinite,
+                      let price = latestSnapshot(in: symbolSnapshots, onOrBefore: date)?.price,
+                      price.isFinite,
                       price > 0,
                       position.units.isFinite,
                       position.units > 0 else {

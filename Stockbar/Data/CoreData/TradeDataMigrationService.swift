@@ -87,7 +87,17 @@ final class TradeDataMigrationService: @unchecked Sendable {
             Task { await logger.info("⏭️ MIGRATION: Trades already migrated, skipping") }
         }
         
-        // Migrate trading info
+        try await migrateAndValidateTradingInfo()
+
+        // Mark migration as completed
+        if !portfolioEstablished && hasNonEmptyLegacyPortfolioTrades(defaults: defaults) {
+            defaults.set(true, forKey: CoreDataPortfolioMigrationSafety.establishedKey)
+        }
+        defaults.set(true, forKey: migrationKey)
+        Task { await logger.info("🎉 MIGRATION: Complete trade data migration successful") }
+    }
+
+    private func migrateAndValidateTradingInfo() async throws {
         do {
             try await migrateTradingInfoFromUserDefaults()
             if try await validateMigration() {
@@ -100,19 +110,12 @@ final class TradeDataMigrationService: @unchecked Sendable {
             Task { await logger.error("❌ MIGRATION: Failed to migrate trading info: \(error)") }
             throw error
         }
-        
+
         if StockbarRuntimeStorage.userDefaults.object(forKey: "tradingInfoData") == nil {
             Task { await logger.info("⏭️ MIGRATION: Trading info already migrated, skipping") }
         }
-        
-        // Mark migration as completed
-        if !portfolioEstablished && hasNonEmptyLegacyPortfolioTrades(defaults: defaults) {
-            defaults.set(true, forKey: CoreDataPortfolioMigrationSafety.establishedKey)
-        }
-        defaults.set(true, forKey: migrationKey)
-        Task { await logger.info("🎉 MIGRATION: Complete trade data migration successful") }
     }
-    
+
     private func migrateTradesFromUserDefaults() async throws {
         Task { await logger.info("🔄 MIGRATION: Migrating trades from UserDefaults") }
 

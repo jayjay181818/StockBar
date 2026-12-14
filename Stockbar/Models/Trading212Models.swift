@@ -195,7 +195,7 @@ enum Trading212SyncPolicy {
     /// `Trading212SettingsStore` to move existing installs off the old cadence.
     static let legacyDefaultIntervalSeconds = 30
 
-    static let defaultHoldingReconciliationIntervalSeconds = 3_600
+    static let defaultReconciliationIntervalSeconds = 3_600
     static let intervalOptionsSeconds = [30, 60, 300, 900, 1_800]
 
     static func clampedIntervalSeconds(_ seconds: Int) -> Int {
@@ -233,7 +233,7 @@ struct Trading212StoredSettings: Equatable {
         deleteMissingLinkedHoldings: false,
         autoReconcileHoldingsEnabled: false,
         autoImportBrokerOnlyHoldings: false,
-        holdingReconciliationIntervalSeconds: Trading212SyncPolicy.defaultHoldingReconciliationIntervalSeconds
+        holdingReconciliationIntervalSeconds: Trading212SyncPolicy.defaultReconciliationIntervalSeconds
     )
 }
 
@@ -348,7 +348,7 @@ struct BrokerAccountIdentity: Equatable {
         accountType: Trading212AccountType,
         accountLabel: String,
         credentialFingerprint: String,
-        apiAccountId: Int64?
+        apiAccountId: Int64? = nil
     ) -> BrokerAccountIdentity {
         let normalizedLabel = accountLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = normalizedLabel.isEmpty ? accountType.displayName : normalizedLabel

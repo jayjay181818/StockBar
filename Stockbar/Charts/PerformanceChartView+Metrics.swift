@@ -5,7 +5,7 @@ import SwiftUI
 extension PerformanceChartView {
     var metricsSection: some View {
         VStack {
-            Button(action: { showingMetrics.toggle() }) {
+            Button { showingMetrics.toggle() } label: {
                 HStack {
                     Text("Performance Metrics")
                     Spacer()

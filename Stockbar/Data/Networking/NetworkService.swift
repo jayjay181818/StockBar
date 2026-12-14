@@ -137,40 +137,33 @@ actor PythonNetworkService: NetworkService {
             throw NetworkError.invalidResponse("Could not convert output to data")
         }
 
-        do {
-            if let errorObj = try JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any],
-               let isError = errorObj["error"] as? Bool,
-               isError,
-               let errorCode = errorObj["error_code"] as? String,
-               let message = errorObj["message"] as? String {
+        // A non-error response is handled by the operation-specific parser.
+        guard let errorObj = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+              errorObj["error"] as? Bool == true,
+              let errorCode = errorObj["error_code"] as? String,
+              let message = errorObj["message"] as? String else { return }
 
-                Task { await logger.warning("Python script returned error: \(errorCode) - \(message)") }
+        Task { await logger.warning("Python script returned error: \(errorCode) - \(message)") }
 
-                switch errorCode {
-                case "RATE_LIMIT":
-                    let retryAfter = errorObj["retry_after"] as? Int
-                    throw NetworkError.rateLimit(retryAfter: retryAfter)
-                case "INVALID_SYMBOL":
-                    let symbol = errorObj["symbol"] as? String ?? "unknown"
-                    throw NetworkError.invalidSymbol(symbol)
-                case "NETWORK_ERROR":
-                    throw NetworkError.networkError(message)
-                case "API_KEY_INVALID":
-                    throw NetworkError.apiKeyInvalid
-                case "API_KEY_RESTRICTED":
-                    throw NetworkError.apiKeyRestricted
-                case "TIMEOUT":
-                    throw NetworkError.timeout(message)
-                case "NO_DATA":
-                    throw NetworkError.noData(message)
-                default:
-                    throw NetworkError.unknownError(message)
-                }
-            }
-        } catch let error as NetworkError {
-            throw error
-        } catch {
-            // Not a JSON error, continue with normal parsing
+        switch errorCode {
+        case "RATE_LIMIT":
+            let retryAfter = errorObj["retry_after"] as? Int
+            throw NetworkError.rateLimit(retryAfter: retryAfter)
+        case "INVALID_SYMBOL":
+            let symbol = errorObj["symbol"] as? String ?? "unknown"
+            throw NetworkError.invalidSymbol(symbol)
+        case "NETWORK_ERROR":
+            throw NetworkError.networkError(message)
+        case "API_KEY_INVALID":
+            throw NetworkError.apiKeyInvalid
+        case "API_KEY_RESTRICTED":
+            throw NetworkError.apiKeyRestricted
+        case "TIMEOUT":
+            throw NetworkError.timeout(message)
+        case "NO_DATA":
+            throw NetworkError.noData(message)
+        default:
+            throw NetworkError.unknownError(message)
         }
     }
 
@@ -178,18 +171,18 @@ actor PythonNetworkService: NetworkService {
         arguments: [String],
         timeoutSeconds: TimeInterval,
         logContext: String
-    ) async throws -> (stdout: Data, stderr: Data, exitCode: Int32) {
+    ) async throws -> PythonProcessResult {
         let result = try await processRunner.run(
             arguments: arguments,
             timeoutSeconds: timeoutSeconds,
             logContext: logContext
         )
         await logProcessDiagnostics(result, context: logContext)
-        return (result.stdout, result.stderr, result.exitCode)
+        return result
     }
 
     private func logProcessDiagnostics(_ result: PythonProcessResult, context: String) async {
-        let diagnostics = String(decoding: result.stderr, as: UTF8.self)
+        let diagnostics = result.stderr.utf8StringRepairingInvalidBytes
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !diagnostics.isEmpty else { return }
 
@@ -340,12 +333,12 @@ actor PythonNetworkService: NetworkService {
         // The process timeout stays as the backstop for a script that hangs outright.
         let timeout = min(300, max(45, 30 + (Double(safeSymbols.count) * 5)))
         let scriptBudget = Int(timeout - 15)
-        let (stdout, _, _) = try await runPythonProcess(
+        let process = try await runPythonProcess(
             arguments: [scriptPath, "--json", "--deadline-seconds", String(scriptBudget)] + safeSymbols,
             timeoutSeconds: timeout,
             logContext: "Quote batch (\(safeSymbols.count) symbols)"
         )
-        let output = String(decoding: stdout, as: UTF8.self)
+        let output = process.stdout.utf8StringRepairingInvalidBytes
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !output.isEmpty else {
             throw NetworkError.noData("Quote process returned no structured output")
@@ -450,89 +443,22 @@ actor PythonNetworkService: NetworkService {
         await logger.debug("Python historical command prepared for \(symbol)")
         
         do {
-            let (outputData, _, exitCode) = try await runPythonProcess(
+            let process = try await runPythonProcess(
                 arguments: arguments,
                 timeoutSeconds: 300,
                 logContext: "Historical fetch for \(symbol)"
             )
 
-            await logger.debug("Python historical process exited \(exitCode) for \(symbol)")
+            await logger.debug("Python historical process exited \(process.exitCode) for \(symbol)")
 
-            guard let output = String(data: outputData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !output.isEmpty else {
+            guard let output = String(data: process.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !output.isEmpty else {
                 await logger.debug("🐍 PYTHON SCRIPT: stdout for \(symbol) is empty.")
                 throw NetworkError.noData("Empty output from historical script for \(symbol)")
             }
             
             await logger.debug("Python historical output received for \(symbol) (\(output.count) chars)")
 
-            // Try to parse as JSON error first
-            do {
-                try parseError(from: output)
-            } catch let error as NetworkError {
-                throw error
-            } catch {
-                // Not a JSON error, continue with normal parsing
-            }
-
-            // Check for FETCH_FAILED
-            if output.contains("FETCH_FAILED") {
-                await logger.debug("Script explicitly reported FETCH_FAILED for historical \(symbol).")
-                throw NetworkError.noData("Script reported FETCH_FAILED for historical \(symbol)")
-            }
-            
-            // Validate JSON structure before parsing
-            guard output.hasPrefix("[") && output.hasSuffix("]") else {
-                await logger.debug("🐍 PYTHON SCRIPT: Invalid JSON structure for \(symbol). Output should start with '[' and end with ']'. First 100 chars: \(String(output.prefix(100)))")
-                throw NetworkError.invalidResponse("Invalid JSON structure from script output")
-            }
-            
-            // Parse JSON array response
-            guard let jsonData = output.data(using: .utf8) else {
-                throw NetworkError.invalidResponse("Could not convert output to data")
-            }
-            
-            do {
-                let historicalArray = try JSONSerialization.jsonObject(with: jsonData, options: []) as? [[String: Any]] ?? []
-                
-                var priceSnapshots: [PriceSnapshot] = []
-                
-                for item in historicalArray {
-                    guard let timestamp = item["timestamp"] as? TimeInterval,
-                          let price = item["price"] as? Double,
-                          let previousClose = item["previousClose"] as? Double,
-                          let symbolValue = item["symbol"] as? String,
-                          timestamp.isFinite, price.isFinite, price > 0,
-                          previousClose.isFinite else {
-                        await logger.warning("Skipping invalid historical data item for \(symbol)")
-                        continue
-                    }
-                    
-                    let snapshot = PriceSnapshot(
-                        timestamp: Date(timeIntervalSince1970: timestamp),
-                        price: price,
-                        previousClose: previousClose,
-                        volume: nil,
-                        symbol: symbolValue
-                    )
-                    priceSnapshots.append(snapshot)
-                }
-                
-                await logger.info("Historical fetch completed for \(symbol): \(priceSnapshots.count) points")
-                
-                // Show sample of parsed data for debugging
-                if !priceSnapshots.isEmpty {
-                    let sortedSnapshots = priceSnapshots.sorted { $0.timestamp < $1.timestamp }
-                    if let first = sortedSnapshots.first, let last = sortedSnapshots.last {
-                        await logger.debug("Historical range for \(symbol): \(dateFormatter.string(from: first.timestamp)) to \(dateFormatter.string(from: last.timestamp))")
-                    }
-                }
-                
-                return priceSnapshots
-            } catch {
-                await logger.debug("Failed to parse JSON from historical script output: \(error.localizedDescription)")
-                await logger.debug("Python historical parse failure output length for \(symbol): \(output.count)")
-                throw NetworkError.invalidResponse("Could not parse JSON from script output: \(error.localizedDescription)")
-            }
+            return try await parseHistoricalOutput(output, for: symbol, dateFormatter: dateFormatter)
         } catch let accessError as ProviderAccessError {
             throw accessError
         } catch let netErr as NetworkError {
@@ -540,6 +466,72 @@ actor PythonNetworkService: NetworkService {
         } catch {
             await logger.debug("Failed to run Python script for historical \(symbol): \(error.localizedDescription)")
             throw NetworkError.scriptExecutionError(error.localizedDescription)
+        }
+    }
+
+    private func parseHistoricalOutput(
+        _ output: String, for symbol: String, dateFormatter: DateFormatter
+    ) async throws -> [PriceSnapshot] {
+        try parseError(from: output)
+
+        // Check for FETCH_FAILED
+        if output.contains("FETCH_FAILED") {
+            await logger.debug("Script explicitly reported FETCH_FAILED for historical \(symbol).")
+            throw NetworkError.noData("Script reported FETCH_FAILED for historical \(symbol)")
+        }
+
+        // Validate JSON structure before parsing
+        guard output.hasPrefix("[") && output.hasSuffix("]") else {
+            await logger.debug("🐍 PYTHON SCRIPT: Invalid JSON structure for \(symbol). Output should start with '[' and end with ']'. First 100 chars: \(String(output.prefix(100)))")
+            throw NetworkError.invalidResponse("Invalid JSON structure from script output")
+        }
+
+        // Parse JSON array response
+        guard let jsonData = output.data(using: .utf8) else {
+            throw NetworkError.invalidResponse("Could not convert output to data")
+        }
+
+        do {
+            let historicalArray = try JSONSerialization.jsonObject(with: jsonData, options: []) as? [[String: Any]] ?? []
+
+            var priceSnapshots: [PriceSnapshot] = []
+
+            for item in historicalArray {
+                guard let timestamp = item["timestamp"] as? TimeInterval,
+                      let price = item["price"] as? Double,
+                      let previousClose = item["previousClose"] as? Double,
+                      let symbolValue = item["symbol"] as? String,
+                      timestamp.isFinite, price.isFinite, price > 0,
+                      previousClose.isFinite else {
+                    await logger.warning("Skipping invalid historical data item for \(symbol)")
+                    continue
+                }
+
+                let snapshot = PriceSnapshot(
+                    timestamp: Date(timeIntervalSince1970: timestamp),
+                    price: price,
+                    previousClose: previousClose,
+                    volume: nil,
+                    symbol: symbolValue
+                )
+                priceSnapshots.append(snapshot)
+            }
+
+            await logger.info("Historical fetch completed for \(symbol): \(priceSnapshots.count) points")
+
+            // Show sample of parsed data for debugging
+            if !priceSnapshots.isEmpty {
+                let sortedSnapshots = priceSnapshots.sorted { $0.timestamp < $1.timestamp }
+                if let first = sortedSnapshots.first, let last = sortedSnapshots.last {
+                    await logger.debug("Historical range for \(symbol): \(dateFormatter.string(from: first.timestamp)) to \(dateFormatter.string(from: last.timestamp))")
+                }
+            }
+
+            return priceSnapshots
+        } catch {
+            await logger.debug("Failed to parse JSON from historical script output: \(error.localizedDescription)")
+            await logger.debug("Python historical parse failure output length for \(symbol): \(output.count)")
+            throw NetworkError.invalidResponse("Could not parse JSON from script output: \(error.localizedDescription)")
         }
     }
 
@@ -561,13 +553,13 @@ actor PythonNetworkService: NetworkService {
         }
         
         do {
-            let (outputData, _, _) = try await runPythonProcess(
+            let process = try await runPythonProcess(
                 arguments: [scriptPath, "--test-key", service],
                 timeoutSeconds: 30,
                 logContext: "Verify API key for \(service)"
             )
             
-            guard let output = String(data: outputData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !output.isEmpty else {
+            guard let output = String(data: process.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !output.isEmpty else {
                 await logger.warning("🔑 VERIFY: stdout is empty.")
                 throw NetworkError.noData("Empty output from verification script")
             }

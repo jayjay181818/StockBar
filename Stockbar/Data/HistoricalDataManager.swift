@@ -36,17 +36,17 @@ class HistoricalDataManager {
     var folyncSupplementalConfigurationRevision: Int = 0
     // Written only in HistoricalDataManager+Folync.swift.
     var folyncSourceStatusBySeries: [String: FolyncSupplementalSourceStatus] = [:]
+    // Written only in HistoricalDataManager+Folync.swift.
     /// Folync portfolio-history requests that have not answered yet. A chart with no data
     /// shows a loading state rather than "no data" while this is above zero.
-    // Written only in HistoricalDataManager+Folync.swift.
     var folyncPortfolioHistoryRequestsInFlight = 0
     /// False until the stored portfolio history has been read at launch.
     private(set) var hasLoadedStoredPortfolioHistory = false
     // Written only in HistoricalDataManager+Folync.swift.
     var folyncCoverageBySeries: [String: String] = [:]
+    // Written only in HistoricalDataManager+Folync.swift.
     /// Folync portfolio series whose last request got no answer from Folync
     /// (see `FolyncRoutedPortfolioResult.unreachable`) with nothing saved to show.
-    // Written only in HistoricalDataManager+Folync.swift.
     var folyncUnreachableSeries: Set<String> = []
     
     // MARK: - Enhanced Portfolio Storage
@@ -781,12 +781,14 @@ class HistoricalDataManager {
                 setFolyncPriceOverlay(
                     snapshots,
                     identity: identity,
-                    requestedSymbol: symbol,
                     status: status,
                     metadata: metadata,
-                    timeRange: timeRange,
-                    customFrom: timeRange == .custom ? startDate : nil,
-                    customTo: timeRange == .custom ? endDate : nil
+                    request: FolyncPriceRequest(
+                        symbol: symbol,
+                        timeRange: timeRange,
+                        customFrom: timeRange == .custom ? startDate : nil,
+                        customTo: timeRange == .custom ? endDate : nil
+                    )
                 )
                 await logger.info("Using \(snapshots.count) non-persisted \(status.label) line-chart points for \(symbol)")
                 return .success
@@ -1078,10 +1080,10 @@ class HistoricalDataManager {
         Task { await logger.info("HistoricalDataManager: Loading historical data...") }
         let migrationService = DataMigrationService.shared // Assuming it's accessible or passed
 
-        // Core Data version where PriceSnapshotEntity and PortfolioSnapshotEntity are considered mastered
-        let coreDataMasterVersion = 3
+        // Core Data became the source of record for price and portfolio snapshots in this version.
+        let coreDataSnapshotVersion = 3
 
-        if migrationService.migrationVersionStored >= coreDataMasterVersion {
+        if migrationService.migrationVersionStored >= coreDataSnapshotVersion {
             let storedVersion = migrationService.migrationVersionStored
             let service = coreDataService
             let invalidations = priceInvalidationCount

@@ -33,6 +33,16 @@ struct RiskAnalyticsView: View {
         case oneYear = "1Y"
         case all = "All"
 
+        var chartTimeRange: ChartTimeRange {
+            switch self {
+            case .oneMonth: .month
+            case .threeMonths: .threeMonths
+            case .sixMonths: .sixMonths
+            case .oneYear: .year
+            case .all: .all
+            }
+        }
+
         var days: Int? {
             switch self {
             case .oneMonth: return 30
@@ -178,6 +188,17 @@ struct RiskAnalyticsView: View {
 
     // MARK: - Calculation Logic
 
+    private func conversionNotice(converted: Int, dropped: Int, currency: String) -> String? {
+        var notices: [String] = []
+        if converted > 0 {
+            notices.append("\(converted) recorded snapshot(s) were in another currency and were converted to \(currency) at today's exchange rate.")
+        }
+        if dropped > 0 {
+            notices.append("\(dropped) snapshot(s) in another currency were left out because no exchange rate is available.")
+        }
+        return notices.isEmpty ? nil : notices.joined(separator: " ")
+    }
+
     private func calculateRiskMetrics() {
         // Two ranges picked quickly run two calculations; only the latest may
         // write its answer, or the slower, older one would overwrite it.
@@ -190,23 +211,8 @@ struct RiskAnalyticsView: View {
                 insufficientDataMessage = nil
             }
 
-            // Convert TimeRange to ChartTimeRange
-            let chartTimeRange: ChartTimeRange
-            switch selectedTimeRange {
-            case .oneMonth:
-                chartTimeRange = .month
-            case .threeMonths:
-                chartTimeRange = .threeMonths
-            case .sixMonths:
-                chartTimeRange = .sixMonths
-            case .oneYear:
-                chartTimeRange = .year
-            case .all:
-                chartTimeRange = .all
-            }
-
             // Get portfolio snapshots from HistoricalDataManager
-            let snapshots = HistoricalDataManager.shared.getHistoricalPortfolioSnapshots(timeRange: chartTimeRange)
+            let snapshots = HistoricalDataManager.shared.getHistoricalPortfolioSnapshots(timeRange: selectedTimeRange.chartTimeRange)
 
             guard !snapshots.isEmpty else {
                 await MainActor.run {
@@ -229,14 +235,8 @@ struct RiskAnalyticsView: View {
                 snapshots, to: preferredCurrency,
                 convert: { converter.convert(amount: $0, from: $1, to: $2) }
             )
-            var notices: [String] = []
-            if normalized.convertedCount > 0 {
-                notices.append("\(normalized.convertedCount) recorded snapshot(s) were in another currency and were converted to \(preferredCurrency) at today's exchange rate.")
-            }
-            if normalized.droppedCount > 0 {
-                notices.append("\(normalized.droppedCount) snapshot(s) in another currency were left out because no exchange rate is available.")
-            }
-            let notice = notices.isEmpty ? nil : notices.joined(separator: " ")
+            let notice = conversionNotice(converted: normalized.convertedCount, dropped: normalized.droppedCount,
+                                          currency: preferredCurrency)
 
             guard let series = RiskMetricsService.flowAdjustedDailySeries(
                 snapshots: normalized.snapshots,
