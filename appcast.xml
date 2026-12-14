@@ -7,6 +7,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.5 (395.2)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-395.2</link>
+      <pubDate>Mon, 14 Dec 2026 17:57:12 +0000</pubDate>
+      <sparkle:version>395.2</sparkle:version>
+      <sparkle:shortVersionString>3.9.5</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 395.2 of Stockbar 3.9.5. Changes since v3.9.5:
+
+- Clarify Folync setup and exchange rates, and harden release publishing</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-395.2/Stockbar-395.2.zip" length="7827241" type="application/octet-stream" sparkle:edSignature="3EooJXZgmZUw3y7seztCxkZ+3+HJyF477g3ED8J8IbrHS6LHjoJbUq1aNat5HKqbUjy52fClwH7b4iNIpnYyDA=="></enclosure>
+    </item>
+    <item>
       <title>3.9.5 (395)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.5</link>
       <pubDate>Mon, 14 Dec 2026 13:11:10 +0000</pubDate>
@@ -179,6 +192,6 @@ The packages Stockbar pins directly and checks at launch (yfinance, pandas, requ
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 27AJso7YxVN5NcmcJgLFAvOy0OwMN+/DpAIihD8B6JUfkXO6RuvDDUKIbl65R3a9GwuH8khEadvZKgDuoyfGDg==
-length: 12831
+edSignature: Te0BekzYUKWvz2dW5mBh73RMuAiY3iQWPwEFo3y14z4JQ2Xsu7gkxAopANjOfWh+UDGh/KPC+B46cxk976uRCw==
+length: 13754
 -->
