@@ -272,13 +272,21 @@ public enum StockbarRuntimeStorage {
         }
     }()
 
-    public static var userDefaults: UserDefaults {
+    /// One object for the whole process, as `UserDefaults.standard` is in a
+    /// normal run. Separate objects for one suite do not pass on a change to
+    /// a key containing a dot, so a view reading such a key would miss a
+    /// change made through another read of the store.
+    public static var userDefaults: UserDefaults { sharedDefaults }
+
+    // A constant, and UserDefaults is documented as thread-safe; the SDK does
+    // not mark it Sendable.
+    nonisolated(unsafe) private static let sharedDefaults: UserDefaults = {
         guard let suiteName = acceptance.defaultsSuiteName else { return .standard }
         guard let defaults = UserDefaults(suiteName: suiteName) else {
             fatalError("Unable to create isolated Stockbar acceptance defaults.")
         }
         return defaults
-    }
+    }()
 
     /// Where the folder normally is, for the rare case the system lookup
     /// returns nothing. The temporary directory used before is emptied by
