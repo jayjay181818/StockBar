@@ -55,12 +55,10 @@ extension HistoricalDataManager {
         await Task.yield() // Allow UI updates
         
         for (_, snapshots) in priceSnapshots {
-            for snapshot in snapshots {
-                if snapshot.timestamp >= actualStartDate {
-                    // Use start of day to group by date
-                    let dayStart = calendar.startOfDay(for: snapshot.timestamp)
-                    allDates.insert(dayStart)
-                }
+            for snapshot in snapshots where snapshot.timestamp >= actualStartDate {
+                // Use start of day to group by date
+                let dayStart = calendar.startOfDay(for: snapshot.timestamp)
+                allDates.insert(dayStart)
             }
             
             // Yield periodically to prevent blocking

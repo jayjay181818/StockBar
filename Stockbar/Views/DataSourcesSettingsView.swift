@@ -332,10 +332,8 @@ struct DataSourcesSettingsView: View {
         if let saved = savedPriority, !saved.isEmpty {
             // Ensure all known sources are present (in case new ones added)
             var merged = saved.filter { allSources.contains($0) }
-            for source in allSources {
-                if !merged.contains(source) {
-                    merged.append(source)
-                }
+            for source in allSources where !merged.contains(source) {
+                merged.append(source)
             }
             dataSourcePriority = merged
         } else {

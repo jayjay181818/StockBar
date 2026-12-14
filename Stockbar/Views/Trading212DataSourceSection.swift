@@ -933,7 +933,6 @@ struct Trading212DataSourceSection: View {
     }
 }
 
-
 /// Which preview rows a "link matched holdings" action would touch.
 struct Trading212LinkSelection {
     let preview: Trading212ImportPreview

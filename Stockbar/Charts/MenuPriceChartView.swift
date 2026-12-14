@@ -21,7 +21,7 @@ struct MenuPopoverMetrics {
     let updatedText: String
     let canEditUnits: Bool
     /// Set while the circuit breaker is suspending automatic updates.
-    var suspensionNotice: String? = nil
+    var suspensionNotice: String?
     var overnight: OvernightQuoteDisplay?
     /// A standalone holding's day figures are measured from its last official
     /// close (`DayChangeBaseline`), so the 1D view shows them, not the 24-hour chart's change.

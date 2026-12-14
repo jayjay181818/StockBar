@@ -317,6 +317,15 @@ final class HistoricalPortfolioCalculationServiceTests: XCTestCase {
 
 @MainActor
 final class DataIntegrityGuardTests: XCTestCase {
+    func testInvalidRetentionCannotProduceABackupDeletionCutoff() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        for days in [Int.min, -1, 0] {
+            XCTAssertNil(BackupService.retentionCutoff(days: days, now: now))
+        }
+        XCTAssertEqual(BackupService.retentionCutoff(days: 30, now: now),
+                       Calendar.current.date(byAdding: .day, value: -30, to: now))
+    }
+
     func testBackupCleanupAlwaysKeepsTheNewestBackups() {
         let now = Date()
         let backups = (0..<8).map { index in

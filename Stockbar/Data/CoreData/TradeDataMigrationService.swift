@@ -225,7 +225,6 @@ final class TradeDataMigrationService: @unchecked Sendable {
         Task { await logger.info("💾 MIGRATION: User data backup saved to \(userDataBackupURL.path)") }
     }
     
-    
     func validateMigration() async throws -> Bool {
         Task { await logger.info("🔍 MIGRATION: Validating migration integrity") }
         
@@ -248,11 +247,9 @@ final class TradeDataMigrationService: @unchecked Sendable {
                 }
                 
                 // Verify each trade exists in Core Data
-                for userDefaultsTrade in userDefaultsTrades {
-                    if !coreDataTrades.contains(where: { $0.name == userDefaultsTrade.name }) {
-                        Task { await logger.error("❌ MIGRATION: Trade \(userDefaultsTrade.name) missing from Core Data") }
-                        return false
-                    }
+                for userDefaultsTrade in userDefaultsTrades where !coreDataTrades.contains(where: { $0.name == userDefaultsTrade.name }) {
+                    Task { await logger.error("❌ MIGRATION: Trade \(userDefaultsTrade.name) missing from Core Data") }
+                    return false
                 }
             } catch {
                 Task { await logger.error("❌ MIGRATION: Failed to validate trades: \(error)") }

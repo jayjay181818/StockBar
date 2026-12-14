@@ -37,7 +37,6 @@ struct TradingData {
             return currentPrice
         }
     }
-    
 }
 
 enum StatusItemAccessibility {
@@ -266,7 +265,6 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
         portfolioActions = PortfolioMenuActions(refresh: refresh, preferences: preferences, quit: quit, openApp: openApp)
     }
     
-    
     func syncSymbolItems(with realTimeTrades: [RealTimeTrade], dataModel: DataModel, isVisible: Bool = true) {
         let desiredKeys = Set(realTimeTrades.map { symbolItemKey(for: $0) })
 
@@ -300,7 +298,6 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
         logSymbolItemState()
     }
     
-
     private func symbolItemKey(for realTimeTrade: RealTimeTrade) -> String {
         (realTimeTrade.sourceIdentity ?? realTimeTrade.trade.name)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -330,7 +327,6 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
             await Logger.shared.debug("MenuBar: Symbol status item state \(summary)")
         }
     }
-    
     
     private func updateMainStatusItem(with trades: [RealTimeTrade]) {
         guard let button = mainStatusItem?.button else { return }
@@ -405,7 +401,6 @@ class StockStatusBar: NSObject, NSPopoverDelegate {
         button.setAccessibilityLabel("Stockbar")
     }
 
-    
     // MARK: - Popover Management
     @objc private func toggleMainPopover(_ sender: NSStatusBarButton) {
         if mainPopover == nil {

@@ -1,5 +1,7 @@
 # Stockbar User Guide
 
+<img src="../Stockbar/Assets.xcassets/Ribbon.appiconset/Ribbon-256.png" alt="Stockbar’s blue and cyan ribbon S" width="96" height="96">
+
 Stockbar tracks a stock portfolio from the macOS menu bar, with a main window for holdings, analysis, alerts and settings.
 
 ## Contents
