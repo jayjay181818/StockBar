@@ -7,6 +7,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.4 (394.11)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-394.11</link>
+      <pubDate>Mon, 14 Dec 2026 11:28:03 +0000</pubDate>
+      <sparkle:version>394.11</sparkle:version>
+      <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 394.11 of Stockbar 3.9.4. Changes since testing-394.7:
+
+- Distinguish Folync credential failures and avoid a second request after failed refresh
+- Dismiss sidebar New badges individually and expire them after fourteen days</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-394.11/Stockbar-394.11.zip" length="9069800" type="application/octet-stream" sparkle:edSignature="+diONvN2Nhpuaf6gR1kq6z9g1hvOQ26xzUbaW9hxmZgHCZFg/1bKhwKLAO5tx1hQnGInwkYE/yuf9oeDeYliAw=="></enclosure>
+    </item>
+    <item>
       <title>3.9.4 (394.7)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-394.7</link>
       <pubDate>Mon, 14 Dec 2026 11:21:34 +0000</pubDate>
@@ -234,6 +248,6 @@ Settings → Menu Bar → **Menu Bar Schedule** has one row each for London shar
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: cb0UZAzOYCx+Tnb5ZF4/aVssQ4LRhoL/6WEEOe036++lvGdTQ+nbgHfzeqYZB5FE7tfMov9DOLjmxB3b06zwDg==
-length: 18101
+edSignature: +FO6VqGv7/uAc9BUmADW3fzQ0srTnlkcIun1EsX/Y9nsQztHcjHLObnpCBlNqzkUlam+XpUnXW/1W+KE3tEdDQ==
+length: 19131
 -->
