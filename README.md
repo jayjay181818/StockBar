@@ -467,7 +467,15 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.9.4 (current) — Reminders and Glass effects
+### 🆕 Version 3.9.5 (current) — Ribbon icon and clearer Folync messages
+
+- The new **Ribbon** icon appears in the Dock and Finder.
+- **New** badges disappear when you visit a section or after 14 days.
+- Folync distinguishes missing tokens, server mismatches and Keychain access problems.
+- Automatic backup cleanup skips deletion when the retention date is invalid.
+- See the [3.9.5 release notes](./Changelogs/release_notes_v3.9.5.md).
+
+### Version 3.9.4 — Reminders and Glass effects
 
 - **Reminders**: optional notifications for dividend and earnings dates on the Calendar, from a new card on the Alerts page. Ex-dividend and earnings reminders arrive on the last weekday before the date, payments on the day, at 09:00.
 - Price alerts and reminders are shown while Stockbar is in front, and a click opens Alerts or Calendar.
@@ -651,6 +659,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: December 9, 2026 · Version 3.9.4</sub>
+<sub>Last updated: December 14, 2026 · Version 3.9.5</sub>
 
 </div>
