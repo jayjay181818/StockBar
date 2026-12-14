@@ -7,6 +7,20 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.4 (394.4.11)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-394.4.11</link>
+      <pubDate>Mon, 14 Dec 2026 10:49:27 +0000</pubDate>
+      <sparkle:version>394.4.11</sparkle:version>
+      <sparkle:shortVersionString>3.9.4</sparkle:shortVersionString>
+      <sparkle:channel>experimental</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Experimental build 394.4.11 of Stockbar 3.9.4. Changes since experimental-394.0.9:
+
+- Record the 3.9.4 lessons in the views and test guidance
+- Use one settings store object in acceptance and test runs</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-394.4.11/Stockbar-394.4.11.zip" length="9058761" type="application/octet-stream" sparkle:edSignature="GktmUkXSJ+fShKHULJgPVpnUDh7wvpFwM4umhKtvY0pj4DEw5FA0/eDxqlCGY/OTOaTJBIaShkBGMRLQWOE4DA=="></enclosure>
+    </item>
+    <item>
       <title>3.9.4 (394.0.9)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-394.0.9</link>
       <pubDate>Sun, 13 Dec 2026 16:50:05 +0000</pubDate>
@@ -168,21 +182,8 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
 - Settings: every tab as Glass cards, at the page's full width (#166)</description>
       <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-382.31.7/Stockbar-382.31.7.zip" length="8600749" type="application/octet-stream" sparkle:edSignature="7rIgMF9H+4SKyf6beAUxXYqIjWxYKYQ+HT70Th7HCOZZD6aG9xZ1YU1B1c5lJ46V5b/+PDo1ZPqrFwQQsrsJAQ=="></enclosure>
     </item>
-    <item>
-      <title>3.8.2 (382.31.6)</title>
-      <link>https://github.com/jayjay181818/StockBar/releases/tag/experimental-382.31.6</link>
-      <pubDate>Thu, 26 Nov 2026 15:33:44 +0000</pubDate>
-      <sparkle:version>382.31.6</sparkle:version>
-      <sparkle:shortVersionString>3.8.2</sparkle:shortVersionString>
-      <sparkle:channel>experimental</sparkle:channel>
-      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown">Experimental build 382.31.6 of Stockbar 3.8.2. Changes since experimental-382.31.5:
-
-- Activity: kind switches that combine, with Interest on its own (#165)</description>
-      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/experimental-382.31.6/Stockbar-382.31.6.zip" length="8629411" type="application/octet-stream" sparkle:edSignature="zWXwVBljDOzhY32bEt0fTGA6mP5ucYdBJajfLu5QJLMOXfHax7euoZdTLwDg53WC7Sll1zvKuyA4YfxXosJcCw=="></enclosure>
-    </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: a65jF8KxycAhAgkqcAAwA+k9UZyoLK4qqzAlQ7cGS0asWkvqN59WtG+rJWgD95qBiByQ6bK/ytSlkf3q95NADg==
-length: 12804
+edSignature: PLkI5H5DGvkTsTkVkZvtD/nskOpPSx9MtrSO/Ar6iq9Cd5laA8GshThq+cMbRKCh89HN5omQzzgQhRbZ5KxVDw==
+length: 12849
 -->
