@@ -24,11 +24,23 @@ struct StockbarMainView: View {
             if !sidebarHidden {
                 StockbarSidebar(
                     navigationState: navigationState,
-                    groups: StockbarSidebarModel.groups(dimmed: dimmedSections, new: StockbarMainSection.newSections),
+                    groups: StockbarSidebarModel.groups(dimmed: dimmedSections, new: navigationState.newSections),
                     footer: footerInputs,
                     isRefreshing: isRefreshing,
                     refresh: refresh
                 )
+                .onAppear { navigationState.sidebarAppeared(at: Date()) }
+                .task(id: navigationState.nextBadgeExpiry) {
+                    guard let expiry = navigationState.nextBadgeExpiry else { return }
+                    while expiry > Date() {
+                        do {
+                            try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
+                        } catch {
+                            return
+                        }
+                    }
+                    navigationState.expireBadges(at: Date())
+                }
                 .frame(width: StockbarShell.sidebarWidth)
                 .padding(.leading, StockbarShell.panelInset)
                 .padding(.vertical, StockbarShell.panelInset)
@@ -40,6 +52,7 @@ struct StockbarMainView: View {
             detailColumn
                 .padding(.top, sidebarHidden ? StockbarShell.topStripHeight : 12)
         }
+        .onAppear { navigationState.visitSelectedSection() }
         .ignoresSafeArea(edges: .top)
         .background {
             StockbarWindowBackground()
@@ -186,7 +199,10 @@ final class StockbarMainNavigationState {
     static let sidebarHiddenKey = "mainWindow.sidebarHidden"
 
     var selectedSection: StockbarMainSection {
-        didSet { defaults.set(selectedSection.rawValue, forKey: Self.selectedSectionKey) }
+        didSet {
+            defaults.set(selectedSection.rawValue, forKey: Self.selectedSectionKey)
+            visitSelectedSection()
+        }
     }
     /// View → Hide Sidebar. Remembered across launches.
     var isSidebarHidden: Bool {
@@ -200,6 +216,39 @@ final class StockbarMainNavigationState {
             ?? defaults.string(forKey: Self.selectedSectionKey).flatMap(StockbarMainSection.init(rawValue:))
             ?? .overview
         self.isSidebarHidden = Self.storedSidebarHidden(in: defaults)
+    }
+
+    private var badgeExpiries: [StockbarMainSection: Date] = [:]
+    var newSections: Set<StockbarMainSection> { Set(badgeExpiries.keys) }
+    var nextBadgeExpiry: Date? { badgeExpiries.values.min() }
+
+    // Initial selection may be overridden by a window command before the view appears.
+    func visitSelectedSection() {
+        guard StockbarMainSection.newSections.contains(selectedSection) else { return }
+        defaults.set(true, forKey: "mainWindow.newBadge.\(selectedSection.rawValue).visited")
+        badgeExpiries.removeValue(forKey: selectedSection)
+    }
+
+    func sidebarAppeared(at now: Date) {
+        var pending: [StockbarMainSection: Date] = [:]
+        for section in StockbarMainSection.newSections where section != selectedSection {
+            let key = "mainWindow.newBadge.\(section.rawValue)"
+            guard !defaults.bool(forKey: key + ".visited") else { continue }
+            let expiryKey = key + ".expires"
+            let expiry: Date
+            if let stored = defaults.object(forKey: expiryKey) as? Date {
+                expiry = stored
+            } else {
+                expiry = now.addingTimeInterval(14 * 24 * 60 * 60)
+                defaults.set(expiry, forKey: expiryKey)
+            }
+            if expiry > now { pending[section] = expiry }
+        }
+        badgeExpiries = pending
+    }
+
+    func expireBadges(at now: Date) {
+        badgeExpiries = badgeExpiries.filter { $0.value > now }
     }
 
     /// Whether the sidebar was last hidden; read by the View menu before any window exists.
