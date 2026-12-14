@@ -670,8 +670,8 @@ struct PortfolioAnalyticsView: View {
 
     private func colorForDiversificationScore(_ score: Double) -> Color {
         if score >= 70 { return .green }
-        else if score >= 50 { return .orange }
-        else { return .red }
+        if score >= 50 { return .orange }
+        return .red
     }
 
     private func colorForRiskLevel(_ risk: SectorAnalysisService.DiversificationAnalysis.ConcentrationRisk) -> Color {
@@ -684,8 +684,8 @@ struct PortfolioAnalyticsView: View {
 
     private func interpretCorrelation(_ correlation: Double) -> String {
         if correlation >= 0.7 { return "High (risky)" }
-        else if correlation >= 0.4 { return "Moderate" }
-        else { return "Low (good)" }
+        if correlation >= 0.4 { return "Moderate" }
+        return "Low (good)"
     }
 
     // MARK: - Analytics Calculation

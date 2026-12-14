@@ -60,7 +60,7 @@ struct BrokerLinkedPosition: Codable, Equatable, Identifiable {
     let linkedAt: Date
     let updatedAt: Date
     /// Absent in links saved before ISINs were recorded; filled in at the next sync.
-    var isin: String? = nil
+    var isin: String?
 
     var normalizedISIN: String? {
         let value = isin?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""

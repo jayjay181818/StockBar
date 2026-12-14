@@ -429,14 +429,12 @@ class DataModel {
     private func migrateCostCurrencyData() {
         var needsSave = false
         
-        for trade in realTimeTrades {
-            if trade.trade.position.costCurrency == nil {
-                // Auto-detect currency based on symbol
-                let detectedCurrency = SymbolMetadata.isUKSymbol(trade.trade.name) ? "GBX" : "USD"
-                trade.trade.position.costCurrency = detectedCurrency
-                needsSave = true
-                Task { await logger.info("Migrated \(trade.trade.name) to use \(detectedCurrency) as cost currency") }
-            }
+        for trade in realTimeTrades where trade.trade.position.costCurrency == nil {
+            // Auto-detect currency based on symbol
+            let detectedCurrency = SymbolMetadata.isUKSymbol(trade.trade.name) ? "GBX" : "USD"
+            trade.trade.position.costCurrency = detectedCurrency
+            needsSave = true
+            Task { await logger.info("Migrated \(trade.trade.name) to use \(detectedCurrency) as cost currency") }
         }
         
         if needsSave {
@@ -448,14 +446,12 @@ class DataModel {
     private func migrateRealTimeTradesCurrency() {
         var needsSave = false
         
-        for trade in realTimeTrades {
-            if trade.realTimeInfo.currency == nil {
-                // Auto-detect currency based on symbol
-                let detectedCurrency = SymbolMetadata.defaultCurrency(for: trade.trade.name)
-                trade.realTimeInfo.currency = detectedCurrency
-                needsSave = true
-                Task { await logger.info("Migrated real-time info for \(trade.trade.name) to use \(detectedCurrency) currency") }
-            }
+        for trade in realTimeTrades where trade.realTimeInfo.currency == nil {
+            // Auto-detect currency based on symbol
+            let detectedCurrency = SymbolMetadata.defaultCurrency(for: trade.trade.name)
+            trade.realTimeInfo.currency = detectedCurrency
+            needsSave = true
+            Task { await logger.info("Migrated real-time info for \(trade.trade.name) to use \(detectedCurrency) currency") }
         }
         
         if needsSave {
@@ -827,8 +823,7 @@ class DataModel {
             runTrading212ScheduledCycle(reason: "auto-start")
         }
 
-        trading212BrokerSyncTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(intervalSeconds), repeats: true) {
-            [weak self] _ in
+        trading212BrokerSyncTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(intervalSeconds), repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.runTrading212ScheduledCycle(reason: "auto")
             }
@@ -2275,18 +2270,16 @@ class DataModel {
     private func ensureBenchmarkTracking() {
         var needsRefresh = false
         
-        for symbol in SymbolMetadata.benchmarkSymbols {
-            if !realTimeTrades.contains(where: { $0.trade.name == symbol }) {
-                let benchmarkTrade = Trade(
-                    name: symbol,
-                    position: Position(unitSize: "0", positionAvgCost: "0"),
-                    isWatchlistOnly: true,
-                    showInMenuBar: false
-                )
-                let rt = RealTimeTrade(trade: benchmarkTrade, realTimeInfo: TradingInfo())
-                realTimeTrades.append(rt)
-                needsRefresh = true
-            }
+        for symbol in SymbolMetadata.benchmarkSymbols where !realTimeTrades.contains(where: { $0.trade.name == symbol }) {
+            let benchmarkTrade = Trade(
+                name: symbol,
+                position: Position(unitSize: "0", positionAvgCost: "0"),
+                isWatchlistOnly: true,
+                showInMenuBar: false
+            )
+            let rt = RealTimeTrade(trade: benchmarkTrade, realTimeInfo: TradingInfo())
+            realTimeTrades.append(rt)
+            needsRefresh = true
         }
         
         if needsRefresh {
