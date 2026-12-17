@@ -952,7 +952,8 @@ class StockStatusItemController: NSObject, NSPopoverDelegate {
             canEditUnits: canEditUnits(for: realTimeTrade),
             suspensionNotice: suspensionNotice,
             overnight: overnightDisplay(at: Date()),
-            dayFromLastClose: !dataModel.isFolyncPortfolioActive
+            dayFromLastClose: !dataModel.isFolyncPortfolioActive,
+            isFolyncHolding: realTimeTrade.sourceIdentity != nil
         )
     }
 
