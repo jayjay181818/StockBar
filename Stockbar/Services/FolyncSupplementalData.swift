@@ -47,7 +47,7 @@ struct FolyncSupplementalSettings: Codable, Equatable, Sendable {
     static func newConnectionDefaults(capabilities: FolyncCapabilities?) -> FolyncSupplementalSettings {
         guard let capabilities else { return .disabled }
         return FolyncSupplementalSettings(
-            historicalLineCharts: capabilities.resources.lineHistory.isUsable,
+            historicalLineCharts: capabilities.lineAvailability.isUsable,
             candlestickCharts: capabilities.resources.candlesticks.isUsable,
             benchmarkMarketData: capabilities.resources.benchmarks.isUsable,
             exchangeRates: capabilities.resources.exchangeRates.isUsable,
@@ -202,6 +202,7 @@ struct FolyncCapabilities: Codable, Equatable, Sendable {
         let candlesticks: FolyncCapability
         let benchmarks: FolyncCapability
         let exchangeRates: FolyncCapability
+        let brokerPrices: FolyncCapability?
         /// The ledger resources. Optional: older servers, and capabilities
         /// documents saved by older builds, do not have them.
         let transactions: FolyncCapability?
@@ -213,6 +214,7 @@ struct FolyncCapabilities: Codable, Equatable, Sendable {
             candlesticks: FolyncCapability,
             benchmarks: FolyncCapability,
             exchangeRates: FolyncCapability,
+            brokerPrices: FolyncCapability? = nil,
             transactions: FolyncCapability? = nil,
             dividends: FolyncCapability? = nil,
             tradeAnalysis: FolyncCapability? = nil
@@ -221,6 +223,7 @@ struct FolyncCapabilities: Codable, Equatable, Sendable {
             self.candlesticks = candlesticks
             self.benchmarks = benchmarks
             self.exchangeRates = exchangeRates
+            self.brokerPrices = brokerPrices
             self.transactions = transactions
             self.dividends = dividends
             self.tradeAnalysis = tradeAnalysis
@@ -253,6 +256,7 @@ struct FolyncCapabilities: Codable, Equatable, Sendable {
     struct MarketResources: Codable, Equatable, Sendable {
         let lineHistory: FolyncCapability
         let candlesticks: FolyncCapability
+        var brokerPrices: FolyncCapability?
     }
 
     struct IntervalCoverage: Codable, Equatable, Sendable {
@@ -279,6 +283,22 @@ struct FolyncCapabilities: Codable, Equatable, Sendable {
     let trackedAssets: [FolyncInstrumentIdentity]
     let trackedSymbols: [String]
     let marketIdentities: [MarketIdentityCapability]?
+
+    var supportsBrokerPrices: Bool { resources.brokerPrices?.supported == true }
+
+    // A coverage warning across all listings must not hide a ready symbol.
+    // Respect unsupported routes and server-wide migration or safety blocks.
+    var lineAvailability: FolyncCapability {
+        let global = resources.lineHistory
+        guard global.supported, !global.ready,
+              global.reasonCodes.allSatisfy({ $0 == "market_history_not_backfilled" }),
+              marketIdentities?.contains(where: hasLinePrices) == true else { return global }
+        return FolyncCapability(supported: true, ready: true, reasonCodes: [])
+    }
+
+    func hasLinePrices(_ listing: MarketIdentityCapability) -> Bool {
+        listing.resources.lineHistory.isUsable || (supportsBrokerPrices && listing.resources.brokerPrices?.isUsable == true)
+    }
 
     func identity(for symbol: String) -> FolyncInstrumentIdentity? {
         trackedAssets.first { $0.matches(symbol) }
@@ -535,6 +555,7 @@ struct FolyncSeriesMetadata: Equatable, Sendable {
     let coverageComplete: Bool
     let generatedAt: String
     let reasonCodes: [String]
+    var currency: String?
 
     var coverageLabel: String {
         let completeness = coverageComplete ? "complete" : "partial coverage"
@@ -959,7 +980,8 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         guard let configuration = await currentConfiguration() else { return .legacy }
         let identity = configuration.settings.scopeID
         let resource = Self.portfolioHistoryResource
-        let query = marketQuery(range: range, from: from, to: to)
+        let query = await portfolioQuery(endpoint: configuration.endpoint, range: range, from: from, to: to)
+        guard settingsStore.load() == configuration.settings else { return .unavailable }
         let cacheRange = query.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
         let cacheKey = FolyncSupplementalCache.Key(
             endpoint: configuration.endpoint,
@@ -1058,7 +1080,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
     ) async -> FolyncPortfolioHistory? {
         let settings = settingsStore.load()
         guard settings.isEnabled, URL(string: settings.baseURL) != nil else { return nil }
-        let cacheRange = marketQuery(range: range, from: nil, to: nil)
+        let cacheRange = await portfolioQuery(endpoint: settings.baseURL, range: range, from: nil, to: nil)
             .map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
         let cacheKey = FolyncSupplementalCache.Key(
             endpoint: settings.baseURL,
@@ -1589,7 +1611,8 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
             // history requests and apply the user's fallback policy if no cache exists.
             return RoutingContext(configuration: configuration, routeAvailable: false, resolvedSymbol: symbol)
         }
-        let capability = capabilities.resources.capability(for: route)
+        let capability = route == .historicalLineCharts
+            ? capabilities.lineAvailability : capabilities.resources.capability(for: route)
         let identityCapability = capabilities.marketIdentities?.first {
             $0.identity.matches(symbol)
         }
@@ -1597,7 +1620,7 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         case .historicalLineCharts:
             capabilities.marketIdentities == nil
                 ? true
-                : identityCapability?.resources.lineHistory.isUsable == true
+                : identityCapability.map(capabilities.hasLinePrices) == true
         case .candlestickCharts:
             capabilities.marketIdentities == nil
                 ? true
@@ -1639,7 +1662,8 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         allowNetwork: Bool = true,
         requireOHLC: Bool
     ) async -> CachedMarketResult {
-        let query = marketQuery(range: range, from: from, to: to)
+        let brokerPrices = !requireOHLC && memoryCapabilities[context.endpoint]?.supportsBrokerPrices == true
+        let query = marketQuery(range: range, from: from, to: to, brokerPrices: brokerPrices)
         let cacheRange = query.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
         let normalized = symbol.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let cacheKey = FolyncSupplementalCache.Key(
@@ -1684,8 +1708,17 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
         }
     }
 
-    private func marketQuery(range: String, from: Date?, to: Date?) -> [URLQueryItem] {
+    // Use the same capability and cache key for the instant saved chart and
+    // its conditional refresh, without making a network request on a cache read.
+    private func portfolioQuery(endpoint: String, range: String, from: Date?, to: Date?) async -> [URLQueryItem] {
+        var known = memoryCapabilities[endpoint]
+        if known == nil { known = await savedCapabilities(endpoint: endpoint, includingLegacy: false)?.payload }
+        return marketQuery(range: range, from: from, to: to, brokerPrices: known?.supportsBrokerPrices == true)
+    }
+
+    private func marketQuery(range: String, from: Date?, to: Date?, brokerPrices: Bool) -> [URLQueryItem] {
         var query = [URLQueryItem(name: "range", value: range)]
+        if brokerPrices { query.append(URLQueryItem(name: "includeBrokerPrices", value: "true")) }
         if range == "custom", let from, let to {
             query.append(URLQueryItem(name: "from", value: Self.dayFormatter.string(from: from)))
             query.append(URLQueryItem(name: "to", value: Self.dayFormatter.string(from: to)))
@@ -1871,7 +1904,8 @@ actor FolyncSupplementalCoordinator: FolyncSupplementalOHLCProviding, FolyncSupp
             pointCount: response.coverage.pointCount,
             coverageComplete: response.coverage.complete,
             generatedAt: response.generatedAt,
-            reasonCodes: response.reasonCodes
+            reasonCodes: response.reasonCodes,
+            currency: response.currency
         )
     }
 

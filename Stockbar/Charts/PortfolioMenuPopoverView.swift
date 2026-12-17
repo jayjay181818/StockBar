@@ -757,6 +757,12 @@ struct PortfolioMenuPopoverView: View {
         .stockbarPopoverText()
     }
 
+    private var emptyHistoryMessage: String {
+        if viewModel.folyncUnreachable { return "Couldn't reach Folync." }
+        if summary.valuationSource == .folyncProvided { return "Folync hasn’t supplied enough portfolio values for this period." }
+        return "Portfolio history builds up while Stockbar runs."
+    }
+
     private var chartSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Group {
@@ -768,11 +774,11 @@ struct PortfolioMenuPopoverView: View {
                 } else {
                     MenuPopoverLineChart(
                         points: viewModel.chartData,
+                        range: viewModel.loadedRange ?? viewModel.selectedTimeRange,
                         isLoading: viewModel.isLoading,
                         revealTrigger: viewModel.loadedRange?.rawValue ?? "",
-                        emptyMessage: viewModel.folyncUnreachable
-                            ? "Couldn't reach Folync."
-                            : "Portfolio history builds up while Stockbar runs.",
+                        emptyTitle: summary.valuationSource == .folyncProvided ? "History unavailable" : "No history yet",
+                        emptyMessage: emptyHistoryMessage,
                         referencePrice: PortfolioMenuFigures.lastClose(summary: summary, range: viewModel.selectedTimeRange),
                         referenceLabel: "Last close",
                         lineColor: PortfolioMenuFigures.lineColor(for: viewModel.chartData),

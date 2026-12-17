@@ -97,6 +97,16 @@ extension HistoricalDataManager {
         notePriceDataRevision(changed: nil)
     }
 
+    struct FolyncPriceOverlay {
+        let prices: [PriceSnapshot]
+        let currency: String?
+    }
+
+    func folyncPriceCurrency(for symbol: String, timeRange: ChartTimeRange) -> String? {
+        folyncLineSeriesKeys(for: symbol, timeRange: timeRange, customFrom: nil, customTo: nil)
+            .compactMap { folyncPriceOverlays[$0]?.currency }.first
+    }
+
     struct FolyncPriceRequest {
         let symbol: String
         let timeRange: ChartTimeRange
@@ -124,7 +134,7 @@ extension HistoricalDataManager {
                 customFrom: request.customFrom,
                 customTo: request.customTo
             ).storageKey
-            folyncPriceOverlays[key] = snapshots
+            folyncPriceOverlays[key] = FolyncPriceOverlay(prices: snapshots, currency: metadata.currency)
             folyncUnavailableSeries.remove(key)
             folyncSourceStatusBySeries[key] = status
             folyncCoverageBySeries[key] = metadata.coverageLabel

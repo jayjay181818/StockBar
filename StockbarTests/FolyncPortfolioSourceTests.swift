@@ -635,6 +635,98 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertNil(capabilities)
     }
 
+    // A close-only listing can be ready before global Yahoo backfill finishes.
+    private static let brokerCapabilitiesJSON = capabilitiesJSON
+        .replacingOccurrences(of: #""lineHistory": {"supported":true,"ready":true,"reasonCodes":[]}"#,
+                              with: #""lineHistory":{"supported":true,"ready":false,"reasonCodes":["market_history_not_backfilled"]},"brokerPrices":{"supported":true,"ready":true,"reasonCodes":[]}"#)
+        .replacingOccurrences(of: #""lineHistory":{"supported":true,"ready":true,"reasonCodes":[]}"#,
+                              with: #""lineHistory":{"supported":true,"ready":false,"reasonCodes":[]},"brokerPrices":{"supported":true,"ready":true,"reasonCodes":[]}"#)
+
+    func testBrokerObservationsAreLineOnlyAndKeepTheirTimes() async throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        env.settingsStore.save(marketRoutingSettings())
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        let line = Self.historyJSON
+            .replacingOccurrences(of: #""quality":"complete""#, with: #""quality":"partial""#)
+            .replacingOccurrences(of: #""interval":"1h""#, with: #""interval":"5m""#)
+            .replacingOccurrences(of: #""range":"1m""#, with: #""range":"1d""#)
+            .replacingOccurrences(of: #""open":10,"#, with: #""open":null,"#)
+            .replacingOccurrences(of: #""high":11,"#, with: #""high":null,"#)
+            .replacingOccurrences(of: #""low":9,"#, with: #""low":null,"#)
+            .replacingOccurrences(of: #""timestamp":"2026-07-13T10:00:00.000Z","#,
+                                  with: #""timestamp":"2026-07-13T08:02:07.000Z","reasonCodes":["t212-position"],"#)
+        stub.handler = { request in
+            if request.url?.path == "/api/client/v2/capabilities" {
+                return Self.httpResponse(request, status: 200, body: Self.brokerCapabilitiesJSON)
+            }
+            XCTAssertEqual(request.url?.path, "/api/client/v2/market/symbols/DEMX/history")
+            if request.url?.query?.contains("includeBrokerPrices=true") == true {
+                return Self.httpResponse(request, status: 200, body: line, etag: "\"broker\"")
+            }
+            XCTAssertNil(request.value(forHTTPHeaderField: "If-None-Match"))
+            return Self.httpResponse(request, status: 404, body: "{}")
+        }
+        let coordinator = env.supplementalCoordinator
+        guard case .folync(let prices, let status, _, let metadata) = await coordinator.routeLineHistory(symbol: "MOCK", range: "1d") else {
+            return XCTFail("Expected broker history even with incomplete global history")
+        }
+        XCTAssertEqual(status, .partial)
+        XCTAssertEqual(metadata.interval, "5m")
+        XCTAssertEqual(prices.map(\.price), [10.5])
+        XCTAssertEqual(prices.first?.timestamp, FolyncSupplementalDateParser.instant("2026-07-13T08:02:07.000Z"))
+        guard case .unavailable = try await coordinator.routeOHLC(symbol: "MOCK", period: "1d", interval: "5m") else {
+            return XCTFail("Never turn a position price into a candle")
+        }
+        XCTAssertEqual(stub.requests.last?.url?.query, "range=1d")
+    }
+
+    func testBrokerPortfolioHistoryIsSavedSeparatelyFromStandardHistory() async throws {
+        let env = try makeIsolatedSessionEnvironment()
+        defer { env.cleanup() }
+        env.settingsStore.save(marketRoutingSettings())
+        let stub = FolyncHTTPStub()
+        FolyncURLProtocolStub.stub = stub
+        stub.handler = { request in
+            if request.url?.path == "/api/client/v2/capabilities" {
+                return Self.httpResponse(request, status: 200, body: Self.brokerCapabilitiesJSON)
+            }
+            XCTAssertEqual(request.url?.path, "/api/client/v2/scopes/all/history")
+            let optedIn = request.url?.query?.contains("includeBrokerPrices=true") == true
+            if optedIn { XCTAssertNil(request.value(forHTTPHeaderField: "If-None-Match")) }
+            let history = Self.portfolioHistoryJSON(netContribution: [1, 2], range: "1d")
+                .replacingOccurrences(of: "2026-07-10", with: optedIn ? "2026-07-11T02:02:07Z" : "2026-07-11T00:55:00Z")
+                .replacingOccurrences(of: #""date":"2026-07-11""#, with: #""date":"2026-07-11T08:00:00Z""#)
+                .replacingOccurrences(of: #""interval":"1d""#, with: #""interval":"5m""#)
+            return Self.httpResponse(request, status: 200, body: history, etag: optedIn ? "\"new\"" : "\"old\"")
+        }
+        let coordinator = env.supplementalCoordinator
+        _ = await coordinator.routePortfolioHistory(range: "1d")
+        XCTAssertEqual(stub.requests.first?.url?.query, "range=1d")
+        let caps = await coordinator.capabilitiesForCurrentSettings(refresh: true)
+        XCTAssertTrue(FolyncSupplementalSettings.newConnectionDefaults(capabilities: caps).historicalLineCharts)
+        guard case .folync(let history, _) = await coordinator.routePortfolioHistory(range: "1d") else {
+            return XCTFail("Missing portfolio history")
+        }
+        XCTAssertEqual(history.portfolioSeries.first?.date, "2026-07-11T02:02:07Z")
+        let saved = await coordinator.savedPortfolioHistory(range: "1d")
+        XCTAssertEqual(saved, history)
+        XCTAssertEqual(stub.requests.count, 3)
+    }
+
+    func testPerSymbolReadinessRespectsMigrationAndOldServers() throws {
+        let pending = Self.capabilitiesJSON.replacingOccurrences(
+            of: #""lineHistory": {"supported":true,"ready":true,"reasonCodes":[]}"#,
+            with: #""lineHistory": {"supported":true,"ready":false,"reasonCodes":["market_history_not_backfilled"]}"#
+        )
+        let caps = try JSONDecoder().decode(FolyncCapabilities.self, from: Data(pending.utf8))
+        XCTAssertTrue(caps.lineAvailability.isUsable)
+        XCTAssertFalse(caps.supportsBrokerPrices)
+        let migration = pending.replacingOccurrences(of: "market_history_not_backfilled", with: "client_market_data_migration_pending")
+        XCTAssertFalse(try JSONDecoder().decode(FolyncCapabilities.self, from: Data(migration.utf8)).lineAvailability.isUsable)
+    }
+
     func testSupplementalAliasRoutingUsesETagsStaleCacheAndNeverStoresToken() async throws {
         let suiteName = TestDefaultsSuite.makeName("FolyncSupplementalTests-")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

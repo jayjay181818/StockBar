@@ -157,7 +157,7 @@ class HistoricalDataManager {
     private let legacyPriceQueue = HistoricalPriceFetchQueue(maximumConcurrentRequests: 2)
     @ObservationIgnored var folyncPortfolioHistoryContexts: [String: String] = [:]
     @ObservationIgnored var folyncPortfolioHistoryFetchRequestTimes: [String: Date] = [:]
-    @ObservationIgnored var folyncPriceOverlays: [String: [PriceSnapshot]] = [:]
+    @ObservationIgnored var folyncPriceOverlays: [String: FolyncPriceOverlay] = [:]
     @ObservationIgnored var folyncUnavailableSeries: Set<String> = []
     @ObservationIgnored var folyncPortfolioValueOverlays: [String: [ChartDataPoint]] = [:]
     @ObservationIgnored var folyncPortfolioGainOverlays: [String: [ChartDataPoint]] = [:]
@@ -1634,7 +1634,7 @@ class HistoricalDataManager {
         // (the most recently fetched overlay could be any range).
         let seriesKeys = requestedSeriesKeys ?? []
         if let overlay = seriesKeys.compactMap({ folyncPriceOverlays[$0] }).first {
-            return window.map { window in overlay.filter { window.contains($0.timestamp) } } ?? overlay
+            return window.map { window in overlay.prices.filter { window.contains($0.timestamp) } } ?? overlay.prices
         }
         if !seriesKeys.isDisjoint(with: folyncUnavailableSeries) {
             return []
