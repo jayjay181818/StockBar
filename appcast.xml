@@ -7,6 +7,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.6 (396.2)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-396.2</link>
+      <pubDate>Thu, 17 Dec 2026 17:53:30 +0000</pubDate>
+      <sparkle:version>396.2</sparkle:version>
+      <sparkle:shortVersionString>3.9.6</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 396.2 of Stockbar 3.9.6. Changes since v3.9.6:
+
+- Show Folync broker and overnight history and leave long chart gaps blank</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-396.2/Stockbar-396.2.zip" length="7840418" type="application/octet-stream" sparkle:edSignature="+cCyMlrtAg9oXVf0/J3MDuy2WPqY6TP/6XtbtoNCHgqW+3glwnbinq92yQfmiPWFmhk12YKVK056rhTX4cq9CQ=="></enclosure>
+    </item>
+    <item>
       <title>3.9.6 (396)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/v3.9.6</link>
       <pubDate>Mon, 14 Dec 2026 18:36:17 +0000</pubDate>
@@ -166,6 +179,6 @@ In light mode, the solid window is now light grey rather than white, so the card
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: M9H1p/mf3ui7AUfg8wWGs1eQ/UMyp2zyZHnnXRCdsPaa8sFXatk/+yl5Z109rR0H7pGebXFAO+H7VVwVGC8rDA==
-length: 12116
+edSignature: UG2SvPLBX7QeCRPjcIzDK3uDTnz958mffkO0xx5GySojo2lPAu/cbLfDLXusBPNsQ2uhmh2GvT0xb9wk/9ZDDA==
+length: 13041
 -->
