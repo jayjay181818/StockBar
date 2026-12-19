@@ -7,6 +7,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.6 (396.6)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-396.6</link>
+      <pubDate>Sat, 19 Dec 2026 15:52:27 +0000</pubDate>
+      <sparkle:version>396.6</sparkle:version>
+      <sparkle:shortVersionString>3.9.6</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 396.6 of Stockbar 3.9.6. Changes since testing-396.4:
+
+- Strip local build paths from Stockbar releases</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-396.6/Stockbar-396.6.zip" length="6115227" type="application/octet-stream" sparkle:edSignature="7sIXPdUTnDy4WuT81lwT2cxLgye+xscu0J623Bf4rCc2rrkVNwcB2nMumgY4Y0t32vqov2Nz+JaW2k5j33NDDA=="></enclosure>
+    </item>
+    <item>
       <title>3.9.6 (396.4)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-396.4</link>
       <pubDate>Sat, 19 Dec 2026 14:41:54 +0000</pubDate>
@@ -192,6 +205,6 @@ In light mode, the solid window is now light grey rather than white, so the card
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: GVYQGRx1Wj1cc9HXP/ECA3bOG1TSFzgmR/Ju7PvTQPt5ycLkAbYS/DYkO7gK/gJxpbheDuEmeliXj+Lhw5qHCA==
-length: 13988
+edSignature: LuSxawfTtHD/nvu24F7FNORbTtVA/hcRNsTHSWmlpFwI9TnX6KfRyZwejEo3Q7+yRkA8fyndmXSyJmh1k+sHCg==
+length: 14894
 -->
