@@ -89,7 +89,7 @@ version="$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$plist"
 # Never echo matching bytes, paths or addresses. Removing NULs covers strings
 # encoded as UTF-16 or UTF-32 as well as UTF-8.
 check_privacy() {
-  /usr/bin/python3 -I - "$1" <<'PYTHON'
+  /usr/bin/python3 -I - "$1" "$ROOT_DIR" <<'PYTHON'
 from pathlib import Path
 import os
 import re
@@ -97,10 +97,16 @@ import sys
 import zipfile
 
 address = re.compile(rb"@(?:gmail|googlemail)\.com", re.I)
+home = re.compile(rb"/Users/(?!Shared/)[\w.\x80-\xff-][\w. \x80-\xff-]*/")
+source_root = os.fsencode(Path(sys.argv[2]).resolve()) + b"/"
 
 def check(name, contents):
-    if address.search(os.fsencode(name).replace(b"\0", b"")) or address.search(contents.replace(b"\0", b"")):
-        sys.exit("Refusing to publish a bundle containing a personal email address.")
+    for data in (os.fsencode(name), contents):
+        data = data.replace(b"\0", b"")
+        if address.search(data):
+            sys.exit("Refusing to publish a bundle containing a personal email address.")
+        if source_root in data or home.search(data):
+            sys.exit("Refusing to publish a bundle containing a local build path.")
 
 source = Path(sys.argv[1]).resolve(strict=True)
 if source.is_dir():
@@ -143,13 +149,6 @@ sign --entitlements "$entitlements" "$app"
 # owner's name, and an Apple one from a free account their email address.
 if /usr/bin/codesign -dvv "$app" 2>&1 | grep -Eq '^Authority=|^TeamIdentifier=[A-Z0-9]{10}$'; then
   echo "Refusing to package: the app is signed with a certificate, whose owner's name would be published." >&2
-  exit 1
-fi
-# Nor may the bundle carry a home-directory path from the machine that built it.
-home_paths="$(find "$app" -type f -print0 | xargs -0 strings -a 2>/dev/null \
-  | grep -Eo '/Users/[A-Za-z0-9._-]+/' | sort -u | grep -vxE '/Users/(runner|Shared)/' || true)"
-if [[ -n "$home_paths" ]]; then
-  echo "Refusing to package: the build contains $(wc -l <<<"$home_paths" | tr -d ' ') home-directory path(s)." >&2
   exit 1
 fi
 

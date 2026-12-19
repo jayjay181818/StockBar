@@ -137,9 +137,13 @@ def private_path(path, directory=False):
 
 
 def privacy(data):
-    # NUL removal also covers UTF-16/32 strings in binary plists and Mach-O files.
-    require(not re.search(rb"@(?:gmail|googlemail)\.com", data.replace(b"\0", b""), re.I),
+    # Include UTF-16/32 strings and the separate directory entries in Mach-O debug maps.
+    data = data.replace(b"\0", b"")
+    require(not re.search(rb"@(?:gmail|googlemail)\.com", data, re.I),
             "Gmail address detected. Refusing private packaging.")
+    require(os.fsencode(ROOT) + b"/" not in data
+            and not re.search(rb"/Users/(?!Shared/)[\w.\x80-\xff-][\w. \x80-\xff-]*/", data),
+            "Local build path detected. Refusing private packaging.")
 
 
 def check_profile(profile, args, now):

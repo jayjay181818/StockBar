@@ -71,6 +71,16 @@ class CoverageInstrumentationTests(unittest.TestCase):
         # The stand-in has no frameworks, so the next check is the one that stops it.
         self.assertIn('Sparkle.framework is missing from the build', finished.stderr)
 
+    def test_build_paths_are_refused_without_printing_the_account(self):
+        for encoding in ('utf-8', 'utf-16le'):
+            with self.subTest(encoding=encoding):
+                path = '/Users/private-fixture/Stockbar/\0main.swift'.encode(encoding)
+                result, output = self.package([], extra=path)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('build path', result.stderr)
+                self.assertNotIn('private-fixture', result.stderr + result.stdout)
+                self.assertFalse(output.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

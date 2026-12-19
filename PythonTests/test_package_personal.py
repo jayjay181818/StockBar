@@ -164,6 +164,20 @@ class PersonalPackaging(unittest.TestCase):
         with self.assertRaises(personal.Refusal):
             personal.scan_bundle(app)
 
+    def test_source_paths_are_rejected_without_revealing_the_account(self):
+        app = self.work / "Stockbar.app"
+        app.mkdir()
+        binary = app / "Stockbar"
+        for encoding in ("utf-8", "utf-16le", "utf-32be"):
+            with self.subTest(encoding=encoding):
+                binary.write_bytes("/Users/private-fixture/Stockbar/\0main.swift".encode(encoding))
+                with self.assertRaisesRegex(personal.Refusal, "build path") as failure:
+                    personal.scan_bundle(app)
+                self.assertNotIn("private-fixture", str(failure.exception))
+        # The app includes a pattern for redacting paths from logs.
+        binary.write_bytes(rb"/Users/(?!Shared/)[^/]+")
+        personal.scan_bundle(app)
+
     def test_diagnostics_never_relay_child_output(self):
         self.process.side_effect = None
         self.process.return_value = subprocess.CompletedProcess([], 1, IDENTITY, IDENTITY)
