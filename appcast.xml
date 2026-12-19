@@ -7,6 +7,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.6 (396.4)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-396.4</link>
+      <pubDate>Sat, 19 Dec 2026 14:41:54 +0000</pubDate>
+      <sparkle:version>396.4</sparkle:version>
+      <sparkle:shortVersionString>3.9.6</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 396.4 of Stockbar 3.9.6. Changes since testing-396.2:
+
+- Add optional iCloud Keychain sync and verified iCloud Drive updates for personal builds</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-396.4/Stockbar-396.4.zip" length="7915067" type="application/octet-stream" sparkle:edSignature="8n8wqVlhKvdYMSLyAwrb780ogLqX9Yh4mh4irL79tvqYTM/ThjDkLI2p7bb6z2poi2Qf+lN/bjdhAy7+c2LUAQ=="></enclosure>
+    </item>
+    <item>
       <title>3.9.6 (396.2)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-396.2</link>
       <pubDate>Thu, 17 Dec 2026 17:53:30 +0000</pubDate>
@@ -179,6 +192,6 @@ In light mode, the solid window is now light grey rather than white, so the card
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: UG2SvPLBX7QeCRPjcIzDK3uDTnz958mffkO0xx5GySojo2lPAu/cbLfDLXusBPNsQ2uhmh2GvT0xb9wk/9ZDDA==
-length: 13041
+edSignature: GVYQGRx1Wj1cc9HXP/ECA3bOG1TSFzgmR/Ju7PvTQPt5ycLkAbYS/DYkO7gK/gJxpbheDuEmeliXj+Lhw5qHCA==
+length: 13988
 -->
