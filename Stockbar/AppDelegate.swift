@@ -21,6 +21,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        if let previous = PersonalUpdateSource.previousInstance {
+            Task { @MainActor in
+                guard await PersonalUpdateSource.waitForExit(previous) else {
+                    NSApplication.shared.terminate(nil)
+                    return
+                }
+                finishLaunch()
+            }
+            return
+        }
+        finishLaunch()
+    }
+
+    private func finishLaunch() {
         _ = CoreDataStack.shared.persistentContainer
         SettingsTransferService().removeLeftoverStagedFiles()
         // Explicit acceptance runs only; nothing in a normal run or under XCTest.

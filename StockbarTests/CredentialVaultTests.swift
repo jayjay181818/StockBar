@@ -310,3 +310,167 @@ final class CredentialVaultTests: XCTestCase {
         while SecItemDelete(query as CFDictionary) == errSecSuccess {}
     }
 }
+
+/// Two virtual Macs share this store. No call here targets iCloud or a
+/// production Keychain item.
+private final class TestSyncStore: CredentialSyncStorage, @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [CredentialGroup: SyncedCredential] = [:]
+    private var locked = false
+    private var dropWrites = false
+
+    func simulate(locked: Bool = false, dropWrites: Bool = false) {
+        lock.withLock {
+            self.locked = locked
+            self.dropWrites = dropWrites
+        }
+    }
+
+    func read(_ group: CredentialGroup, interactive: Bool) throws -> SyncedCredential? {
+        try lock.withLock {
+            if locked { throw CredentialVaultError(status: errSecInteractionNotAllowed) }
+            return items[group]
+        }
+    }
+
+    func accounts() throws -> Set<String> {
+        try lock.withLock {
+            if locked { throw CredentialVaultError(status: errSecInteractionNotAllowed) }
+            return Set(items.keys.map(\.account))
+        }
+    }
+
+    func write(_ item: SyncedCredential, to group: CredentialGroup, insertOnly: Bool) throws {
+        try lock.withLock {
+            if locked { throw CredentialVaultError(status: errSecInteractionNotAllowed) }
+            if insertOnly && items[group] != nil { throw CredentialSyncError.conflict }
+            if !dropWrites { items[group] = item }
+        }
+    }
+
+    func remove(_ group: CredentialGroup) throws {
+        lock.withLock { items[group] = nil }
+    }
+}
+
+extension CredentialVaultTests {
+    private func settings() throws -> UserDefaults {
+        let name = TestDefaultsSuite.makeName("CredentialSync")
+        addTeardownBlock { TestDefaultsSuite.remove(name) }
+        return try XCTUnwrap(InMemoryTestDefaults(suiteName: name))
+    }
+
+    private func personal(
+        _ storage: TestSyncStore, _ defaults: UserDefaults, existing: Bool = false
+    ) -> CredentialVault {
+        CredentialVault(service: "\(service).combined", syncStorage: storage, defaults: defaults, hasLocalSetup: { existing })
+    }
+
+    func testPersonalDefaultsAndPublicIsolation() throws {
+        let store = TestSyncStore()
+        let preferences = try settings()
+        let mac = personal(store, preferences)
+        XCTAssertTrue(mac.isSyncing)
+        XCTAssertFalse(PersonalRelease.canSync)
+        XCTAssertFalse(CredentialVault.shared.supportsSync)
+        let publicCopy = CredentialVault(service: service, syncStorage: nil, defaults: preferences, hasLocalSetup: { false })
+        XCTAssertFalse(publicCopy.isSyncing)
+        XCTAssertThrowsError(try publicCopy.setSyncEnabled(true, endpoint: nil))
+        try mac.setSyncEnabled(false, endpoint: nil)
+        XCTAssertFalse(personal(store, preferences).isSyncing)
+        XCTAssertFalse(personal(store, try settings(), existing: true).isSyncing)
+    }
+
+    func testSyncQuerySelectsOnlyOneSynchronizableDataProtectionRecord() {
+        let query = ICloudCredentialStorage.query(.trading(.demo))
+        XCTAssertEqual(query[kSecAttrSynchronizable as String] as? Bool, true)
+        XCTAssertEqual(query[kSecUseDataProtectionKeychain as String] as? Bool, true)
+        XCTAssertEqual(query[kSecAttrAccount as String] as? String, "trading212.demo")
+        XCTAssertNil(query[kSecAttrAccessible as String])
+        XCTAssertEqual(Set(CredentialGroup.all.map(\.account)).count, 5)
+    }
+
+    func testIndependentDevicesSeePairRotationAndRemovalWithoutCachedSecrets() throws {
+        let store = TestSyncStore()
+        let first = personal(store, try settings())
+        let second = personal(store, try settings())
+        let demo = CredentialGroup.trading(.demo)
+        let pair = ["trading212.demo.apiKey": "one", "trading212.demo.apiSecret": "two"]
+        try first.update(demo) { $0 = pair }
+        XCTAssertEqual(try second.values(for: demo), pair)
+        try second.update(.market(.fmp)) { $0["marketdata.fmp"] = "three" }
+        let rotated = pair.mapValues { $0 + "-updated" }
+        try first.update(demo) { $0 = rotated }
+        XCTAssertEqual(try second.values(for: demo), rotated)
+        XCTAssertThrowsError(try second.update(demo) { $0["trading212.demo.apiKey"] = nil })
+        XCTAssertEqual(try first.values(for: demo), rotated)
+        try first.update(demo) { $0.removeAll() }
+        XCTAssertEqual(try second.values(for: demo), [:])
+        XCTAssertEqual(second.storedKeys(), ["marketdata.fmp"])
+        XCTAssertTrue(try first.values(for: .trading(.live)).isEmpty)
+        store.simulate(locked: true)
+        XCTAssertThrowsError(try second.values(for: .market(.fmp), allowUserInteraction: false))
+        XCTAssertNil(first.storedKeys())
+        XCTAssertThrowsError(try first.setSyncEnabled(false, endpoint: nil))
+        XCTAssertTrue(first.isSyncing)
+    }
+
+    func testEnablingCopiesVerifiedKeysAndDisablingRetainsAnIndependentLocalCopy() throws {
+        let store = TestSyncStore()
+        let local = personal(store, try settings(), existing: true)
+        let other = personal(store, try settings())
+        try local.update(.market(.fmp)) { $0["marketdata.fmp"] = "local" }
+        try other.update(.market(.twelveData)) { $0["marketdata.twelveData"] = "remote" }
+        store.simulate(dropWrites: true)
+        XCTAssertThrowsError(try local.setSyncEnabled(true, endpoint: nil))
+        XCTAssertFalse(local.isSyncing)
+        XCTAssertEqual(try local.values(), ["marketdata.fmp": "local"])
+        store.simulate()
+        try local.setSyncEnabled(true, endpoint: nil)
+        let combined = ["marketdata.fmp": "local", "marketdata.twelveData": "remote"]
+        XCTAssertEqual(try other.values(), combined)
+        try local.setSyncEnabled(false, endpoint: nil)
+        try other.update(.market(.fmp)) { $0.removeAll() }
+        XCTAssertEqual(try local.values(), combined)
+        XCTAssertEqual(try other.values(), ["marketdata.twelveData": "remote"])
+    }
+
+    func testIncompleteDeliveryOnDisableNeverErasesIndependentLocalKeys() throws {
+        let store = TestSyncStore()
+        let mac = personal(store, try settings(), existing: true)
+        try mac.update(.market(.fmp)) { $0["marketdata.fmp"] = "local" }
+        try mac.setSyncEnabled(true, endpoint: nil)
+        try store.remove(.market(.fmp))
+        XCTAssertTrue(try mac.values().isEmpty)
+        try mac.setSyncEnabled(false, endpoint: nil)
+        XCTAssertEqual(try mac.values(), ["marketdata.fmp": "local"])
+        XCTAssertTrue(try store.accounts().isEmpty)
+    }
+
+    func testConflictIsDetectedBeforeCopyingAnyOtherLocalKey() throws {
+        let store = TestSyncStore()
+        let local = personal(store, try settings(), existing: true)
+        let other = personal(store, try settings())
+        try local.update(.market(.fmp)) { $0["marketdata.fmp"] = "first" }
+        try local.update(.market(.twelveData)) { $0["marketdata.twelveData"] = "second" }
+        try other.update(.market(.twelveData)) { $0["marketdata.twelveData"] = "different" }
+        XCTAssertThrowsError(try local.setSyncEnabled(true, endpoint: nil))
+        XCTAssertFalse(local.isSyncing)
+        XCTAssertEqual(try other.values(), ["marketdata.twelveData": "different"])
+        XCTAssertEqual(try local.values()["marketdata.twelveData"], "second")
+    }
+
+    func testSyncedFolyncTokenRequiresServerAndCannotSuggestAnotherHost() throws {
+        let mac = personal(TestSyncStore(), try settings())
+        XCTAssertThrowsError(try mac.update(.folync) { $0["folync.token"] = "fixture" })
+        let pair = ["folync.token": "fixture", "folync.server": "https://one.example:443"]
+        try mac.update(.folync, endpoint: "https://one.example/portfolio") { $0 = pair }
+        XCTAssertEqual(try mac.syncedFolyncAddress(), "https://one.example/portfolio")
+        for invalid in ["https://other.example", "https://one.example/?private=1", "https://user@one.example"] {
+            try mac.update(.folync, endpoint: invalid) { $0 = pair }
+            XCTAssertEqual(try mac.syncedFolyncAddress(), pair["folync.server"])
+        }
+        XCTAssertThrowsError(try mac.update(.folync) { $0["folync.server"] = "http://localhost:3000" })
+        XCTAssertEqual(try mac.values(for: .folync), pair)
+    }
+}

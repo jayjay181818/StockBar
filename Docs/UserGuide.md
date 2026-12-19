@@ -165,6 +165,13 @@ London prices are often quoted in pence (**GBX**, 100 GBX = £1). Stockbar conve
 
 ## Connections: Trading 212 and Folync
 
+**Personal builds only** show **Settings → Connections → iCloud Keychain → Sync credentials**. Turn on **Passwords & Keychain** in System Settings → Apple Account → iCloud on both Macs. Use the same Apple Account and private builds signed for the same app. New setups default to sync on. If Stockbar finds an existing local setup or cannot check it, sync starts off. Turn it on to copy saved credentials. A conflict stops the copy before replacing a different key.
+
+- FMP, Twelve Data, separate Trading 212 Demo and Live key pairs, and your Folync token with its HTTPS address can sync. The token stays bound to the original server. Test and activate connections separately on each Mac. Holdings, settings, history and activation choices stay local.
+- Apple controls delivery. A saved key can take time to appear on the other Mac. Reopen Connections to refresh its status. Removing a synced credential removes it from the synced set on all Macs. Importing settings with keys can also change synced credentials.
+- Turning sync off copies the available keys to this Mac, replacing matching local keys. Other local keys are kept and can become active again. The iCloud copy remains available to other Macs.
+- GitHub downloads use local Keychain storage and have no iCloud switch.
+
 Settings → **Connections** manages optional sources. Credentials are stored in your Keychain. From the top: **Market-data keys**, the Folync card, the Trading 212 card and **Fetch order**. Every Settings tab runs the full width of the window, in cards.
 
 - **Trading 212** — off until you switch on **Enable Trading 212**. While a Folync portfolio is active, the card is inactive and says so at its top right. Choose the environment (**Demo / Paper** by default, or **Live / Real Money**) and the account type (Stocks & Shares ISA by default, or Invest; CFD accounts are not supported by Trading 212's API). Link a read-only account, preview matches and differences, then link holdings. Linked positions take quantity, price, average cost and P&L from the broker. **Import Broker-Only Holdings** adds positions you have not entered by hand. Linked holdings sync every five minutes by default; **Sync Linked Holdings** and **Reconcile Holdings Now** act at once. An account with nothing linked, such as one holding only cash, is valued from its account summary on the same schedule when you have no holdings of your own in Stockbar: Holdings, the menu bar and the popover show its value, and Allocation shows its cash. Beside holdings you entered yourself it is left out, and your own holdings' totals and weights stay as they are; links in another environment or account type do not count as links in this one. With no rows to list, Holdings says its total is the Trading 212 account's value. Allocation shows the cash as the whole account only when they agree; when the account also holds investments not linked, it says the cash does not add up to the total. Without a figure for the account's investments, the Overview shows its cost basis and unrealised P&L as unknown. Changing or clearing the credentials, switching Trading 212 off, or choosing another environment or account type drops the old account's figures at once; while a Folync portfolio is active no Trading 212 figure is used. An hourly check that applies holding changes, automatic import of new positions during it, and deleting holdings that disappear from Trading 212 are each off until you switch them on.
@@ -182,7 +189,15 @@ Settings → **Connections** manages optional sources. Credentials are stored in
 
 ## Updates
 
-Stockbar looks for a new version about once a day. When there is one it shows the version and its release notes; choose **Install Update** and Stockbar downloads it, checks it, installs it and reopens.
+### Private updates
+
+Personal copies configured for iCloud Drive check **iCloud Drive → Stockbar Private Updates** about once a day. Keep this folder unshared. On each Mac use **Settings → General → Updates** to check now or turn automatic checks off. This setting is independent of iCloud Keychain sync. A Mac with an older manual-only build needs a one-time installation of the new personal copy.
+
+When Stockbar finds a signed update, choose **Install and Relaunch** or **Later**. Stockbar checks the archive, Apple signature, app identity and Gatekeeper before replacing the app. Your portfolio, preferences and credentials stay in their existing stores. macOS may ask to allow access to iCloud Drive or app management. If the drive is still syncing, let it finish and choose **Check Now** again. If this Mac cannot replace the app, use a writable Applications folder. Never share the personal ZIP or install a public build over it if you want to keep iCloud access.
+
+### GitHub updates
+
+GitHub builds look for a new version about once a day. When there is one it shows the version and its release notes; choose **Install Update** and Stockbar downloads it, checks it, installs it and reopens.
 
 **Settings → General → Updates** shows the version you are running and has:
 
@@ -192,7 +207,7 @@ Stockbar looks for a new version about once a day. When there is one it shows th
 
 Things to know:
 
-- **Keychain prompt after an update.** macOS asks once for access to your saved credentials (Trading 212, Folync, FMP and Twelve Data are kept in one Keychain item, "Stockbar credentials"). Choose **Always Allow**. The first update to a version that keeps them in one item asks once more for each credential saved by the version before, to move it across. Stockbar is built without an Apple developer account, so each build has a new signature and macOS does not carry the answer over.
+- **Keychain prompt after an update.** macOS asks once for access to your saved credentials (Trading 212, Folync, FMP and Twelve Data are kept in one Keychain item, "Stockbar credentials"). Choose **Always Allow**. The first update to a version that keeps them in one item asks once more for each credential saved by the version before, to move it across. Public builds have a new ad hoc signature each time, so macOS does not carry the answer over.
 - **Changing channel.** Stockbar never moves to an older build. After switching back to Stable you keep the testing or experimental build you have until a newer version is released. After switching from Experimental to Testing you keep it until there is a testing build newer than the one it was built on.
 - **Where updates come from.** They are built by GitHub from Stockbar's source and downloaded from its GitHub releases. Stockbar checks each one against a signing key built into the app and refuses a download or an update list that does not match.
 - **Development builds.** A build made from source in Xcode shows only its version here; updates are off.

@@ -242,7 +242,7 @@ struct Trading212DataSourceSection: View {
                     Button("Clear Credentials", role: .destructive) { clearCredentials() }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Syncing stops until you enter the API key and secret again. Your holdings stay as they are.")
+                    Text("Syncing stops until you enter the API key and secret again. Your holdings stay as they are." + CredentialVault.shared.removalNotice)
                 }
             }
 

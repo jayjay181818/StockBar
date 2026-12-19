@@ -61,9 +61,53 @@ The [wiki](https://github.com/jayjay181818/StockBar/wiki) is written from the RE
 
 Before publishing, search the diff for credentials, tokens, private hostnames, personal paths and real portfolio data. Private notes belong in ignored files (see [.gitignore](../.gitignore)).
 
+## Personal releases
+
+A personal ZIP identifies its signer. Keep it private. Never attach one to a GitHub release, workflow, pull request or public update feed. The [local packaging tool](../script/package_personal.sh) refuses CI and uses only a local Developer ID Application identity. It requires a paid Apple Developer membership.
+
+1. In Xcode → Settings → Accounts, select your team and use **Manage Certificates** to create or install a **Developer ID Application** certificate with its private key. Use the same team and explicit macOS App ID for both Macs.
+2. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/), register the App ID and create a **Developer ID** distribution provisioning profile for that certificate. The tool defaults to `com.stockbar`. If you register a different ID, pass `--bundle-id` to both commands below. Changing IDs can change the defaults domain and application support folder. The profile authorises the app identifier used for the app’s own data protection Keychain access group.
+3. Keep the downloaded profile and output directory on a local disk outside repositories and synced folders. Set the profile to mode `600` and directory to `700`. Set `PROFILE` and `PRIVATE_OUTPUT` to those absolute paths and `TEAM_ID` to your ten-character team ID in your local shell.
+4. Run the preflight below. It checks tools, the Apple profile signature, certificate match, expiry and entitlements locally. It does not submit anything or test notarisation credentials.
+
+```bash
+bash script/package_personal.sh --acknowledge-private-signature \
+  --team-id "$TEAM_ID" --profile "$PROFILE" --preflight
+```
+
+For a release, create a local Keychain profile once with `xcrun notarytool store-credentials Stockbar-Private`. Enter credentials only at the interactive prompts. Choose a new numeric build number each time.
+
+```bash
+bash script/package_personal.sh --acknowledge-private-signature \
+  --team-id "$TEAM_ID" --profile "$PROFILE" --notary-profile Stockbar-Private \
+  --build 396.1 --output "$PRIVATE_OUTPUT"
+```
+
+The tool builds Release in temporary storage, removes public update feeds, signs nested code and the app with the hardened runtime, and sends the ZIP to Apple for notarisation. It staples and checks the ticket, unpacks the final ZIP, verifies Gatekeeper and runs an isolated startup check. Only then does it write a new owner-only archive. Without the iCloud option this creates a manual-install copy. Never edit a signature or profile to remove an identity.
+
+### Private updates through iCloud Drive
+
+Enable iCloud Drive on the receiving Macs. Keep the signing identity, profile and notarisation credentials on the signing Mac. The shortcut below expects the owner-only folder `~/Library/Application Support/Stockbar-Private`, the profile `Stockbar_Private.provisionprofile` in it and the local notarytool profile `Stockbar-Private`. It reads the team from the local profile and verifies the Apple signature and matching signing identity. Run it locally from the checkout you want to release.
+
+```bash
+# First iCloud release only. Use a build newer than your installed copies.
+bash script/release_personal.sh 396.3 --initialize-update-key
+
+# Subsequent releases need only the new build number.
+bash script/release_personal.sh 396.4
+```
+
+The first command creates a separate signing key in the login Keychain with Sparkle’s key utility. Normal releases only look it up. Keep this key on the signing Mac. If it is lost, a new key needs a new trusted manual installation on every Mac. A new certificate for the same Developer ID team can be used with the same app identifier, a matching profile and the existing update key.
+
+After the private build passes verification the publisher signs a notice binding its build number and SHA-256 archive digest. It tests extraction, code signing and Gatekeeper with the app’s own verifier. Only the stapled ZIP and signed `.update` notice are delivered to **iCloud Drive → Stockbar Private Updates**. Keep this folder private. No standalone profile, signing secrets or credentials go there. The signed app contains its embedded distribution profile and identifies its signer. Local readback confirms the write on the signing Mac. Check iCloud upload and the receiving Mac separately.
+
+Install the first trusted personal copy manually in a writable Applications folder. Future private builds use the [private update controls](UserGuide.md#private-updates). They have no GitHub feed and never start the public Sparkle updater. Public packages refuse the personal update key, personal marker and provisioning profiles.
+
+For a two-Mac check, enable Passwords & Keychain on the same Apple Account, use private copies with the same App ID and follow [Connections](UserGuide.md#connections-trading-212-and-folync). Verify a disposable credential arrives, rotates and disappears on the second Mac. Turn off sync on one Mac and verify further edits stay independent. A local Keychain write alone cannot confirm delivery to another Mac.
+
 ## Release builds and updates
 
-Stockbar updates itself with [Sparkle](https://sparkle-project.org). Everything runs on GitHub: Actions builds the app, Releases hosts the downloads, and the list of updates (the feed) is a file in this repository. There is no Apple developer account, and no name or address of a person goes into a build.
+Public builds update with [Sparkle](https://sparkle-project.org). GitHub Actions builds the app, Releases hosts the downloads and this repository holds the update feed. All public channels use ad hoc app signing. Keep Apple signing identities, profiles and notarisation credentials off GitHub. [Personal releases](#personal-releases) use a separate local workflow.
 
 **What gets built.** The [release workflow](../.github/workflows/release.yml) runs on four kinds of push:
 
@@ -84,7 +128,7 @@ An experimental build has a third part: the build of the last version tag, the n
 - macOS asks for Keychain access again after every update. Every credential is in one Keychain item (`CredentialVault`), so it asks once. A self-signed certificate was tried and does not help: for any signature not issued by Apple, macOS ties Keychain access to the exact build.
 - The hardened runtime refuses to load a framework from another signer unless library validation is off, and an ad hoc build has no signer in common with the Sparkle framework inside it. [Stockbar.entitlements](../Stockbar/Stockbar.entitlements) therefore carries `com.apple.security.cs.disable-library-validation`, the only entitlement [validate_entitlements.sh](../Scripts/validate_entitlements.sh) allows.
 
-The script refuses to package a build whose signature names a certificate or a team, or whose binaries contain a home-folder path other than the build runner's. Do not sign a release with an Apple Development certificate: on a free account its name contains the Apple ID.
+The script rejects the personal build marker, embedded provisioning profiles, Gmail addresses, identifying home paths and app signatures that name a certificate or team. Do not sign a release with an Apple Development certificate: on a free account its name contains the Apple ID.
 
 It also refuses an app whose executable carries test-coverage counters. Xcode builds them into every build of the scheme, Release included, when the scheme's test action creates its own test plan, and they then run on every code path of the installed app. `bash script/develop.sh coverage` asks for coverage itself and is not affected.
 

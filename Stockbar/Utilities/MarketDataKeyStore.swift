@@ -61,27 +61,30 @@ final class MarketDataKeyStore: Sendable {
         self.vault = .backing(storeService: service)
     }
 
+    var usesLocalCache: Bool { !vault.supportsSync }
+    var isSyncing: Bool { vault.isSyncing }
+
     func load(_ key: MarketDataAPIKey) throws -> String? {
         try keychain {
             try vault.importLegacy(into: [key.vaultKey]) { [.text(legacyItem(key), key: key.vaultKey)] }
-            return try vault.values()[key.vaultKey]
+            return try vault.values(for: .market(key))[key.vaultKey]
         }
     }
 
     func save(_ value: String, for key: MarketDataAPIKey) throws {
         try keychain {
-            try vault.update { $0[key.vaultKey] = value }
+            try vault.update(.market(key)) { $0[key.vaultKey] = value }
         }
         // The vault now holds the newer value; the old item is never read again.
-        try? legacyItem(key).delete()
+        if !vault.isSyncing { try? legacyItem(key).delete() }
     }
 
     func delete(_ key: MarketDataAPIKey) throws {
         try keychain {
             // First, so a key that was never imported cannot come back.
-            try legacyItem(key).delete()
+            if !vault.isSyncing { try legacyItem(key).delete() }
             guard vault.storedKeys()?.contains(key.vaultKey) != false else { return }
-            try vault.update { $0[key.vaultKey] = nil }
+            try vault.update(.market(key)) { $0[key.vaultKey] = nil }
         }
     }
 
