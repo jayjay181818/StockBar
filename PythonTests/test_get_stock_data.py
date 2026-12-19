@@ -37,6 +37,17 @@ class StockDataContractTests(unittest.TestCase):
     def tearDown(self):
         self.temp_directory.cleanup()
 
+    def test_missing_synced_key_does_not_fall_back_to_legacy_file(self):
+        name = "FMP_API_KEY"
+        with mock.patch.object(self.module, "CONFIG", {name: "local"}), mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(self.module.get_api_key(name, name), "local")
+            os.environ["STOCKBAR_SYNCED_KEYS"] = "1"
+            self.assertEqual(self.module.get_api_key(name, name), "")
+            os.environ[name] = ""
+            self.assertEqual(self.module.get_api_key(name, name), "")
+            os.environ[name] = "cloud"
+            self.assertEqual(self.module.get_api_key(name, name), "cloud")
+
     def test_twelve_data_ftse_alias_is_provider_specific(self):
         self.assertEqual(self.module.handle_twelvedata_symbol("^FTSE"), ("FTSE", None))
         self.assertEqual(self.module.resolve_symbol_alias("^FTSE"), "^FTSE")

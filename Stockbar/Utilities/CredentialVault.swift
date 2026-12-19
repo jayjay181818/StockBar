@@ -58,7 +58,8 @@ struct LegacyCredentialSource {
     }
 }
 
-/// Every credential Stockbar keeps, in one Keychain item.
+/// Local credentials share one Keychain item. With sync enabled, each
+/// provider has its own synchronizable record and bypasses the local cache.
 ///
 /// A build that is not signed by an Apple-issued certificate has to be let
 /// into each Keychain item again after every update. With one item, macOS
@@ -72,7 +73,7 @@ struct LegacyCredentialSource {
 /// Calls that read data can wait on a Keychain prompt; make them off the main
 /// actor. `storedKeys()` never waits.
 ///
-/// `@unchecked Sendable`: `cached` and `finishedImports` are only touched
+/// `@unchecked Sendable`: `cached`, `syncEnabled` and `finishedImports` are only touched
 /// under `stateLock`, and Keychain reads and writes are serialised by `ioLock`.
 final class CredentialVault: @unchecked Sendable {
     static let shared = named(StockbarRuntimeStorage.acceptance.credentialsKeychainService)
@@ -86,7 +87,13 @@ final class CredentialVault: @unchecked Sendable {
         registryLock.lock()
         defer { registryLock.unlock() }
         if let vault = registry[service] { return vault }
-        let vault = CredentialVault(service: service)
+        let personal = service == StockbarAcceptanceRuntime.productionCredentialsKeychainService && PersonalRelease.canSync
+        let vault = CredentialVault(
+            service: service,
+            syncStorage: personal ? ICloudCredentialStorage() : nil,
+            defaults: StockbarRuntimeStorage.userDefaults,
+            hasLocalSetup: { hasLocalSetup(service: service) }
+        )
         registry[service] = vault
         return vault
     }
@@ -111,17 +118,99 @@ final class CredentialVault: @unchecked Sendable {
     private var cached: [String: String]?
     private var finishedImports: Set<String> = []
 
-    private init(service: String) {
+    private let syncStorage: (any CredentialSyncStorage)?
+    private let defaults: UserDefaults
+    private let syncKey = "personal.syncCredentials.v1"
+    private var syncEnabled: Bool
+
+    init(
+        service: String, syncStorage: (any CredentialSyncStorage)?,
+        defaults: UserDefaults, hasLocalSetup: () -> Bool
+    ) {
         self.service = service
+        self.syncStorage = syncStorage
+        self.defaults = defaults
+        syncEnabled = false
+        guard syncStorage != nil else { return }
+        if defaults.object(forKey: syncKey) == nil {
+            // Never upload existing or inaccessible credentials on upgrade.
+            defaults.set(!hasLocalSetup(), forKey: syncKey)
+        }
+        syncEnabled = defaults.object(forKey: syncKey) as? Bool == true
+    }
+
+    private static func hasLocalSetup(service: String) -> Bool {
+        let runtime = StockbarRuntimeStorage.acceptance
+        let file = StockbarRuntimeStorage.bundleApplicationSupportDirectory().appendingPathComponent(".stockbar_config.json")
+        let oldFile = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/com.fhl43211.Stockbar/.stockbar_config.json")
+        if [file, oldFile].contains(where: { FileManager.default.fileExists(atPath: $0.path) }) { return true }
+        let services = [service, runtime.trading212KeychainService, runtime.folyncKeychainService, runtime.marketDataKeychainService]
+        return services.contains { name in
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: name,
+                kSecMatchLimit as String: kSecMatchLimitOne,
+                kSecUseAuthenticationContext as String: KeychainQuery.silentContext()
+            ]
+            return SecItemCopyMatching(query as CFDictionary, nil) != errSecItemNotFound
+        }
+    }
+
+    var supportsSync: Bool { syncStorage != nil }
+    var isSyncing: Bool { stateLock.withLock { syncEnabled } }
+    var removalNotice: String {
+        isSyncing ? " Removal also applies to your other Macs using iCloud Keychain." : ""
+    }
+
+    /// The old device-only vault stays untouched on enable. A failed or
+    /// interrupted copy is safe to retry. Disabling keeps the cloud records.
+    func setSyncEnabled(_ enabled: Bool, endpoint: String?) throws {
+        ioLock.lock()
+        defer { ioLock.unlock() }
+        guard let syncStorage else { throw CredentialSyncError.unavailable }
+        guard enabled != isSyncing else { return }
+        let local = try readItem(allowUserInteraction: true) ?? [:]
+        if enabled {
+            try syncStorage.copyMissing(local, endpoint: endpoint)
+        } else {
+            // Absence can mean the Mac has not received an item yet. Never
+            // remove an independent local credential based on an absent item.
+            let snapshot = try syncStorage.snapshot()
+            let combined = local.merging(snapshot) { _, synced in synced }
+            if combined != local {
+                try writeItem(combined)
+                guard try readItem(allowUserInteraction: true) == combined else {
+                    throw CredentialVaultError.writeNotVerified
+                }
+            }
+        }
+        defaults.set(enabled, forKey: syncKey)
+        stateLock.withLock {
+            cached = nil
+            finishedImports.removeAll()
+            syncEnabled = enabled
+        }
+    }
+
+    func syncedFolyncAddress() throws -> String? {
+        try ioLock.withLock {
+            guard isSyncing, let item = try syncStorage?.read(.folync, interactive: true) else { return nil }
+            return item.endpoint ?? item.values["folync.server"]
+        }
     }
 
     // MARK: Reading
 
-    /// Every stored value. Reads the Keychain once, then answers from memory.
-    func values(allowUserInteraction: Bool = true) throws -> [String: String] {
-        if let cached = cachedValues() { return cached }
+    /// Device-only values are cached. Read synchronizable values afresh
+    /// because another Mac may have changed or removed them.
+    func values(for group: CredentialGroup? = nil, allowUserInteraction: Bool = true) throws -> [String: String] {
+        if !supportsSync, let cached = cachedValues() { return cached }
         ioLock.lock()
         defer { ioLock.unlock() }
+        if isSyncing, let syncStorage {
+            guard let group else { return try syncStorage.snapshot(interactive: allowUserInteraction) }
+            return try syncStorage.read(group, interactive: allowUserInteraction)?.values ?? [:]
+        }
         if let cached = cachedValues() { return cached }
         let values = try readItem(allowUserInteraction: allowUserInteraction) ?? [:]
         setCached(values)
@@ -131,6 +220,10 @@ final class CredentialVault: @unchecked Sendable {
     /// The names of the stored values, without reading the values. `nil` when
     /// the Keychain will not say without the user (it is locked).
     func storedKeys() -> Set<String>? {
+        if isSyncing, let syncStorage {
+            guard let accounts = try? syncStorage.accounts() else { return nil }
+            return Set(CredentialGroup.all.filter { accounts.contains($0.account) }.flatMap(\.keys))
+        }
         if let cached = cachedValues() { return Set(cached.keys) }
         var query = baseQuery()
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -158,9 +251,24 @@ final class CredentialVault: @unchecked Sendable {
     /// Changes the stored values in one write. Starts from what the Keychain
     /// holds now, not from memory, so a change made by another copy of the app
     /// is not written over.
-    func update(_ change: (inout [String: String]) -> Void) throws {
+    func update(
+        _ group: CredentialGroup, endpoint: String? = nil,
+        _ change: (inout [String: String]) -> Void
+    ) throws {
         ioLock.lock()
         defer { ioLock.unlock() }
+        if isSyncing, let syncStorage {
+            let before = try syncStorage.read(group, interactive: true)
+            var values = before?.values ?? [:]
+            change(&values)
+            if values.isEmpty {
+                if before != nil { try syncStorage.remove(group) }
+            } else {
+                let item = try SyncedCredential(group: group, values: values, endpoint: endpoint ?? before?.endpoint)
+                if item != before { try syncStorage.write(item, to: group, insertOnly: before == nil) }
+            }
+            return
+        }
         var values = try readItem(allowUserInteraction: true) ?? [:]
         let before = values
         change(&values)
@@ -199,7 +307,7 @@ final class CredentialVault: @unchecked Sendable {
         if hasFinished(importID) { return }
         ioLock.lock()
         defer { ioLock.unlock() }
-        if hasFinished(importID) { return }
+        if isSyncing || hasFinished(importID) { return }
 
         let present = sources().filter { $0.item.exists() }
         guard !present.isEmpty else {
@@ -301,7 +409,7 @@ final class CredentialVault: @unchecked Sendable {
 }
 
 /// The Keychain calls the vault and the legacy items share.
-private enum KeychainQuery {
+enum KeychainQuery {
     /// Lookup, insert and delete predicate of a generic-password item.
     /// `setsAccessible` follows the store that wrote the item: the Folync and
     /// market-data stores put `kSecAttrAccessible` on every query, the Trading

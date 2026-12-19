@@ -307,7 +307,7 @@ struct FolyncDataSourceSection: View {
                             Button("Remove Token", role: .destructive) { removeToken() }
                             Button("Cancel", role: .cancel) {}
                         } message: {
-                            Text("Stockbar stops using Folync and deletes the token from the Keychain. The saved address is kept.")
+                            Text("Stockbar stops using Folync and deletes the token from the Keychain. The saved address is kept." + CredentialVault.shared.removalNotice)
                         }
                 }
             }
@@ -382,6 +382,17 @@ struct FolyncDataSourceSection: View {
         supplemental = settings.supplemental
         isCheckingStoredToken = true
         Task {
+            // A new Mac can suggest the synced server without switching on
+            // Folync, selecting a portfolio or making a network request.
+            let store = dataModel.folyncSessionDependencies.settingsStore
+            if store === FolyncSettingsStore.shared, !settings.isEnabled, settings.baseURL.isEmpty,
+               let address = await Task.detached(operation: { try? CredentialVault.shared.syncedFolyncAddress() }).value,
+               !Task.isCancelled, draft.endpoint.isEmpty, draft.token.isEmpty, store.load() == settings {
+                var inactive = settings
+                inactive.baseURL = address
+                store.save(inactive)
+                draft.endpoint = address
+            }
             hasStoredToken = await dataModel.hasStoredFolyncToken()
             isCheckingStoredToken = false
         }

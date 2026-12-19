@@ -73,6 +73,8 @@ enum UpdaterAvailability: Equatable, Sendable {
     case available
     /// Built for development: it must not replace itself with a released build.
     case developmentBuild
+    case personalBuild
+    case personalDrive
     /// A test or acceptance run, which may only reach this Mac.
     case isolatedRun
     /// The bundle has no feed address or no public key.
@@ -82,8 +84,14 @@ enum UpdaterAvailability: Equatable, Sendable {
         isDevelopmentBuild: Bool,
         liveRequestsAllowed: Bool,
         feedURL: String?,
-        publicKey: String?
+        publicKey: String?,
+        isPersonalBuild: Bool = false,
+        hasPersonalSource: Bool = false
     ) -> UpdaterAvailability {
+        if isPersonalBuild {
+            guard liveRequestsAllowed else { return .isolatedRun }
+            return hasPersonalSource && !isDevelopmentBuild ? .personalDrive : .personalBuild
+        }
         guard let feedURL, let host = URL(string: feedURL)?.host, !host.isEmpty,
               let publicKey, !publicKey.isEmpty else {
             return .notConfigured
@@ -101,7 +109,8 @@ enum UpdaterAvailability: Equatable, Sendable {
     /// Shown in Settings in place of the controls when updates are off.
     var explanation: String? {
         switch self {
-        case .available: nil
+        case .available, .personalDrive: nil
+        case .personalBuild: "Install personal builds manually to keep your private signature."
         case .developmentBuild: "Updates are off in development builds."
         case .isolatedRun: "Updates are off in an isolated test run."
         case .notConfigured: "This build has no update feed."
@@ -109,8 +118,7 @@ enum UpdaterAvailability: Equatable, Sendable {
     }
 }
 
-/// Owns Sparkle's updater: when it runs, which channel it follows, and the
-/// state Settings shows. Sparkle downloads, verifies and installs.
+/// Public copies use Sparkle. A personal copy can only check its own iCloud folder.
 @MainActor
 @Observable
 final class AppUpdateService {
@@ -118,8 +126,12 @@ final class AppUpdateService {
 
     let availability: UpdaterAvailability
     /// False while a check or an install is under way.
-    private(set) var canCheckForUpdates = false
-    private(set) var lastCheckDate: Date?
+    var canCheckForUpdates = false
+    var lastCheckDate: Date?
+    var privateStatus: String?
+    @ObservationIgnored let privateSource: PersonalUpdateSource?
+    @ObservationIgnored var privateSchedule: Task<Void, Never>?
+    @ObservationIgnored var installing = false
 
     var channel: UpdateChannel {
         didSet {
@@ -134,11 +146,16 @@ final class AppUpdateService {
     var automaticallyChecks: Bool {
         didSet {
             guard automaticallyChecks != oldValue else { return }
-            controller?.updater.automaticallyChecksForUpdates = automaticallyChecks
+            if availability == .personalDrive {
+                defaults.set(automaticallyChecks, forKey: PersonalUpdateSource.automaticKey)
+                schedulePrivateChecks()
+            } else {
+                controller?.updater.automaticallyChecksForUpdates = automaticallyChecks
+            }
         }
     }
 
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored private let experimentalFeed: String?
     @ObservationIgnored private let liveRequestsAllowed: Bool
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
@@ -153,16 +170,24 @@ final class AppUpdateService {
         let isDevelopmentBuild = false
         #endif
         liveRequestsAllowed = StockbarProviderAccessPolicy.current.liveRequestsAllowed
+        privateSource = PersonalUpdateSource.current()
         availability = UpdaterAvailability.resolve(
             isDevelopmentBuild: isDevelopmentBuild,
             liveRequestsAllowed: liveRequestsAllowed,
             feedURL: info?["SUFeedURL"] as? String,
-            publicKey: info?["SUPublicEDKey"] as? String
+            publicKey: info?["SUPublicEDKey"] as? String,
+            isPersonalBuild: PersonalRelease.isPersonal,
+            hasPersonalSource: privateSource != nil
         )
         experimentalFeed = info?[UpdateChannel.experimentalFeedKey] as? String
         defaults = StockbarRuntimeStorage.userDefaults
         channel = UpdateChannel.stored(in: defaults)
-        automaticallyChecks = info?["SUEnableAutomaticChecks"] as? Bool ?? false
+        if availability == .personalDrive {
+            automaticallyChecks = PersonalUpdateSource.automatic(in: defaults)
+            lastCheckDate = defaults.object(forKey: PersonalUpdateSource.lastCheckKey) as? Date
+        } else {
+            automaticallyChecks = info?["SUEnableAutomaticChecks"] as? Bool ?? false
+        }
     }
 
     /// The version and build number of the running app, for example "3.6.0 (360.14)".
@@ -175,6 +200,11 @@ final class AppUpdateService {
 
     /// Starts the updater once, at launch. Does nothing when updates are off.
     func start() {
+        if availability == .personalDrive {
+            canCheckForUpdates = true
+            schedulePrivateChecks()
+            return
+        }
         guard availability == .available, controller == nil else {
             if let explanation = availability.explanation {
                 Task { await Logger.shared.info("Updater not started: \(explanation)") }
@@ -201,7 +231,11 @@ final class AppUpdateService {
     }
 
     func checkForUpdates() {
-        controller?.checkForUpdates(nil)
+        if availability == .personalDrive {
+            checkPersonal(manual: true)
+        } else {
+            controller?.checkForUpdates(nil)
+        }
     }
 
     private func refreshState() {
