@@ -468,7 +468,15 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.9.6 (current) — Folync setup and exchange rates
+### 🆕 Version 3.9.7 (current) — Safer Python setup and fuller Folync charts
+
+- Updated Python packages include security fixes. Choose **Set Up Automatically** if Stockbar offers it after the update.
+- Python setup retries interrupted downloads and reports failed ones correctly.
+- 24-hour charts leave long gaps blank.
+- Folync stock charts can include Trading 212 position prices and overnight prices for US shares.
+- See the [3.9.7 release notes](./Changelogs/release_notes_v3.9.7.md).
+
+### Version 3.9.6 — Folync setup and exchange rates
 
 - **Test Connection**, **Preview** and **Save & Activate** guide you through choosing a Folync portfolio.
 - **Refresh Now** checks the saved connection and leaves your edits unsaved.
@@ -668,6 +676,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: December 14, 2026 · Version 3.9.6</sub>
+<sub>Last updated: December 23, 2026 · Version 3.9.7</sub>
 
 </div>
