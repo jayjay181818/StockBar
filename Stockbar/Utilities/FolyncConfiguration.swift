@@ -154,24 +154,26 @@ final class FolyncCredentialStore: FolyncCredentialAccess {
 
     /// Stores the token for the server at `baseURL`.
     func save(token: String, for baseURL: String) throws {
-        try save(token: token, server: Self.server(of: baseURL))
+        try save(token: token, server: Self.server(of: baseURL), endpoint: baseURL)
     }
 
     /// Stores the token for `server` (as returned by `server(of:)`). With no
     /// server the token is kept but is not handed out by `load(for:)`.
-    func save(token: String, server: String?) throws {
+    func save(token: String, server: String?, endpoint: String? = nil) throws {
         let normalized = token.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty else { throw FolyncCredentialStoreError.missingToken }
         try keychain {
             // One write, so a new token is never paired with the previous server.
-            try vault.update { values in
+            try vault.update(.folync, endpoint: endpoint) { values in
                 values[Self.tokenKey] = normalized
                 values[Self.serverKey] = server
             }
         }
         // The vault now holds the newer pair; the old items are never read again.
-        try? legacyToken.delete()
-        try? legacyServer.delete()
+        if !vault.isSyncing {
+            try? legacyToken.delete()
+            try? legacyServer.delete()
+        }
     }
 
     /// The stored token, whichever server it belongs to. For export and
@@ -206,7 +208,7 @@ final class FolyncCredentialStore: FolyncCredentialAccess {
         guard hasToken(), let server = Self.server(of: baseURL) else { return }
         do {
             guard try savedServer() == nil else { return }
-            try vault.update { values in
+            try vault.update(.folync) { values in
                 if values[Self.tokenKey] != nil, values[Self.serverKey] == nil {
                     values[Self.serverKey] = server
                 }
@@ -219,10 +221,12 @@ final class FolyncCredentialStore: FolyncCredentialAccess {
     func delete() throws {
         try keychain {
             // First, so a token that was never imported cannot come back.
-            try legacyToken.delete()
-            try legacyServer.delete()
+            if !vault.isSyncing {
+                try legacyToken.delete()
+                try legacyServer.delete()
+            }
             guard vault.storedKeys()?.isDisjoint(with: Self.keys) != true else { return }
-            try vault.update { values in
+            try vault.update(.folync) { values in
                 for key in Self.keys { values[key] = nil }
             }
         }
@@ -232,7 +236,7 @@ final class FolyncCredentialStore: FolyncCredentialAccess {
     func hasToken() -> Bool {
         let stored = vault.storedKeys() ?? []
         if stored.contains(Self.tokenKey) { return true }
-        return stored.isDisjoint(with: Self.keys) && legacyToken.exists()
+        return !vault.isSyncing && stored.isDisjoint(with: Self.keys) && legacyToken.exists()
     }
 
     private static let keys = [tokenKey, serverKey]
@@ -247,7 +251,7 @@ final class FolyncCredentialStore: FolyncCredentialAccess {
             try vault.importLegacy(into: Self.keys) {
                 [.text(legacyToken, key: Self.tokenKey), .text(legacyServer, key: Self.serverKey)]
             }
-            return try vault.values()
+            return try vault.values(for: .folync)
         }
     }
 

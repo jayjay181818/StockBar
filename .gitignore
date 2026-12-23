@@ -178,6 +178,9 @@ Docs/Remediation_Plan_*.md
 *.p8
 *.cer
 *.provisionprofile
+*.mobileprovision
+Stockbar-Personal-*.zip
+*.certSigningRequest
 *.keychain
 *.keychain-db
 *.netrc

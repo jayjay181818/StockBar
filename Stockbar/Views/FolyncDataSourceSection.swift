@@ -307,7 +307,7 @@ struct FolyncDataSourceSection: View {
                             Button("Remove Token", role: .destructive) { removeToken() }
                             Button("Cancel", role: .cancel) {}
                         } message: {
-                            Text("Stockbar stops using Folync and deletes the token from the Keychain. The saved address is kept.")
+                            Text("Stockbar stops using Folync and deletes the token from the Keychain. The saved address is kept." + CredentialVault.shared.removalNotice)
                         }
                 }
             }
@@ -382,6 +382,17 @@ struct FolyncDataSourceSection: View {
         supplemental = settings.supplemental
         isCheckingStoredToken = true
         Task {
+            // A new Mac can suggest the synced server without switching on
+            // Folync, selecting a portfolio or making a network request.
+            let store = dataModel.folyncSessionDependencies.settingsStore
+            if store === FolyncSettingsStore.shared, !settings.isEnabled, settings.baseURL.isEmpty,
+               let address = await Task.detached(operation: { try? CredentialVault.shared.syncedFolyncAddress() }).value,
+               !Task.isCancelled, draft.endpoint.isEmpty, draft.token.isEmpty, store.load() == settings {
+                var inactive = settings
+                inactive.baseURL = address
+                store.save(inactive)
+                draft.endpoint = address
+            }
             hasStoredToken = await dataModel.hasStoredFolyncToken()
             isCheckingStoredToken = false
         }
@@ -527,7 +538,7 @@ struct FolyncDataSourceSection: View {
     private func capability(for route: FolyncSupplementalRoute) -> FolyncCapability? {
         guard let resources = dataModel.folyncCapabilities?.resources else { return nil }
         return switch route {
-        case .historicalLineCharts: resources.lineHistory
+        case .historicalLineCharts: dataModel.folyncCapabilities?.lineAvailability
         case .candlestickCharts: resources.candlesticks
         case .benchmarkMarketData: resources.benchmarks
         case .exchangeRates: resources.exchangeRates
@@ -535,7 +546,10 @@ struct FolyncDataSourceSection: View {
     }
 
     private func capabilityLabel(for route: FolyncSupplementalRoute) -> String {
-        guard dataModel.folyncCapabilities != nil else { return "Availability unknown" }
+        guard let capabilities = dataModel.folyncCapabilities else { return "Availability unknown" }
+        if route == .historicalLineCharts, !capabilities.resources.lineHistory.ready, capabilities.lineAvailability.isUsable {
+            return "Ready for some symbols"
+        }
         return FolyncRouteSettingsStatus.label(
             for: capability(for: route),
             readyLabel: dataModel.folyncSupplementalStatuses[route]?.label ?? "Ready"
@@ -585,7 +599,7 @@ struct FolyncDataSourceSection: View {
             guard !identities.isEmpty else { return "Per-identity coverage was not reported by this Folync server." }
             let readyCount = identities.filter { identity in
                 route == .historicalLineCharts
-                    ? identity.resources.lineHistory.isUsable
+                    ? capabilities.hasLinePrices(identity)
                     : identity.resources.candlesticks.isUsable
             }.count
             let intervals = Set(identities.flatMap { $0.intervals.keys }).sorted().joined(separator: ", ")

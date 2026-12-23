@@ -417,10 +417,11 @@ private struct SettingsImportSheet: View {
     }
 
     private var confirmationMessage: String {
-        if includesDatabase {
-            return "Your current portfolio is backed up first. Keys not in the file stay as they are. Stockbar relaunches afterwards."
+        var message = includesDatabase ? "Your current portfolio is backed up first. " : ""
+        if CredentialVault.shared.isSyncing, model.prepared?.preview.credentialNames.isEmpty == false {
+            message += "Imported credentials will also change on other Macs using iCloud Keychain. "
         }
-        return "Keys not in the file stay as they are. Stockbar relaunches afterwards."
+        return message + "Keys not in the file stay as they are. Stockbar relaunches afterwards."
     }
 }
 

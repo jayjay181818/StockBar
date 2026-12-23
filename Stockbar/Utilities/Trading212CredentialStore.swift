@@ -52,13 +52,15 @@ final class Trading212CredentialStore: Sendable {
         let normalized = credentials.normalized
         _ = try Trading212AuthHeaderBuilder().authorizationHeader(for: normalized)
         try keychain {
-            try vault.update { values in
+            try vault.update(.trading(environment)) { values in
                 values[apiKeyName(environment)] = normalized.apiKey
                 values[apiSecretName(environment)] = normalized.apiSecret
             }
         }
         // The vault now holds the newer pair; the old items are never read again.
-        for item in legacyItems(environment) { try? item.delete() }
+        if !vault.isSyncing {
+            for item in legacyItems(environment) { try? item.delete() }
+        }
     }
 
     /// The stored credentials. After the first read they come from memory.
@@ -72,7 +74,7 @@ final class Trading212CredentialStore: Sendable {
             try vault.importLegacy(into: names(environment), allowUserInteraction: allowUserInteraction) {
                 legacySources(environment)
             }
-            return try vault.values(allowUserInteraction: allowUserInteraction)
+            return try vault.values(for: .trading(environment), allowUserInteraction: allowUserInteraction)
         }
         guard let apiKey = values[apiKeyName(environment)],
               let apiSecret = values[apiSecretName(environment)] else {
@@ -91,7 +93,7 @@ final class Trading212CredentialStore: Sendable {
         guard let stored = vault.storedKeys() else { return .currentSingleItem }
         let names = names(environment)
         if names.allSatisfy(stored.contains) { return .currentSingleItem }
-        guard stored.isDisjoint(with: names) else { return .notStored }
+        guard !vault.isSyncing, stored.isDisjoint(with: names) else { return .notStored }
 
         // Not in the shared item yet: an earlier version's items are imported
         // by the next `load`.
@@ -105,9 +107,11 @@ final class Trading212CredentialStore: Sendable {
     func delete(environment: Trading212Environment) throws {
         try keychain {
             // First, so credentials that were never imported cannot come back.
-            for item in legacyItems(environment) { try item.delete() }
+            if !vault.isSyncing {
+                for item in legacyItems(environment) { try item.delete() }
+            }
             guard vault.storedKeys()?.isDisjoint(with: names(environment)) != true else { return }
-            try vault.update { values in
+            try vault.update(.trading(environment)) { values in
                 for name in names(environment) { values[name] = nil }
             }
         }

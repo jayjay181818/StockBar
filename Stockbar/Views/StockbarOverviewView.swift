@@ -301,9 +301,9 @@ struct StockbarOverviewView: View {
             get: { hoveredPoint?.date },
             set: { date in
                 let data = chartModel.chartData
-                let nearest = date
-                    .flatMap { ChartSeriesProcessing.nearestIndex(in: data.map(\.date), to: $0) }
-                    .map { data[$0] }
+                let nearest = date.flatMap {
+                    MenuChartContinuity.nearest(data, to: $0, range: chartModel.loadedRange ?? chartModel.selectedTimeRange)
+                }
                 if nearest?.id != hoveredPoint?.id { hoveredPoint = nearest }
             }
         )
@@ -315,22 +315,35 @@ struct StockbarOverviewView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if chartModel.chartData.count > 1 {
             let domain = chartYDomain
+            let runs = MenuChartContinuity.runs(chartModel.chartData, range: chartModel.loadedRange ?? chartModel.selectedTimeRange) {
+                $0.date.timeIntervalSince1970
+            }
             Chart {
-                ForEach(chartModel.chartData) { point in
-                    AreaMark(
-                        x: .value("Date", point.date),
-                        yStart: .value(summary.currency, domain.lowerBound),
-                        yEnd: .value(summary.currency, point.price)
-                    )
-                    .interpolationMethod(.monotone)
-                    .foregroundStyle(LinearGradient(
-                        colors: [chartTint.opacity(0.28), chartTint.opacity(0.02)],
-                        startPoint: .top, endPoint: .bottom
-                    ))
-                    LineMark(x: .value("Date", point.date), y: .value(summary.currency, point.price))
-                        .interpolationMethod(.monotone)
-                        .foregroundStyle(chartTint)
-                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                ForEach(runs, id: \.startIndex) { run in
+                    ForEach(run) { point in
+                        if run.count == 1 {
+                            PointMark(x: .value("Date", point.date), y: .value(summary.currency, point.price))
+                                .symbolSize(14)
+                                .foregroundStyle(chartTint)
+                        } else {
+                            AreaMark(
+                                x: .value("Date", point.date),
+                                yStart: .value(summary.currency, domain.lowerBound),
+                                yEnd: .value(summary.currency, point.price),
+                                series: .value("Segment", run.startIndex)
+                            )
+                            .interpolationMethod(.monotone)
+                            .foregroundStyle(LinearGradient(
+                                colors: [chartTint.opacity(0.28), chartTint.opacity(0.02)],
+                                startPoint: .top, endPoint: .bottom
+                            ))
+                            LineMark(x: .value("Date", point.date), y: .value(summary.currency, point.price),
+                                     series: .value("Segment", run.startIndex))
+                                .interpolationMethod(.monotone)
+                                .foregroundStyle(chartTint)
+                                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        }
+                    }
                 }
                 if let hoveredPoint {
                     RuleMark(x: .value("Date", hoveredPoint.date))

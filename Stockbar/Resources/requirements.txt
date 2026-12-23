@@ -13,7 +13,7 @@ pandas<4
 # HTTP stack. These versions have the fixes for the eight advisories GitHub
 # raised against urllib3 and requests in November 2026.
 requests==2.34.2
-urllib3==2.8.0
+urllib3==2.8.1
 
 # The launch-time check reads the name==version pins (with at most a plain
 # python_version marker); see PythonRequirements.swift.

@@ -36,10 +36,16 @@ struct DataSourcesSettingsView: View {
     // Default priorities including all supported sources
     private let allSources = ["yfinance", "fmp", "twelvedata"]
     
+    @State private var syncing = CredentialVault.shared.isSyncing
+    @State private var changingSync = false
     private let configManager = ConfigurationManager.shared
     
     var body: some View {
         StockbarSettingsPage {
+            if CredentialVault.shared.supportsSync {
+                CredentialSyncSection(enabled: $syncing, busy: $changingSync)
+                    .disabled(fmpStatus == .verifying || twelveDataStatus == .verifying)
+            }
             StockbarSettingsSection("Market-data keys", separatesRows: false) {
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 12) {
                     apiKeyRow(service: "fmp", key: $fmpApiKey, isShown: $showFmpKey) {
@@ -60,11 +66,13 @@ struct DataSourcesSettingsView: View {
             }
 
             FolyncDataSourceSection(dataModel: dataModel)
+                .id(syncing)
 
             Trading212DataSourceSection(
                 dataModel: dataModel,
                 inactiveNote: dataModel.isFolyncPortfolioActive ? "Inactive while Folync is authoritative" : nil
             )
+            .id(syncing)
             .disabled(dataModel.isFolyncPortfolioActive)
 
             // MARK: - Priority Section
@@ -113,6 +121,19 @@ struct DataSourcesSettingsView: View {
                 }
             }
         }
+        .disabled(changingSync)
+        .onChange(of: syncing) { _, _ in
+            dataModel.trading212AccountDidChange()
+            Self.storeVerification(nil, for: "fmp")
+            Self.storeVerification(nil, for: "twelvedata")
+            fmpApiKey = ""
+            twelveDataApiKey = ""
+            showFmpKey = false
+            showTwelveDataKey = false
+            fmpStatus = .none
+            twelveDataStatus = .none
+            loadStoredKeys()
+        }
         .onAppear {
             loadSettings()
         }
@@ -127,7 +148,7 @@ struct DataSourcesSettingsView: View {
             Button("Remove Key", role: .destructive) { removeKey(service: service) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("Stockbar stops using this source until you enter a key again.")
+            Text("Stockbar stops using this source until you enter a key again." + CredentialVault.shared.removalNotice)
         }
     }
 
@@ -344,10 +365,12 @@ struct DataSourcesSettingsView: View {
     /// Reads the keys off the main actor, because the Keychain can wait on a prompt.
     private func loadStoredKeys() {
         let manager = configManager
+        let requestedSync = syncing
         Task {
             let stored = await Task.detached {
                 (fmp: manager.getFMPAPIKey() ?? "", twelveData: manager.getTwelveDataAPIKey() ?? "")
             }.value
+            guard syncing == requestedSync else { return }
             // Anything typed while the Keychain was being read stays.
             if fmpApiKey.isEmpty { fmpApiKey = stored.fmp }
             if twelveDataApiKey.isEmpty { twelveDataApiKey = stored.twelveData }
@@ -373,7 +396,9 @@ struct DataSourcesSettingsView: View {
     private static func verificationDefaultsKey(_ service: String) -> String { "dataSourceKeyVerified.\(service)" }
 
     private static func storedVerification(for service: String) -> Bool? {
-        StockbarRuntimeStorage.userDefaults.object(forKey: verificationDefaultsKey(service)) as? Bool
+        // A synced key may have changed on another Mac since the last test.
+        guard !CredentialVault.shared.isSyncing else { return nil }
+        return StockbarRuntimeStorage.userDefaults.object(forKey: verificationDefaultsKey(service)) as? Bool
     }
 
     private static func storeVerification(_ passed: Bool?, for service: String) {

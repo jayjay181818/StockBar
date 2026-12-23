@@ -191,6 +191,9 @@ def get_api_key(key_name, env_name=None):
     """
     if env_name:
         env_key = os.getenv(env_name)
+        if os.getenv("STOCKBAR_SYNCED_KEYS") == "1":
+            # A missing synced key must never revive a local file credential.
+            return env_key or ""
         if env_key:
             return env_key
             

@@ -195,7 +195,7 @@ public final class ConfigurationManager: @unchecked Sendable {
         defer { keyLock.unlock() }
         moveFileKeysToKeychainIfNeeded()
         try keyStore.save(value, for: key)
-        cachedKeys[key] = .some(value)
+        if keyStore.usesLocalCache { cachedKeys[key] = .some(value) }
         dropUnmovedFileKey(key)
     }
 
@@ -214,7 +214,8 @@ public final class ConfigurationManager: @unchecked Sendable {
         keyLock.lock()
         defer { keyLock.unlock() }
         moveFileKeysToKeychainIfNeeded()
-        if let cached = cachedKeys[key] { return cached }
+        if keyStore.isSyncing { return try keyStore.load(key) }
+        if keyStore.usesLocalCache, let cached = cachedKeys[key] { return cached }
         if !fileKeysMoved, let fileValue = fileKeyValue(key, in: getConfig()) { return fileValue }
         let value = try keyStore.load(key)
         cachedKeys[key] = .some(value)
@@ -231,17 +232,22 @@ public final class ConfigurationManager: @unchecked Sendable {
     /// still failing, the file's old copy must not come back on the next try.
     /// Caller holds `keyLock`.
     private func dropUnmovedFileKey(_ key: MarketDataAPIKey) {
-        guard !fileKeysMoved, getConfig()[key.configName] != nil else { return }
+        guard !keyStore.isSyncing, !fileKeysMoved, getConfig()[key.configName] != nil else { return }
         updateConfig { $0.removeValue(forKey: key.configName) }
     }
 
     /// Environment variables carrying the stored keys to the Python helper.
-    /// A key that can't be read is left out, so the helper skips that provider.
+    /// During sync, explicitly mask inherited keys and old file values if
+    /// the synced credential was removed or the Keychain is locked.
     func scriptEnvironmentKeys() -> [String: String] {
         var environment: [String: String] = [:]
+        let syncing = keyStore.isSyncing
+        if syncing { environment["STOCKBAR_SYNCED_KEYS"] = "1" }
         for key in MarketDataAPIKey.allCases {
             if let value = apiKey(key)?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
                 environment[key.configName] = value
+            } else if syncing {
+                environment[key.configName] = ""
             }
         }
         return environment
@@ -253,7 +259,7 @@ public final class ConfigurationManager: @unchecked Sendable {
     /// earlier version or by hand since. Nothing is removed from the file
     /// unless every key in it was stored. Caller holds `keyLock`.
     private func moveFileKeysToKeychainIfNeeded() {
-        guard !fileKeysMoved else { return }
+        guard !keyStore.isSyncing, !fileKeysMoved else { return }
         let config = getConfig()
         let namesInFile = MarketDataAPIKey.allCases.filter { config[$0.configName] != nil }
         guard !namesInFile.isEmpty else {

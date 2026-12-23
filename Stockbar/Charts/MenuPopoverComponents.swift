@@ -66,6 +66,36 @@ struct MenuChartDataPoint: Identifiable, Equatable {
     }
 }
 
+/// Hourly bars are valid in the 24-hour view. Allow half an hour of drift,
+/// but never interpolate across a missing session. Longer periods use coarser bars.
+enum MenuChartContinuity {
+    static let maximumDayGap: TimeInterval = 90 * 60
+
+    static func runs<Element>(_ values: [Element], range: MenuChartTimeRange,
+                              time: (Element) -> TimeInterval) -> [ArraySlice<Element>] {
+        guard !values.isEmpty else { return [] }
+        guard range == .day else { return [values[...]] }
+        var start = 0
+        var result: [ArraySlice<Element>] = []
+        for index in values.indices.dropFirst() where time(values[index]) - time(values[index - 1]) > maximumDayGap {
+            result.append(values[start..<index])
+            start = index
+        }
+        result.append(values[start...])
+        return result
+    }
+
+    static func nearest(_ points: [MenuChartDataPoint], to date: Date, range: MenuChartTimeRange) -> MenuChartDataPoint? {
+        guard let index = ChartSeriesProcessing.nearestIndex(in: points.map(\.date), to: date) else { return nil }
+        let point = points[index]
+        let neighbor = date > point.date ? index + 1 : index - 1
+        if range == .day, points.indices.contains(neighbor),
+           abs(points[neighbor].date.timeIntervalSince(point.date)) > maximumDayGap,
+           abs(date.timeIntervalSince(point.date)) > 5 * 60 { return nil }
+        return point
+    }
+}
+
 enum MenuChartDataBuilder {
     static let defaultMaxPoints = 1000
     private static let dayBucketSize: TimeInterval = 120
@@ -510,6 +540,7 @@ struct MenuPopoverChartLegend: View {
 
 struct MenuPopoverLineChart: View {
     let points: [MenuChartDataPoint]
+    var range: MenuChartTimeRange
     var comparisonPoints: [MenuChartDataPoint] = []
     var isLoading: Bool = false
     /// Replays the draw-in animation when it changes (e.g. a new period loads).
@@ -575,7 +606,7 @@ struct MenuPopoverLineChart: View {
               width > 0 else { return nil }
         let fraction = Double(max(0, min(1, x / width)))
         let target = first + (last - first) * fraction
-        return points.min { abs($0.date.timeIntervalSince1970 - target) < abs($1.date.timeIntervalSince1970 - target) }
+        return MenuChartContinuity.nearest(points, to: Date(timeIntervalSince1970: target), range: range)
     }
 
     private var chartCanvas: some View {
@@ -627,7 +658,10 @@ struct MenuPopoverLineChart: View {
             let primaryPoints = normalize(primarySeries)
             let comparisonPathPoints = normalize(comparisonSeries)
 
-            if let comparisonPath = smoothedPath(comparisonPathPoints), !comparisonPathPoints.isEmpty {
+            let comparisonRuns = MenuChartContinuity.runs(comparisonSeries, range: self.range, time: { $0.time })
+                .map { Array(comparisonPathPoints[$0.indices]) }
+            for run in comparisonRuns {
+                guard let comparisonPath = smoothedPath(run) else { continue }
                 context.stroke(
                     comparisonPath,
                     with: .color(Color.primary.opacity(0.3)),
@@ -644,26 +678,11 @@ struct MenuPopoverLineChart: View {
                                style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
 
-            guard let linePath = smoothedPath(primaryPoints) else { return }
-            var fillPath = linePath
-            fillPath.addLine(to: CGPoint(x: size.width, y: size.height))
-            fillPath.addLine(to: CGPoint(x: 0, y: size.height))
-            fillPath.closeSubpath()
-
-            context.fill(
-                fillPath,
-                with: .linearGradient(
-                    Gradient(colors: [chartColor.opacity(0.3), chartColor.opacity(0.0)]),
-                    startPoint: CGPoint(x: 0, y: 0),
-                    endPoint: CGPoint(x: 0, y: size.height)
-                )
-            )
-
-            context.stroke(
-                linePath,
-                with: .color(chartColor),
-                style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
-            )
+            let primaryRuns = MenuChartContinuity.runs(primarySeries, range: self.range, time: { $0.time })
+                .map { Array(primaryPoints[$0.indices]) }
+            for run in primaryRuns {
+                drawRun(run, context: context, height: size.height)
+            }
 
             // The label goes on top of the lines, in a place they leave clear.
             if let referenceY, !referenceLabel.isEmpty {
@@ -674,13 +693,32 @@ struct MenuPopoverLineChart: View {
                     labelSize: label.measure(in: size),
                     lineY: referenceY,
                     in: size,
-                    avoiding: [primaryPoints, comparisonPathPoints]
+                    avoiding: primaryRuns + comparisonRuns
                 )
                 context.draw(label, in: frame)
             }
 
             drawHoverState(context: context, primaryPoints: primaryPoints, size: size)
         }
+    }
+
+    private func drawRun(_ run: [CGPoint], context: GraphicsContext, height: CGFloat) {
+        guard let first = run.first, let last = run.last else { return }
+        guard run.count > 1, let path = smoothedPath(run) else {
+            let dot = CGRect(x: first.x - 2, y: first.y - 2, width: 4, height: 4)
+            context.fill(Path(ellipseIn: dot), with: .color(chartColor))
+            return
+        }
+        var fill = path
+        fill.addLine(to: CGPoint(x: last.x, y: height))
+        fill.addLine(to: CGPoint(x: first.x, y: height))
+        fill.closeSubpath()
+        context.fill(fill, with: .linearGradient(
+            Gradient(colors: [chartColor.opacity(0.3), chartColor.opacity(0)]),
+            startPoint: .zero, endPoint: CGPoint(x: 0, y: height)
+        ))
+        context.stroke(path, with: .color(chartColor),
+                       style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
     }
 
     var chartColor: Color {

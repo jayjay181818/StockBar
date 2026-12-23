@@ -26,6 +26,7 @@ struct MenuPopoverMetrics {
     /// A standalone holding's day figures are measured from its last official
     /// close (`DayChangeBaseline`), so the 1D view shows them, not the 24-hour chart's change.
     var dayFromLastClose = false
+    var isFolyncHolding = false
 }
 
 struct OvernightQuoteRow: View {
@@ -76,7 +77,8 @@ class MenuChartViewModel: ObservableObject {
     @Published var benchmarkData: [MenuChartDataPoint] = []
     @Published private(set) var selectedTimeRange: MenuChartTimeRange = .day
     @Published var isLoading: Bool = false
-    @Published var errorMessage: String?
+    @Published private(set) var historySource: FolyncSupplementalSourceStatus?
+    @Published private(set) var historyCurrency: String?
     /// False when the chart is only the current price drawn flat across the
     /// range; period changes from such a chart are meaningless (always 0).
     @Published private(set) var hasStoredHistory = false
@@ -179,7 +181,6 @@ class MenuChartViewModel: ObservableObject {
         loadGeneration &+= 1
         let generation = loadGeneration
         isLoading = true
-        errorMessage = nil
         let range = selectedTimeRange
         let latestPrice = currentPrice
         
@@ -197,7 +198,11 @@ class MenuChartViewModel: ObservableObject {
                     availablePointCount: snapshots.count,
                     coversRange: HistoricalDataManager.snapshotsReachRangeStart(snapshots, from: startDate, to: endDate)
                 )
-                let validSnapshots = snapshots.filter { $0.price.isFinite && $0.price > 0 }
+                let source = historicalDataManager.folyncSourceStatus(for: symbol, timeRange: range.chartTimeRange)
+                // With routing enabled, do not briefly show local prices before
+                // the provider has answered or explicitly allowed fallback.
+                let awaitingRoute = source == nil && FolyncSettingsStore.shared.load().isSupplementalRouteActive(.historicalLineCharts)
+                let validSnapshots = awaitingRoute ? [] : snapshots.filter { $0.price.isFinite && $0.price > 0 }
                 
                 var dataPoints = validSnapshots.map { snapshot in
                     MenuChartDataPoint(
@@ -207,18 +212,22 @@ class MenuChartViewModel: ObservableObject {
                     )
                 }.sorted { $0.date < $1.date }
 
-                if let normalizedPoints = self.normalizeChartDataIfNeeded(dataPoints, currentPrice: latestPrice),
+                if source == nil || source == .legacy,
+                   let normalizedPoints = self.normalizeChartDataIfNeeded(dataPoints, currentPrice: latestPrice),
                    normalizedPoints.count == dataPoints.count {
                     dataPoints = normalizedPoints
                 }
 
-                dataPoints = MenuChartDataBuilder.preparePricePoints(
-                    storedPoints: dataPoints,
-                    currentPrice: latestPrice,
-                    symbol: symbol,
-                    range: range,
-                    now: endDate
-                )
+                // The latest holding price may be converted or older than the last
+                // bar. Only local history takes a current-price endpoint.
+                if source == nil || source == .legacy {
+                    dataPoints = MenuChartDataBuilder.preparePricePoints(
+                        storedPoints: dataPoints, currentPrice: latestPrice,
+                        symbol: symbol, range: range, now: endDate
+                    )
+                } else {
+                    dataPoints = MenuChartDataBuilder.downsample(dataPoints, maxPoints: MenuChartDataBuilder.defaultMaxPoints)
+                }
 
                 if !latestPrice.isFinite || latestPrice <= 0 {
                     await logger.debug("📊 Invalid current price for \(symbol): \(latestPrice) - chart may not display properly")
@@ -253,6 +262,8 @@ class MenuChartViewModel: ObservableObject {
 
                 await MainActor.run {
                     guard !Task.isCancelled, self.isActive, generation == self.loadGeneration else { return }
+                    self.historySource = source
+                    self.historyCurrency = historicalDataManager.folyncPriceCurrency(for: symbol, timeRange: range.chartTimeRange)
                     self.chartData = dataPoints
                     self.benchmarkData = benchmarkPoints
                     self.hasStoredHistory = !validSnapshots.isEmpty && !dataPoints.isEmpty
@@ -265,7 +276,7 @@ class MenuChartViewModel: ObservableObject {
                     let renderedCount = dataPoints.count
                     Task {
                         if snapshotCount == 0 {
-                            await logger.debug("📊 Using interpolated data for \(symbol) (current price: \(latestPrice)) - no historical snapshots available yet")
+                            await logger.debug("📊 No chart observations for \(symbol) in the selected period")
                         } else {
                             await logger.debug("📊 Using \(snapshotCount) real price snapshots for \(symbol), rendering \(renderedCount) menu chart points")
                         }
@@ -337,6 +348,20 @@ struct MenuPriceChartView: View {
     /// look like a chart without being one.
     private var chartPoints: [MenuChartDataPoint] {
         viewModel.hasStoredHistory ? viewModel.chartData : []
+    }
+
+    private var historyMessage: String {
+        switch viewModel.historySource {
+        case .unavailable:
+            return "Folync history is unavailable for \(symbol). Check Historical line charts in Settings → Connections."
+        case .current, .partial, .stale:
+            return "Folync has fewer than two prices for this period. Try a longer range."
+        case .legacy, nil:
+            if metrics.isFolyncHolding && !FolyncSettingsStore.shared.load().isSupplementalRouteActive(.historicalLineCharts) {
+                return "No local history for \(symbol). Check Historical line charts under Settings → Connections → Folync."
+            }
+            return "Too few prices for \(symbol) in this period. Try a longer range."
+        }
     }
 
     private var rangePriceChange: (value: Double, percent: Double)? {
@@ -419,15 +444,17 @@ struct MenuPriceChartView: View {
             VStack(alignment: .leading, spacing: 6) {
                 MenuPopoverLineChart(
                     points: chartPoints,
+                    range: viewModel.loadedRange ?? viewModel.selectedTimeRange,
                     comparisonPoints: benchmarkName != nil && !chartPoints.isEmpty ? viewModel.benchmarkData : [],
                     isLoading: viewModel.isLoading,
                     revealTrigger: viewModel.loadedRange?.rawValue ?? "",
-                    emptyMessage: "Stockbar stores \(symbol)'s price as it runs; the chart fills in over time.",
+                    emptyTitle: "History unavailable",
+                    emptyMessage: historyMessage,
                     hoveredPoint: $hoveredPoint
                 )
                 .frame(height: chartHeight)
                 .accessibilityLabel("\(symbol) price, \(viewModel.selectedTimeRange.description)")
-                .accessibilityValue(rangePriceChange.map { "\(MenuPopoverFormatter.percent($0.percent)) change" } ?? "No history")
+                .accessibilityValue(rangePriceChange.map { "\(MenuPopoverFormatter.percent($0.percent)) change" } ?? historyMessage)
 
                 if let benchmarkName, !chartPoints.isEmpty, !viewModel.benchmarkData.isEmpty {
                     MenuPopoverChartLegend(
@@ -486,7 +513,8 @@ struct MenuPriceChartView: View {
             Spacer(minLength: 8)
 
             VStack(alignment: .trailing, spacing: 4) {
-                Text(MenuPopoverFormatter.currencyExact(hoveredPoint?.price ?? currentPrice, currency: currency))
+                let priceCurrency = hoveredPoint == nil ? currency : viewModel.historyCurrency ?? currency
+                Text(MenuPopoverFormatter.currencyExact(hoveredPoint?.price ?? currentPrice, currency: priceCurrency))
                     .font(.system(size: 22, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
@@ -515,9 +543,11 @@ struct MenuPriceChartView: View {
             }
             GridRow {
                 let rangeLabel = rangePnLLabel
+                let changeCurrency = showsDayFromLastClose || rangePriceChange == nil
+                    ? metrics.currency : viewModel.historyCurrency ?? metrics.currency
                 MenuPopoverStatBox(
                     label: rangeLabel,
-                    value: MenuPopoverFormatter.currencyExact(rangePnL.value, currency: metrics.currency, includeSign: true),
+                    value: MenuPopoverFormatter.currencyExact(rangePnL.value, currency: changeCurrency, includeSign: true),
                     subValue: MenuPopoverFormatter.percent(rangePnL.percent),
                     valueColor: Self.signColor(rangePnL.value)
                 )

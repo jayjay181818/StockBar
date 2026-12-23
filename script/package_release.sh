@@ -10,9 +10,8 @@
 # --app      Sign and zip this already-built app instead of building.
 # --output   Where the zip goes. Default: build/release.
 #
-# The signature is ad hoc: it names no person and no certificate. There is no
-# Apple account behind Stockbar, and a self-signed certificate was tried and
-# gains nothing: macOS ties Keychain access to the exact build for any
+# The signature is ad hoc: it names no person and no certificate. Personal builds use
+# a separate local-only tool. macOS ties Keychain access to the exact build for any
 # certificate Apple did not issue. Updates are trusted through Sparkle's EdDSA
 # signature instead (see Docs/Development.md, "Release builds and updates").
 set -euo pipefail
@@ -72,11 +71,60 @@ if grep -q '__llvm_prf' <<<"$sections"; then
 fi
 
 plist="$app/Contents/Info.plist"
+# Never repackage a private app even if --app was supplied accidentally.
+# Re-signing it ad hoc does not remove the embedded Apple profile.
+if /usr/bin/plutil -extract StockbarPersonalRelease raw -o - "$plist" >/dev/null 2>&1 ||
+   /usr/bin/plutil -extract StockbarPersonalUpdateKey raw -o - "$plist" >/dev/null 2>&1 ||
+   [[ -n "$(find "$app" \( -iname '*.provisionprofile' -o -iname '*.mobileprovision' \) -print -quit)" ]]; then
+  echo "Refusing to publish a personal build or provisioning profile." >&2
+  exit 1
+fi
 /usr/bin/plutil -replace CFBundleVersion -string "$build_number" "$plist"
 if [[ -n "$version" ]]; then
   /usr/bin/plutil -replace CFBundleShortVersionString -string "$version" "$plist"
 fi
 version="$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$plist")"
+
+# Scan input including an optional version override, then the actual archive.
+# Never echo matching bytes, paths or addresses. Removing NULs covers strings
+# encoded as UTF-16 or UTF-32 as well as UTF-8.
+check_privacy() {
+  /usr/bin/python3 -I - "$1" "$ROOT_DIR" <<'PYTHON'
+from pathlib import Path
+import os
+import re
+import sys
+import zipfile
+
+address = re.compile(rb"@(?:gmail|googlemail)\.com", re.I)
+home = re.compile(rb"/Users/(?!Shared/)[\w.\x80-\xff-][\w. \x80-\xff-]*/")
+source_root = os.fsencode(Path(sys.argv[2]).resolve()) + b"/"
+
+def check(name, contents):
+    for data in (os.fsencode(name), contents):
+        data = data.replace(b"\0", b"")
+        if address.search(data):
+            sys.exit("Refusing to publish a bundle containing a personal email address.")
+        if source_root in data or home.search(data):
+            sys.exit("Refusing to publish a bundle containing a local build path.")
+
+source = Path(sys.argv[1]).resolve(strict=True)
+if source.is_dir():
+    for path in source.rglob("*"):
+        if path.is_symlink():
+            target = os.readlink(path)
+            if os.path.isabs(target) or source not in path.resolve(strict=True).parents:
+                sys.exit("Refusing a bundle with an external link.")
+            check(path.name, os.fsencode(target))
+        else:
+            check(path.name, path.read_bytes() if path.is_file() else b"")
+else:
+    with zipfile.ZipFile(source) as package:
+        for entry in package.infolist():
+            check(entry.filename, package.read(entry))
+PYTHON
+}
+check_privacy "$app"
 
 # Sign from the inside out: Sparkle's helpers, then the framework, then the app.
 sign() {
@@ -103,18 +151,12 @@ if /usr/bin/codesign -dvv "$app" 2>&1 | grep -Eq '^Authority=|^TeamIdentifier=[A
   echo "Refusing to package: the app is signed with a certificate, whose owner's name would be published." >&2
   exit 1
 fi
-# Nor may the bundle carry a home-directory path from the machine that built it.
-home_paths="$(find "$app" -type f -print0 | xargs -0 strings -a 2>/dev/null \
-  | grep -Eo '/Users/[A-Za-z0-9._-]+/' | sort -u | grep -vxE '/Users/(runner|Shared)/' || true)"
-if [[ -n "$home_paths" ]]; then
-  echo "Refusing to package: the build contains $(wc -l <<<"$home_paths" | tr -d ' ') home-directory path(s)." >&2
-  exit 1
-fi
 
-mkdir -p "$output_dir"
-zip_path="$output_dir/Stockbar-$build_number.zip"
-rm -f "$zip_path"
-/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$zip_path"
+# Keep unverified files out of the public output directory. Omit Finder
+# metadata and extended attributes that can identify a local build machine.
+zip_path="$staging/Stockbar-$build_number.zip"
+/usr/bin/ditto -c -k --norsrc --noextattr --keepParent "$app" "$zip_path"
+check_privacy "$zip_path"
 
 # Unpack the archive as a Mac would and start it. A build that cannot load its
 # frameworks stops here rather than on someone's Mac. The run is isolated: it
@@ -133,4 +175,6 @@ if ! STOCKBAR_ACCEPTANCE_ROOT="$check_dir/run" STOCKBAR_ACCEPTANCE_RUN_ID="packa
   exit 1
 fi
 
-echo "Packaged Stockbar $version (build $build_number): $zip_path"
+mkdir -p "$output_dir"
+mv -f "$zip_path" "$output_dir/Stockbar-$build_number.zip"
+echo "Packaged Stockbar $version (build $build_number): $output_dir/Stockbar-$build_number.zip"

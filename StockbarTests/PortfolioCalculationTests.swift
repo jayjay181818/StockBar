@@ -2332,6 +2332,50 @@ class PortfolioCalculationTests: XCTestCase {
     }
 
     @MainActor
+    func testFolyncDayChartUsesObservedListingPricesWithoutConvertedEndpoint() async {
+        let manager = HistoricalDataManager.shared
+        let symbol = "HISTORY-\(UUID().uuidString).L"
+        let range = MenuChartTimeRange.day.chartTimeRange
+        let now = Date()
+        let prices = (0..<12).map { index in
+            makePriceSnapshot(timestamp: now.addingTimeInterval(Double(index - 12) * 6_000),
+                              price: Double(100 + index), symbol: symbol)
+        }
+        let suite = TestDefaultsSuite.makeName("StockbarTests.ObservedPrices.")
+        let defaults = UserDefaults(suiteName: suite)!
+        defer {
+            TestDefaultsSuite.remove(suite)
+            for key in manager.folyncLineSeriesKeys(for: symbol, timeRange: range, customFrom: nil, customTo: nil) {
+                manager.folyncPriceOverlays.removeValue(forKey: key)
+                manager.folyncSourceStatusBySeries.removeValue(forKey: key)
+                manager.folyncCoverageBySeries.removeValue(forKey: key)
+            }
+        }
+        manager.setFolyncPriceOverlay(
+            prices,
+            identity: .init(assetId: nil, canonicalTicker: symbol, displayTicker: symbol, quoteSymbol: symbol, aliases: [], isin: nil),
+            status: .partial,
+            metadata: .init(interval: "5m", availableFrom: nil, availableTo: nil, pointCount: prices.count,
+                            coverageComplete: false, generatedAt: "", reasonCodes: ["t212-position"], currency: "USD"),
+            request: .init(symbol: symbol, timeRange: range, customFrom: nil, customTo: nil)
+        )
+        let model = MenuChartViewModel(
+            symbol: symbol, currentPrice: 1.11, benchmarkSymbol: nil,
+            timeRangeSelectionStore: MenuChartTimeRangeSelectionStore(defaults: defaults)
+        )
+        let loaded = expectation(description: "Observed prices loaded")
+        let subscription = model.$isLoading.dropFirst().filter { !$0 }.prefix(1).sink { _ in loaded.fulfill() }
+        model.activate()
+        await fulfillment(of: [loaded], timeout: 2)
+        model.deactivate()
+        XCTAssertEqual(model.historyCurrency, "USD")
+        XCTAssertEqual(model.historySource, .partial)
+        XCTAssertEqual(model.chartData.map(\.price), prices.map(\.price))
+        XCTAssertEqual(model.chartData.map(\.date), prices.map(\.timestamp))
+        withExtendedLifetime(subscription) {}
+    }
+
+    @MainActor
     func testSymbolChartCancelsHiddenLoadAndUsesLatestStoredHistoryWhenReopened() async {
         let manager = HistoricalDataManager.shared
         let symbol = "VISIBLE-\(UUID().uuidString)"

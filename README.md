@@ -119,7 +119,7 @@ Stockbar looks for a new version about once a day and offers it with its release
 | **Experimental** | Builds of the `experimental` branch, which is used only for major changes, such as an overhaul of the app, or for temporary testing. Things may break, and it can go quiet for long periods. A release or a testing build arrives once that branch includes it. |
 
 - Updates are downloaded from this repository's GitHub releases. Each one is checked against a signing key built into Stockbar before it is installed, and a download or update list that fails the check is refused.
-- After every update macOS asks once for access to your saved credentials in the Keychain. Choose **Always Allow**. Stockbar is built without an Apple developer account, so there is no signature macOS would remember from one build to the next.
+- After every update macOS asks once for access to your saved credentials in the Keychain. Choose **Always Allow**. GitHub downloads use an ad hoc signature that changes with each build.
 - Moving from Testing back to Stable keeps the build you have until a newer version is released.
 
 ## 🧭 Features
@@ -249,6 +249,7 @@ Market-data providers run in Stockbar's own Python. Trading 212 and Folync work 
 ## 🔒 Privacy and security
 
 - Portfolio data is stored locally (Core Data and Application Support). Market-data requests send ticker symbols (with an API key where the provider needs one) to the providers you configure. With a Folync portfolio, Calendar sends the holdings' ticker symbols to Yahoo for earnings dates, never amounts or units.
+- GitHub downloads keep credentials local. [Personally signed copies](Docs/Development.md#personal-releases) can optionally [sync credentials through iCloud Keychain](Docs/UserGuide.md#connections-trading-212-and-folync). Personal copies can [check for signed updates through iCloud Drive](Docs/UserGuide.md#private-updates).
 - Trading 212 and Folync credentials and the FMP and Twelve Data API keys live in the macOS Keychain. The Python helper is handed the two API keys through its environment for each run; keys an earlier version left in the settings file are moved to the Keychain the first time they are needed. Trading 212 and Folync credential fields stay empty after saving, and logs redact keys, tokens, auth headers and account identifiers.
 - Trading 212 access is read-only. Stockbar never places orders, so don't enable *Orders - Execute*.
 - The `uv` download Stockbar's Python setup uses is pinned and checked against a built-in SHA-256.
@@ -467,7 +468,15 @@ See [Docs/Development.md](./Docs/Development.md) for test filters, isolation rul
 
 ## 🗓️ Release history
 
-### 🆕 Version 3.9.6 (current) — Folync setup and exchange rates
+### 🆕 Version 3.9.7 (current) — Safer Python setup and fuller Folync charts
+
+- Updated Python packages include security fixes. Choose **Set Up Automatically** if Stockbar offers it after the update.
+- Python setup retries interrupted downloads and reports failed ones correctly.
+- 24-hour charts leave long gaps blank.
+- Folync stock charts can include Trading 212 position prices and overnight prices for US shares.
+- See the [3.9.7 release notes](./Changelogs/release_notes_v3.9.7.md).
+
+### Version 3.9.6 — Folync setup and exchange rates
 
 - **Test Connection**, **Preview** and **Save & Activate** guide you through choosing a Folync portfolio.
 - **Refresh Now** checks the saved connection and leaves your edits unsaved.
@@ -667,6 +676,6 @@ Built with Swift, SwiftUI, AppKit, Core Data and Python/yfinance.
 
 [Releases](https://github.com/jayjay181818/StockBar/releases) · [Issues](https://github.com/jayjay181818/StockBar/issues) · [Changelogs](./Changelogs/)
 
-<sub>Last updated: December 14, 2026 · Version 3.9.6</sub>
+<sub>Last updated: December 23, 2026 · Version 3.9.7</sub>
 
 </div>

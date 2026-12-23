@@ -186,6 +186,24 @@ final class MenuChartSeriesAlignmentTests: XCTestCase {
         MenuChartDataPoint(date: epoch.addingTimeInterval(offset), price: price, symbol: "X")
     }
 
+    func testOvernightGapSplitsLinesAndDoesNotSnapToHoursAway() {
+        let prices = [point(0, 80), point(300, 81), point(25_800, 97), point(26_100, 100)]
+        let runs = MenuChartContinuity.runs(prices, range: .day) { $0.date.timeIntervalSince1970 }
+        XCTAssertEqual(runs.map(\.count), [2, 2])
+        XCTAssertEqual(runs.flatMap { $0 }, prices)
+        XCTAssertNil(MenuChartContinuity.nearest(prices, to: epoch.addingTimeInterval(12_000), range: .day))
+        XCTAssertEqual(MenuChartContinuity.nearest(prices, to: prices[2].date, range: .day), prices[2])
+        XCTAssertEqual(MenuChartContinuity.runs(prices, range: .week) { $0.date.timeIntervalSince1970 }.count, 1)
+    }
+
+    func testOvernightBarsKeepOneLineAndHourlySamplesRemainConnected() {
+        let bars = (0...96).map { Double($0) * 300 }
+        XCTAssertEqual(MenuChartContinuity.runs(bars, range: .day, time: { $0 }).count, 1)
+        let sparse: [Double] = [0, 3_600, 7_200, 32_400]
+        XCTAssertEqual(MenuChartContinuity.runs(sparse, range: .day, time: { $0 }).map(\.count), [3, 1])
+        XCTAssertTrue(MenuChartContinuity.runs([Double](), range: .day, time: { $0 }).isEmpty)
+    }
+
     func testComparisonIsClippedAndRebasedToThePrimaryWindow() {
         let window = epoch.addingTimeInterval(100)...epoch.addingTimeInterval(300)
         // The benchmark has history before and after the primary window.
