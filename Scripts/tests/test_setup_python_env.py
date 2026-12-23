@@ -147,7 +147,23 @@ class SetupPythonEnvTests(unittest.TestCase):
 
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Could not download uv', result.stderr)
+        self.assertNotIn('SHA-256', result.stderr)
         self.assertFalse((self.support / 'python-env').exists())
+        self.assertEqual(list((self.support / 'tools').glob('.uv-download.*')), [])
+
+    def test_failed_download_is_tried_again(self):
+        ready = self.archive.rename(self.root / 'ready.tar.gz')
+
+        with subprocess.Popen(['bash', str(SCRIPT)], env=self.env, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, text=True) as setup:
+            for line in setup.stderr:
+                if line.startswith('curl:'):
+                    ready.rename(self.archive)  # The next try finds it.
+                    break
+            rest = setup.stderr.read()
+
+        self.assertEqual(setup.returncode, 0, rest)
+        self.assertEqual(len(self.uv_dirs()), 1)
 
     def test_removes_leftovers_but_keeps_the_previous_environment(self):
         self.assertEqual(self.run_setup().returncode, 0)

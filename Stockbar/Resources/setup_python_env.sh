@@ -78,7 +78,7 @@ run() {
 # Downloads the pinned uv into $SUPPORT_DIR/tools unless it is already there,
 # and prints its path. Refuses a download whose SHA-256 does not match.
 own_uv() {
-  local arch expected url dir tmp archive
+  local arch expected url dir tmp archive attempt
   case "$(uname -m)" in
     arm64|aarch64) arch="aarch64"; expected="$UV_SHA256_AARCH64" ;;
     x86_64) arch="x86_64"; expected="$UV_SHA256_X86_64" ;;
@@ -92,16 +92,24 @@ own_uv() {
     return 0
   fi
 
-  echo "Downloading uv $UV_VERSION..." >&2
   mkdir -p "$SUPPORT_DIR/tools"
   tmp="$(mktemp -d "$SUPPORT_DIR/tools/.uv-download.XXXXXX")"
   archive="$tmp/uv.tar.gz"
-  if ! /usr/bin/curl --fail --silent --show-error --location --proto '=https,file' \
-      --retry 2 --output "$archive" "$url"; then
-    rm -rf "$tmp"
-    echo "Could not download uv from $url. Check the internet connection, or install uv or Python 3.10 or later." >&2
-    return 1
-  fi
+  # Retried here, not with curl's --retry: with that set, some curl versions exit
+  # 0 after a failed download, and the checksum below gets the blame.
+  for attempt in 1 2 3; do
+    echo "Downloading uv $UV_VERSION..." >&2
+    if /usr/bin/curl --fail --silent --show-error --location --proto '=https,file' \
+        --output "$archive" "$url"; then
+      break
+    fi
+    if [[ "$attempt" == 3 ]]; then
+      rm -rf "$tmp"
+      echo "Could not download uv from $url. Check the internet connection, or install uv or Python 3.10 or later." >&2
+      return 1
+    fi
+    sleep "$attempt"
+  done
   if [[ "$(/usr/bin/shasum -a 256 "$archive" | cut -d ' ' -f 1)" != "$expected" ]]; then
     rm -rf "$tmp"
     echo "The downloaded uv does not match its expected SHA-256; not using it." >&2
