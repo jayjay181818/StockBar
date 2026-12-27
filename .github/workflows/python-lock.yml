@@ -81,7 +81,12 @@ jobs:
           git diff --unified=0 -- Stockbar/Resources/requirements.lock | grep -E '^[+-][A-Za-z0-9_.-]+==' || true
           echo '```'
           echo
-          echo "CI was started on this branch by the update workflow; its result appears in the checks below."
+          # GitHub leaves a run that a workflow starts out of the pull
+          # request's checks, so the result is shown here.
+          ci="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/ci.yml"
+          echo "[![CI result]($ci/badge.svg?branch=$BRANCH&event=workflow_dispatch)]($ci?query=branch:$BRANCH)"
+          echo
+          echo "This is the CI result for this branch. GitHub does not list it in the checks below, because a workflow started it."
         } > "$RUNNER_TEMP/body.md"
         git config user.name "github-actions[bot]"
         git config user.email "$bot"
