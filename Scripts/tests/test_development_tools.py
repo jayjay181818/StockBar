@@ -57,6 +57,22 @@ class DevelopmentToolsTests(unittest.TestCase):
         self.assertIn('-only-testing:StockbarTests/ExampleTests/testExample', self.calls.read_text())
         self.assertIn('Full log:', result.stderr)
 
+    def test_system_log_collection_is_off_locally_on_in_ci_and_can_be_chosen(self):
+        self.env.pop('STOCKBAR_TEST_DIAGNOSTICS', None)
+        for name, change, expected in [('local', {'CI': ''}, 'never'), ('CI', {'CI': 'true'}, 'on-failure'),
+                                       ('chosen', {'CI': '', 'STOCKBAR_TEST_DIAGNOSTICS': 'on-failure'}, 'on-failure')]:
+            for args in (('test',), ('test', 'StockbarTests/ExampleTests')):
+                with self.subTest(name, args=args):
+                    self.calls.unlink(missing_ok=True)
+                    self.env.update(change)
+                    self.run_tool(*args)
+                    calls = self.calls.read_text().splitlines()
+                    self.assertEqual(calls[calls.index('-collect-test-diagnostics') + 1], expected)
+        # It is a testing option only.
+        self.calls.unlink()
+        self.assertEqual(self.run_tool('build').returncode, 0)
+        self.assertNotIn('-collect-test-diagnostics', self.calls.read_text())
+
     def test_failure_reports_early_error_hidden_by_build_tail(self):
         self.stub('xcodebuild', 'echo "Example.swift:1: error: fixture failure"\nfor i in {1..100}; do echo "compile progress"; done\nexit 65')
         result = self.run_tool('build')
