@@ -15,7 +15,8 @@ Usage: bash script/develop.sh <action> [argument]
   coverage                    Full XCTest run with coverage; prints the least-covered files
   acceptance <manifest.json>  Isolated harness; remains attached to its app
   run                         Explicit normal-app build and launch
-Environment: PYTHON, STOCKBAR_DERIVED_DATA, STOCKBAR_LOG_DIR, STOCKBAR_RESULT_DIR
+Environment: PYTHON, STOCKBAR_DERIVED_DATA, STOCKBAR_LOG_DIR, STOCKBAR_RESULT_DIR,
+             STOCKBAR_TEST_DIAGNOSTICS
 HELP
 }
 action="${1:-help}"
@@ -50,6 +51,15 @@ configuration=Debug
 [[ "$action" == build-release ]] && configuration=Release
 xcode_args=(-project "$ROOT_DIR/Stockbar.xcodeproj" -scheme Stockbar -configuration "$configuration"
   -destination 'platform=macOS' -derivedDataPath "$derived_data" CODE_SIGNING_ALLOWED=NO)
+# By default Xcode adds an archive of the whole Mac's system log to the result
+# of every full test run and every failed one. That takes far longer than a
+# failing test does, and the failure itself is reported without it. CI keeps
+# it, because a runner cannot be looked at afterwards.
+if [[ "$action" == test || "$action" == coverage ]]; then
+  test_diagnostics=never
+  [[ "${CI:-}" == true ]] && test_diagnostics=on-failure
+  xcode_args+=(-collect-test-diagnostics "${STOCKBAR_TEST_DIAGNOSTICS:-$test_diagnostics}")
+fi
 # A fresh result bundle per run; CI uploads it when the tests fail.
 new_result_bundle() {
   mkdir -p "$result_dir"
