@@ -68,13 +68,18 @@ jobs:
     # macos-26 carries Xcode 26, the oldest toolchain the project is expected
     # to build with; xcode-27 matches the Xcode used for development. One
     # failing does not cancel the other, so each result is always reported.
-    # The Release build shares nothing with the checks and tests, so each runner
-    # type does the two parts at the same time, on separate machines.
+    # The parts share nothing, so they run at the same time on separate machines.
+    # The checks do not depend on the toolchain and run once. That makes five
+    # jobs, which is as many macOS machines as GitHub gives this account at once:
+    # a sixth would wait for one of the others to finish.
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-26, xcode-27]
         part: [tests, release]
+        include:
+        - runner: xcode-27
+          part: checks
     name: validate (${{ matrix.runner }}, ${{ matrix.part }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -86,7 +91,7 @@ jobs:
       run: xcodebuild -version
 
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-      if: matrix.part == 'tests'
+      if: matrix.part == 'checks'
       with:
         # Stockbar's own environment uses Python 3.13 (setup_python_env.sh).
         python-version: '3.13'
@@ -96,40 +101,41 @@ jobs:
     # The lock file, as Stockbar's own environment installs it: exact versions,
     # each download checked against its recorded checksum.
     - name: Install locked Python dependencies
-      if: matrix.part == 'tests'
+      if: matrix.part == 'checks'
       run: python -m pip install --require-hashes -r Stockbar/Resources/requirements.lock
 
     - name: Install SwiftLint, ripgrep and uv
-      if: matrix.part == 'tests'
+      if: matrix.part == 'checks'
       run: brew install swiftlint ripgrep uv
 
     - name: Python lock file matches requirements.txt
-      if: matrix.part == 'tests'
+      if: matrix.part == 'checks'
       run: bash script/update_python_lock.sh --check
 
     - name: Python syntax and unit tests
-      if: matrix.part == 'tests'
+      if: matrix.part == 'checks'
       run: bash script/develop.sh python-tests
 
     - name: Tooling fixture tests
-      if: matrix.part == 'tests'
+      if: matrix.part == 'checks'
       run: bash script/develop.sh tooling-tests
 
     - name: Lint and invariant checks
-      if: matrix.part == 'tests'
+      if: matrix.part == 'checks'
       run: bash script/develop.sh checks
 
-    - name: Build
-      if: matrix.part == 'tests'
-      run: bash script/develop.sh build
-
-    - name: Run Tests
+    - name: Build and run the Swift tests
       if: matrix.part == 'tests'
       run: bash script/develop.sh test
 
-    # The configuration that is released: optimised, with the hardened runtime.
+    # Optimised, without the debug-only code, and with the hardened runtime, like
+    # the released app. One setting differs: the files are compiled in parallel
+    # instead of as one unit, which takes about 40% less time here. The release
+    # workflow compiles exactly what is released before it publishes anything.
     - name: Build (Release)
       if: matrix.part == 'release'
+      env:
+        STOCKBAR_RELEASE_COMPILATION_MODE: singlefile
       run: bash script/develop.sh build-release
 
     # What the release workflow does to that build: sign it, zip it, and check

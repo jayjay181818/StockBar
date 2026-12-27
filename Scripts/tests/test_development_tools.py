@@ -51,6 +51,14 @@ class DevelopmentToolsTests(unittest.TestCase):
         self.assertIn('CODE_SIGNING_ALLOWED=NO', calls)
         self.assertNotIn('UNEXPECTED_KILL', calls)
 
+    def test_a_release_build_is_compiled_as_shipped_unless_told_otherwise(self):
+        self.env.pop('STOCKBAR_RELEASE_COMPILATION_MODE', None)
+        self.assertEqual(self.run_tool('build-release').returncode, 0)
+        self.assertNotIn('SWIFT_COMPILATION_MODE', self.calls.read_text())
+        self.env['STOCKBAR_RELEASE_COMPILATION_MODE'] = 'singlefile'
+        self.assertEqual(self.run_tool('build-release').returncode, 0)
+        self.assertIn('SWIFT_COMPILATION_MODE=singlefile', self.calls.read_text().splitlines())
+
     def test_test_filter_and_failure_exit_are_preserved(self):
         self.env['TEST_XCODE_EXIT'] = '42'
         result = self.run_tool('test', 'StockbarTests/ExampleTests/testExample')
