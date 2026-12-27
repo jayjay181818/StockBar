@@ -10,6 +10,7 @@ Usage: bash script/develop.sh <action> [argument]
   build-release               The same for the Release configuration
   test [Target/Class[/method]] Run XCTest (all tests if no filter)
   python-tests                Offline Python syntax and unit tests
+  tooling-tests               Offline tests of the scripts and workflows, several at a time
   checks                      Lint and all invariant/documentation validators
   docs-check                  Documentation links, duplicates and size review
   coverage                    Full XCTest run with coverage; prints the least-covered files
@@ -21,7 +22,7 @@ HELP
 action="${1:-help}"
 case "$action" in
   help|--help|-h) usage; exit 0 ;;
-  build|build-release|python-tests|checks|docs-check|coverage|run) [[ $# -eq 1 ]] || { usage >&2; exit 64; } ;;
+  build|build-release|python-tests|tooling-tests|checks|docs-check|coverage|run) [[ $# -eq 1 ]] || { usage >&2; exit 64; } ;;
   test) [[ $# -le 2 ]] || { usage >&2; exit 64; }
     if [[ $# -eq 2 && ! "$2" =~ ^StockbarTests/[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)?$ ]]; then
       echo 'Test filter must be StockbarTests/ClassName[/methodName].' >&2; exit 64
@@ -74,6 +75,7 @@ run_action() {
     python-tests)
       PYTHONPYCACHEPREFIX="$ROOT_DIR/build/python-cache" "$python_bin" -m py_compile Stockbar/Resources/get_stock_data.py Stockbar/Resources/get_ohlc_data.py Stockbar/Resources/get_instrument_events.py Stockbar/Resources/stockbar_worker.py
       PYTHONDONTWRITEBYTECODE=1 "$python_bin" -m unittest discover -s PythonTests -p 'test_*.py' ;;
+    tooling-tests) "$python_bin" -B Scripts/run_tooling_tests.py ;;
     checks)
       mkdir -p "$ROOT_DIR/build/swiftlint-cache"
       swiftlint lint --cache-path "$ROOT_DIR/build/swiftlint-cache"

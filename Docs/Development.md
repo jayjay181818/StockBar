@@ -18,6 +18,7 @@ Run from the repository root. [script/develop.sh](../script/develop.sh) is share
 | `bash script/develop.sh test StockbarTests/CacheCoordinatorTests` | Run the selected test class; append `/methodName` to select one method |
 | `bash script/develop.sh test` | Full XCTest suite |
 | `bash script/develop.sh python-tests` | Compile Python syntax with bytecode outside Resources; run offline unit tests |
+| `bash script/develop.sh tooling-tests` | Offline tests of the scripts and workflows in `Scripts/tests`, several at a time |
 | `bash script/develop.sh checks` | SwiftLint, entitlements, Sendable allowlist, code invariants and documentation validation |
 | `bash script/develop.sh docs-check` | Local documentation links, duplicate instruction names and advisory size limits |
 | `bash script/develop.sh build-release` | Release build with signing disabled; CI runs it so the released configuration is always compiled |
@@ -27,7 +28,7 @@ Run from the repository root. [script/develop.sh](../script/develop.sh) is share
 
 Each invocation prints its private full-log path and final result; failures include up to 15 error lines and a short tail (or the last 60 lines if no error lines match), retaining the original exit code. Default logs, SwiftLint cache and DerivedData are under ignored `build/`. `PYTHON`, `STOCKBAR_LOG_DIR` and `STOCKBAR_DERIVED_DATA` override their respective defaults. Concurrent agents must use different DerivedData directories. Successful logs remain available for inspection; CI uploads them as artifacts.
 
-Run the smallest affected checks first. Broaden for changes to shared behavior or required pre-publication gates. Documentation-only changes need `docs-check`; tooling changes need shell syntax checks and `python3 -B -m unittest discover -s Scripts/tests -p 'test_*.py'`. This avoids requiring an app build for every prose edit.
+Run the smallest affected checks first. Broaden for changes to shared behavior or required pre-publication gates. Documentation-only changes need `docs-check`; tooling changes need shell syntax checks and `tooling-tests`. This avoids requiring an app build for every prose edit.
 
 ## Runtime and test isolation
 
