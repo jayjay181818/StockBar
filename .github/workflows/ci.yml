@@ -130,7 +130,7 @@ jobs:
 
     # Optimised, without the debug-only code, and with the hardened runtime, like
     # the released app. One setting differs: the files are compiled in parallel
-    # instead of as one unit, which takes about 40% less time here. The release
+    # instead of as one unit, which takes about a quarter less time here. The release
     # workflow compiles exactly what is released before it publishes anything.
     - name: Build (Release)
       if: matrix.part == 'release'
