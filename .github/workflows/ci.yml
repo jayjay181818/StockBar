@@ -18,7 +18,53 @@ permissions:
   contents: read
 
 jobs:
+  # A merge usually leaves exactly the files its pull request was tested with.
+  # `record` notes which files passed; this looks for that note, so the same
+  # files are not built and tested a second time. Any doubt means a full run.
+  lookup:
+    name: Look for an earlier pass
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tree: ${{ steps.lookup.outputs.tree }}
+      passed: ${{ steps.lookup.outputs.passed }}
+    steps:
+    - name: Look for a passing run of these exact files
+      id: lookup
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        passed=false
+        # Git's own checksum of every file in the commit being tested.
+        tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)" || tree=""
+        [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || tree=""
+        # A run that someone starts by hand, or repeats, is always a full one.
+        if [[ -n "$tree" && "$GITHUB_EVENT_NAME" != workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+          # Only this repository's own branches count: a fork can change this
+          # workflow and record anything.
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tested-$tree&per_page=100" \
+            --jq '.artifacts[] | select(.expired | not) | .workflow_run
+              | select(.head_repository_id == .repository_id) | .id')" || runs=""
+          for run in $runs; do
+            result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '"\(.path) \(.conclusion)"')" || continue
+            if [[ "$result" == ".github/workflows/ci.yml success" ]]; then
+              passed=true
+              echo "These exact files already passed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" \
+                | tee -a "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+          done
+        fi
+        printf 'tree=%s\npassed=%s\n' "$tree" "$passed" >> "$GITHUB_OUTPUT"
+
   validate:
+    needs: lookup
+    # A failed lookup still leads to a full run.
+    if: ${{ !cancelled() && needs.lookup.outputs.passed != 'true' }}
     # macos-26 carries Xcode 26, the oldest toolchain the project is expected
     # to build with; xcode-27 matches the Xcode used for development. One
     # failing does not cancel the other, so each result is always reported.
@@ -98,3 +144,27 @@ jobs:
         path: build/logs/
         if-no-files-found: ignore
         retention-days: 14
+
+  # The note `lookup` searches for. It is written only when every job above
+  # passed, and expires after a week, so newer runner images and tools still get
+  # tried on files that have not changed.
+  record:
+    name: Record the files that passed
+    needs: [lookup, validate]
+    if: ${{ needs.validate.result == 'success' && needs.lookup.outputs.tree != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Write the note
+      env:
+        TREE: ${{ needs.lookup.outputs.tree }}
+      run: echo "$TREE passed in run $GITHUB_RUN_ID" > tested.txt
+
+    - name: Keep the note
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: tested-${{ needs.lookup.outputs.tree }}
+        path: tested.txt
+        if-no-files-found: error
+        retention-days: 7
+        overwrite: true
