@@ -1715,7 +1715,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         )
 
         _ = try await store.linkMatchedHoldings(from: renamedPreview, linkedAt: Date(timeIntervalSince1970: 400))
-        await fulfillment(of: [linkSaved], timeout: 1)
+        await fulfillment(of: [linkSaved], timeout: 10)
         let snapshot = try await store.loadSnapshot()
 
         XCTAssertEqual(snapshot.positions.count, 1)

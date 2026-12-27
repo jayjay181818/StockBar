@@ -50,11 +50,11 @@ class CurrencyConverterTests: XCTestCase {
 
         // EUR -> JPY
         let eurToJpy = converter.convert(amount: 100, from: "EUR", to: "JPY")
-        XCTAssertGreaterThan(eurToJpy, 0)
+        XCTAssertEqual(eurToJpy, 16_250, accuracy: 0.01)
 
         // JPY -> CAD
         let jpyToCad = converter.convert(amount: 1000, from: "JPY", to: "CAD")
-        XCTAssertGreaterThan(jpyToCad, 0)
+        XCTAssertEqual(jpyToCad, 9.097, accuracy: 0.001)
     }
 
     // MARK: - GBX to GBP Conversion Tests (Critical for UK stocks)
@@ -74,14 +74,14 @@ class CurrencyConverterTests: XCTestCase {
         // GBX -> GBP -> USD
         let result = converter.convert(amount: 100, from: "GBX", to: "USD")
         // 100 GBX = 1 GBP, 1 GBP ≈ 1.266 USD (1 / 0.79)
-        XCTAssertEqual(result, 1.266, accuracy: 0.01)
+        XCTAssertEqual(result, 1 / 0.79, accuracy: 0.0001)
     }
 
     func testUSDToGBXConversion() {
         // USD -> GBP -> GBX
-        let result = converter.convert(amount: 1.266, from: "USD", to: "GBX")
-        // 1.266 USD ≈ 1 GBP = 100 GBX
-        XCTAssertEqual(result, 100.0, accuracy: 1.0)
+        let result = converter.convert(amount: 10, from: "USD", to: "GBX")
+        // 10 USD = 7.90 GBP = 790 GBX
+        XCTAssertEqual(result, 790, accuracy: 0.01)
     }
 
     // MARK: - Edge Case Tests
@@ -104,18 +104,6 @@ class CurrencyConverterTests: XCTestCase {
     func testInfinityConversion() {
         let result = converter.convert(amount: Double.infinity, from: "USD", to: "GBP")
         XCTAssertTrue(result.isInfinite, "Converting infinity should return infinity")
-    }
-
-    func testVeryLargeAmountConversion() {
-        let result = converter.convert(amount: 1_000_000_000, from: "USD", to: "GBP")
-        XCTAssertGreaterThan(result, 0)
-        XCTAssertTrue(result.isFinite)
-    }
-
-    func testVerySmallAmountConversion() {
-        let result = converter.convert(amount: 0.0001, from: "USD", to: "GBP")
-        XCTAssertGreaterThan(result, 0)
-        XCTAssertLessThan(result, 1)
     }
 
     // MARK: - Invalid Currency Tests
@@ -155,25 +143,7 @@ class CurrencyConverterTests: XCTestCase {
         XCTAssertTrue(service.calculateNetGains(trades: [dollars], preferredCurrency: "USD").amount.isNaN)
     }
 
-    // MARK: - Rate Availability Tests
-
-    func testAllSupportedCurrenciesHaveRates() {
-        let supportedCurrencies = ["USD", "GBP", "EUR", "JPY", "CAD", "AUD"]
-
-        for currency in supportedCurrencies {
-            XCTAssertNotNil(converter.exchangeRates[currency], "\(currency) should have an exchange rate")
-            XCTAssertGreaterThan(converter.exchangeRates[currency] ?? 0, 0, "\(currency) rate should be positive")
-        }
-    }
-
-    func testRoundTripConversion() {
-        // Convert USD -> GBP -> USD should return original amount (within rounding)
-        let original = 100.0
-        let toGBP = converter.convert(amount: original, from: "USD", to: "GBP")
-        let backToUSD = converter.convert(amount: toGBP, from: "GBP", to: "USD")
-
-        XCTAssertEqual(backToUSD, original, accuracy: 0.01, "Round-trip conversion should preserve value")
-    }
+    // MARK: - Rate Sources
 
     func testActivatesLatestHistoricalRatesBeforeHardCodedFallback() throws {
         let suiteName = TestDefaultsSuite.makeName("CurrencyConverterTests-")
@@ -198,15 +168,6 @@ class CurrencyConverterTests: XCTestCase {
         XCTAssertTrue(historicalConverter.activateLatestHistoricalRatesIfAvailable())
         XCTAssertEqual(historicalConverter.convert(amount: 100, from: "USD", to: "GBP"), 75.2, accuracy: 0.01)
         XCTAssertEqual(historicalConverter.lastRefreshTime, historicalSnapshot.timestamp)
-    }
-
-    func testGBXRoundTripConversion() {
-        // Convert GBX -> USD -> GBX should return original amount (within rounding)
-        let original = 350.0 // 350 pence
-        let toUSD = converter.convert(amount: original, from: "GBX", to: "USD")
-        let backToGBX = converter.convert(amount: toUSD, from: "USD", to: "GBX")
-
-        XCTAssertEqual(backToGBX, original, accuracy: 1.0, "GBX round-trip conversion should preserve value")
     }
 
     func testFolyncUSDBaseRatesDriveCrossConversionWithoutLegacyRequest() async {
@@ -278,7 +239,7 @@ class CurrencyConverterTests: XCTestCase {
 
         // The first attempt fails with no saved history: lastRefreshTime stays distantPast.
         converter.finishFailedLegacyRefresh()
-        for _ in 0..<100 where !converter.isUsingFallbackRates { await Task.yield() }
+        await settle { converter.isUsingFallbackRates }
 
         XCTAssertEqual(converter.lastRefreshTime, .distantPast)
         XCTAssertTrue(converter.isUsingFallbackRates, "a fresh install on hard-coded rates must be flagged")

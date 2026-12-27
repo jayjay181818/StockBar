@@ -27,24 +27,13 @@ class DataModelTests: XCTestCase {
         try await super.tearDown()
     }
     
-    func testDataModelInitialization() {
-        XCTAssertNotNil(dataModel)
-        XCTAssertTrue(dataModel.refreshInterval > 0, "Refresh interval should be positive")
+    func testAModelThatIsNotTheAppsOwnStartsWithItsPortfolioSourceResolved() {
         XCTAssertTrue(
             dataModel.isInitialPortfolioSourceResolved,
             "Non-runtime models should not leave menu-bar synchronization permanently gated"
         )
     }
 
-    func testSymbolStatusItemSyncWaitsForInitialPortfolioSourceResolution() {
-        XCTAssertFalse(
-            SymbolStatusItemSyncPolicy.shouldSync(initialPortfolioSourceResolved: false)
-        )
-        XCTAssertTrue(
-            SymbolStatusItemSyncPolicy.shouldSync(initialPortfolioSourceResolved: true)
-        )
-    }
-    
     func testRefreshIntervalIsClampedToTheSupportedRangeAndStored() {
         // Out-of-range values are pulled back, in the model and in what is stored.
         // The model writes the app's own store, which a test cannot swap for

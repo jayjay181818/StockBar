@@ -18,9 +18,11 @@ final class PythonWorkerPoolTests: XCTestCase {
     private static let fakeScript = """
         import json, os, sys, time
         args = sys.argv[1:]
-        if args[:1] == ["--sleep"]:
-            open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "started"), "w").close()
-            time.sleep(float(args[1]))
+        if args[:1] == ["--hold"]:
+            folder = os.path.dirname(os.path.abspath(__file__))
+            open(os.path.join(folder, "started"), "w").close()
+            while not os.path.exists(os.path.join(folder, "release")):
+                time.sleep(0.01)
         if args[:1] == ["--fail"]:
             print("bad things", file=sys.stderr)
             sys.exit(3)
@@ -65,30 +67,26 @@ final class PythonWorkerPoolTests: XCTestCase {
         return (try JSONDecoder().decode(Output.self, from: Data(line.utf8)), result)
     }
 
-    /// Waits for the `--sleep` script to report that it is running, rather
-    /// than sleeping for a fixed time and hoping it has started.
-    private func waitUntilSleepStarted() async throws {
-        let marker = directory.appendingPathComponent("started")
-        for _ in 0..<200 {
-            if FileManager.default.fileExists(atPath: marker.path) { return }
-            try await Task.sleep(nanoseconds: 25_000_000)
-        }
-        XCTFail("The slow script never started")
+    /// Waits for the `--hold` script to report that it is running. It then
+    /// keeps running until it is stopped or `releaseHeldScript` is called.
+    private func waitUntilHeld() async {
+        let marker = directory.appendingPathComponent("started").path
+        await settle { FileManager.default.fileExists(atPath: marker) }
+    }
+
+    private func releaseHeldScript() throws {
+        try Data().write(to: directory.appendingPathComponent("release"))
     }
 
     private func waitUntilGone(_ pid: Int32) async throws -> Bool {
-        for _ in 0..<100 {
+        for _ in 0..<1_000 {
             if kill(pid, 0) == -1 && errno == ESRCH { return true }
-            try await Task.sleep(nanoseconds: 50_000_000)
+            try await Task.sleep(for: .milliseconds(10))
         }
         return false
     }
 
     func testRequestRecognisesOnlyBridgeScriptsWithAWorkerBesideThem() {
-        XCTAssertEqual(
-            PythonWorkerRequest(arguments: [scriptURL.path, "--json", "AAPL"]),
-            PythonWorkerRequest(arguments: [scriptURL.path, "--json", "AAPL"])
-        )
         XCTAssertEqual(PythonWorkerRequest(arguments: [scriptURL.path, "--json", "AAPL"])?.arguments, ["--json", "AAPL"])
         XCTAssertNil(PythonWorkerRequest(arguments: ["-c", "print(1)"]))
         XCTAssertNil(PythonWorkerRequest(arguments: [directory.appendingPathComponent("other.py").path]))
@@ -129,7 +127,7 @@ final class PythonWorkerPoolTests: XCTestCase {
         let (warm, _) = try await run(runner, [])
 
         do {
-            _ = try await runner.run(arguments: [scriptURL.path, "--sleep", "30"], timeoutSeconds: 0.5, logContext: "worker test")
+            _ = try await runner.run(arguments: [scriptURL.path, "--hold"], timeoutSeconds: 0.5, logContext: "worker test")
             XCTFail("Expected timeout")
         } catch NetworkError.timeout {
             // expected
@@ -147,9 +145,9 @@ final class PythonWorkerPoolTests: XCTestCase {
         let scriptPath = scriptURL.path
 
         let task = Task {
-            try await runner.run(arguments: [scriptPath, "--sleep", "30"], timeoutSeconds: 60, logContext: "worker test")
+            try await runner.run(arguments: [scriptPath, "--hold"], timeoutSeconds: 60, logContext: "worker test")
         }
-        try await waitUntilSleepStarted()
+        await waitUntilHeld()
         task.cancel()
 
         do {
@@ -163,7 +161,7 @@ final class PythonWorkerPoolTests: XCTestCase {
     }
 
     func testAnIdleWorkerStopsAfterTheIdleTimeoutAndSoDoesTheOneThatReplacesIt() async throws {
-        pool = PythonWorkerPool(maxWorkers: 1, idleTimeout: { .seconds(1) })
+        pool = PythonWorkerPool(maxWorkers: 1, idleTimeout: { .milliseconds(500) })
         let runner = makeRunner()
         let (idle, _) = try await run(runner, [])
         let pooled = await pool.workerCount
@@ -184,13 +182,13 @@ final class PythonWorkerPoolTests: XCTestCase {
     }
 
     func testAWorkerUsedAgainWithinTheIdleTimeoutKeepsRunning() async throws {
-        pool = PythonWorkerPool(maxWorkers: 1, idleTimeout: { .seconds(3) })
+        pool = PythonWorkerPool(maxWorkers: 1, idleTimeout: { .seconds(2) })
         let runner = makeRunner()
         let (first, _) = try await run(runner, [])
 
         // Each gap is well inside the timeout; together they outlast it. A
         // refresh interval shorter than the timeout must not restart the worker.
-        for _ in 0..<5 {
+        for _ in 0..<3 {
             try await Task.sleep(for: .milliseconds(700))
             let (next, _) = try await run(runner, [])
             XCTAssertEqual(next.pid, first.pid)
@@ -204,7 +202,7 @@ final class PythonWorkerPoolTests: XCTestCase {
         let (idle, _) = try await run(runner, [])
 
         // The pool's idle check is now asleep for a quarter of ten minutes.
-        timeout.withLock { $0 = .seconds(1) }
+        timeout.withLock { $0 = .milliseconds(300) }
         await pool.idleTimeoutChanged()
 
         let stopped = try await waitUntilGone(idle.pid)
@@ -214,7 +212,7 @@ final class PythonWorkerPoolTests: XCTestCase {
     }
 
     func testALengthenedIdleTimeoutKeepsTheWorkerThatIsIdleNow() async throws {
-        let timeout = OSAllocatedUnfairLock(initialState: Duration.seconds(1))
+        let timeout = OSAllocatedUnfairLock(initialState: Duration.milliseconds(600))
         pool = PythonWorkerPool(maxWorkers: 1, idleTimeout: { timeout.withLock { $0 } })
         let runner = makeRunner()
         let (idle, _) = try await run(runner, [])
@@ -223,7 +221,7 @@ final class PythonWorkerPoolTests: XCTestCase {
         timeout.withLock { $0 = .seconds(10 * 60) }
         await pool.idleTimeoutChanged()
 
-        try await Task.sleep(for: .milliseconds(1_500))
+        try await Task.sleep(for: .milliseconds(900))
         let (again, _) = try await run(runner, [])
         XCTAssertEqual(again.pid, idle.pid, "Turning the setting off must keep the worker that would have stopped")
     }
@@ -293,14 +291,15 @@ final class PythonWorkerPoolTests: XCTestCase {
         let (warm, _) = try await run(runner, [])
         let scriptPath = scriptURL.path
         let slow = Task {
-            try await runner.run(arguments: [scriptPath, "--sleep", "1"], timeoutSeconds: 20, logContext: "worker test")
+            try await runner.run(arguments: [scriptPath, "--hold"], timeoutSeconds: 20, logContext: "worker test")
         }
-        try await waitUntilSleepStarted()
+        await waitUntilHeld()
 
         let (meanwhile, _) = try await run(runner, ["--json", "AAPL"])
 
         XCTAssertNotEqual(meanwhile.pid, warm.pid, "With the only worker busy, the request must not wait for it")
         XCTAssertEqual(meanwhile.args, ["--json", "AAPL"])
+        try releaseHeldScript()
         _ = try await slow.value
     }
 

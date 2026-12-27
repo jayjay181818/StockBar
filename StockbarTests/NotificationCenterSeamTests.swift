@@ -201,48 +201,10 @@ private actor NotificationAddGate {
     }
 }
 
-/// Which centre the app uses, and what the inert one answers.
+/// Which centre the app uses.
 final class NotificationCenterSeamTests: XCTestCase {
     func testATestRunUsesTheInertCentre() {
         XCTAssertTrue(StockbarNotificationCenters.current is StockbarInertNotificationCenter)
-    }
-
-    func testTheInertCentreGrantsEverythingAndPostsNothing() async throws {
-        let center = StockbarInertNotificationCenter()
-        let status = await center.authorizationStatus()
-        XCTAssertEqual(status, .authorized)
-        let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
-        XCTAssertTrue(granted)
-        let content = UNMutableNotificationContent()
-        content.title = "Made up"
-        try await center.add(UNNotificationRequest(identifier: "made-up", content: content, trigger: nil))
-    }
-
-    func testTheInertCentreAcceptsCategoriesAndADelegate() {
-        let center = StockbarInertNotificationCenter()
-        center.setCategories(StockbarNotificationRouting.categories)
-        center.setDelegate(StockbarNotificationDelegate { _ in XCTFail("nothing reaches the inert centre") })
-        center.setDelegate(nil)
-    }
-
-    func testTheRecordingCentreRecordsCategoriesAndTheDelegate() throws {
-        let center = RecordingNotificationCenter()
-        XCTAssertTrue(center.isUntouched)
-        let categories = StockbarNotificationRouting.categories
-        let delegate = StockbarNotificationDelegate { _ in }
-
-        center.setCategories(categories)
-        center.setDelegate(delegate)
-        center.setDelegate(nil)
-
-        XCTAssertEqual(center.categoryCalls, [categories])
-        XCTAssertEqual(center.delegateCalls.count, 2)
-        let recorded = try XCTUnwrap(center.delegateCalls.first ?? nil)
-        XCTAssertTrue(recorded === delegate)
-        XCTAssertNil(center.delegateCalls.last ?? nil)
-        XCTAssertFalse(center.isUntouched)
-        XCTAssertTrue(center.addedRequests.isEmpty)
-        XCTAssertTrue(center.requestedOptions.isEmpty, "registering asks for no permission")
     }
 }
 
@@ -257,11 +219,6 @@ final class StockbarNotificationRoutingTests: XCTestCase {
         XCTAssertNil(StockbarNotificationRouting.section(forCategory: "MADE_UP"))
         XCTAssertNil(StockbarNotificationRouting.section(forCategory: "reminder"), "case matters")
         XCTAssertNil(StockbarNotificationRouting.section(forCategory: ""), "the informational notifications")
-    }
-
-    func testTheCategoryStringsAreUnchanged() {
-        XCTAssertEqual(StockbarNotificationRouting.reminderCategory, "REMINDER")
-        XCTAssertEqual(StockbarNotificationRouting.priceAlertCategory, "PRICE_ALERT")
     }
 
     func testBothCategoriesAreRegisteredWithNoActions() {

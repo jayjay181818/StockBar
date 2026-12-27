@@ -85,7 +85,6 @@ final class ChartSeriesProcessingTests: XCTestCase {
     func testIsSameSeriesIgnoresRegeneratedIDs() {
         let first = series([1, 2, 3])
         let second = series([1, 2, 3])
-        XCTAssertNotEqual(first.map(\.id), second.map(\.id))
         XCTAssertTrue(ChartSeriesProcessing.isSameSeries(first, second))
         XCTAssertFalse(ChartSeriesProcessing.isSameSeries(first, series([1, 2, 4])))
         XCTAssertFalse(ChartSeriesProcessing.isSameSeries(first, series([1, 2])))

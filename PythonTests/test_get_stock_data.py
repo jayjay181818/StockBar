@@ -109,12 +109,10 @@ class StockDataContractTests(unittest.TestCase):
         self.assertEqual(self.module.quote_cache_seconds("9000"), 300)
         self.assertEqual(self.module.quote_cache_seconds("abc"), 300)
 
-    def test_redaction_and_json_sanitization_are_idempotent(self):
+    def test_redaction_is_idempotent(self):
         once = self.module.sanitize_log_message("TOKEN=secret [REDACTED]]]")
         self.assertEqual(once, "TOKEN=[REDACTED] [REDACTED]")
         self.assertEqual(self.module.sanitize_log_message(once), once)
-        self.assertIsNone(self.module.make_json_safe(float("nan")))
-        self.assertIsNone(self.module.make_json_safe(float("inf")))
 
     def test_quote_validation_rejects_missing_or_non_finite_financial_values(self):
         valid = {

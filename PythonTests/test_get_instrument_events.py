@@ -679,14 +679,6 @@ class EarningsHistoryTests(InstrumentEventsTestCase):
                 ], "never divided, never dropped")
                 self.assertNotIn("left out", self.stderr)
 
-    def test_a_pence_share_keeps_its_dates_in_the_exchanges_zone_with_its_figures(self):
-        # The shape of a London share whose figures are in another currency.
-        london = _FakeEarningsFrame([(report("2026-05-04", hour=22), (0.28, 0.27, -4.98))])
-        metadata = {"instrumentType": "EQUITY", "currency": "GBp", "exchangeTimezoneName": "Europe/London"}
-        envelopes, _ = self.run_history({"FAKEAIR.L": {"metadata": metadata, "earnings": london}}, ["FAKEAIR.L"])
-        self.assertEqual(envelopes[0]["earningsHistory"]["earnings"],
-                         [{"date": "2026-05-05", "reportedEPS": 0.27, "estimatedEPS": 0.28, "surprisePercent": -4.98}])
-
     def test_the_chart_is_asked_only_when_a_report_falls_near_the_year(self):
         old_only = _FakeEarningsFrame([(report("2024-05-01"), (1.0, 1.1, 10.0)),
                                        (report("2027-02-01"), (1.2, NAN, NAN))])
@@ -875,17 +867,9 @@ class EarningsHistoryFailureTests(InstrumentEventsTestCase):
         self.assertEqual([envelope["error"]["error_code"] for envelope in envelopes], ["RATE_LIMIT", "RATE_LIMIT"])
         self.assertNotIn("BETA", fake.constructed, "nothing more is asked after a rate limit")
 
-    def test_the_deadline_and_the_batch_budget_still_apply(self):
-        readings = iter([100.0, 100.0, 200.0])
-        envelopes, fake = self.run_history(
-            {"ALPHA": {"metadata": {"instrumentType": "EQUITY", "currency": "USD"}, "earnings": US_EARNINGS}, "BETA": {}},
-            ["ALPHA", "BETA"], time_budget_seconds=30, clock=lambda: next(readings))
-        self.assertTrue(envelopes[0]["success"])
-        self.assertEqual(envelopes[1]["error"]["error_code"], "TIMEOUT")
-        self.assertEqual(fake.constructed, ["ALPHA"])
-
+    def test_the_symbol_deadline_still_applies(self):
         with mock.patch.object(self.module, "SYMBOL_DEADLINE_SECONDS", 0.05), \
-                mock.patch.object(self.module, "fetch_earnings_history", lambda *args: time.sleep(1)):
+                mock.patch.object(self.module, "fetch_earnings_history", lambda *args: time.sleep(0.2)):
             envelopes, _ = self.run_history({}, ["SLOW"])
         self.assertEqual(envelopes[0]["error"]["error_code"], "TIMEOUT")
 

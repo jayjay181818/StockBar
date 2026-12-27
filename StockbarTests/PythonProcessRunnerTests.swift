@@ -127,16 +127,8 @@ final class PythonProcessRunnerTests: XCTestCase {
         // When
         let argument = PythonNetworkService.scriptDateString(from: date, timeZone: utc)
 
-        // Then: Always Gregorian ASCII yyyy-MM-dd...
+        // Then: Always Gregorian ASCII yyyy-MM-dd.
         XCTAssertEqual(argument, "2026-03-05")
-
-        // ...whereas a formatter using a non-Gregorian calendar would have produced a different year.
-        let buddhist = DateFormatter()
-        buddhist.calendar = Calendar(identifier: .buddhist)
-        buddhist.locale = Locale(identifier: "th_TH")
-        buddhist.timeZone = utc
-        buddhist.dateFormat = "yyyy-MM-dd"
-        XCTAssertNotEqual(buddhist.string(from: date), argument)
     }
 
     func testMissingInterpreterErrorPointsToSetUpForStockbarsOwnEnvironment() {

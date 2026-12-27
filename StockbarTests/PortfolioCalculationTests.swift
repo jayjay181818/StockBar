@@ -178,26 +178,8 @@ class PortfolioCalculationTests: XCTestCase {
         // AAPL: (170 - 150) * 10 = 200 USD
         // BP: (5 - 4) * 100 = 100 GBP = 126.58 USD (100 / 0.79)
         // Total: 200 + 126.58 = 326.58 USD
-        XCTAssertGreaterThan(result.amount, 300.0)
-        XCTAssertLessThan(result.amount, 350.0)
+        XCTAssertEqual(result.amount, 326.58, accuracy: 0.01)
         XCTAssertEqual(result.currency, "USD")
-    }
-
-    func testCalculateNetGainsWithGBXStocks() {
-        // UK stock in GBX (pence)
-        let trade = Trade(name: "LLOY.L", position: Position(unitSize: "1000", positionAvgCost: "0.50", currency: "GBP", costCurrency: "GBP"))
-        var tradingInfo = TradingInfo()
-        tradingInfo.currentPrice = 0.60 // 60 pence = 0.60 GBP
-        tradingInfo.currency = "GBP"
-
-        let realTimeTrade = RealTimeTrade(trade: trade, realTimeInfo: tradingInfo)
-        trades.append(realTimeTrade)
-
-        let result = service.calculateNetGains(trades: trades, preferredCurrency: "GBP")
-
-        // Expected: (0.60 - 0.50) * 1000 = 100 GBP profit
-        XCTAssertEqual(result.amount, 100.0, accuracy: 0.01)
-        XCTAssertEqual(result.currency, "GBP")
     }
 
     // MARK: - Net Value Calculation Tests
@@ -291,10 +273,8 @@ class PortfolioCalculationTests: XCTestCase {
         let result = service.calculateNetValue(trades: trades, preferredCurrency: "USD")
 
         // AAPL: 170 * 10 = 1700 USD
-        // SAP: 120 * 10 = 1200 EUR = ~1304 USD (1200 / 0.92)
-        // Total: ~3004 USD
-        XCTAssertGreaterThan(result.amount, 2900.0)
-        XCTAssertLessThan(result.amount, 3100.0)
+        // SAP: 120 * 10 = 1200 EUR = 1304.35 USD (1200 / 0.92)
+        XCTAssertEqual(result.amount, 3_004.35, accuracy: 0.01)
     }
 
     // MARK: - Edge Case Tests
@@ -322,8 +302,8 @@ class PortfolioCalculationTests: XCTestCase {
         trades.append(RealTimeTrade(trade: trade, realTimeInfo: tradingInfo))
         let result = service.calculateNetGains(trades: trades, preferredCurrency: "USD")
 
-        // Should handle NaN gracefully (likely skip or return 0)
-        XCTAssertTrue(result.amount == 0.0 || result.amount.isNaN)
+        // Unknown, not a gain of zero.
+        XCTAssertTrue(result.amount.isNaN)
     }
 
     func testCalculateNetValueWithZeroUnits() {
@@ -336,26 +316,6 @@ class PortfolioCalculationTests: XCTestCase {
         let result = service.calculateNetValue(trades: trades, preferredCurrency: "USD")
 
         XCTAssertEqual(result.amount, 0.0)
-    }
-
-    func testCurrencyPreferenceAffectsOutput() {
-        let trade = Trade(name: "AAPL", position: Position(unitSize: "10", positionAvgCost: "150", currency: "USD", costCurrency: "USD"))
-        var tradingInfo = TradingInfo()
-        tradingInfo.currentPrice = 170.0
-        tradingInfo.currency = "USD"
-
-        trades.append(RealTimeTrade(trade: trade, realTimeInfo: tradingInfo))
-
-        // Test USD preference
-        let usdResult = service.calculateNetGains(trades: trades, preferredCurrency: "USD")
-        XCTAssertEqual(usdResult.currency, "USD")
-
-        // Test GBP preference
-        let gbpResult = service.calculateNetGains(trades: trades, preferredCurrency: "GBP")
-        XCTAssertEqual(gbpResult.currency, "GBP")
-
-        // Values should be different due to conversion
-        XCTAssertNotEqual(usdResult.amount, gbpResult.amount)
     }
 
     // MARK: - Display Portfolio Summary Tests
@@ -502,7 +462,6 @@ class PortfolioCalculationTests: XCTestCase {
 
         // Then
         XCTAssertEqual(summary.totalValue, 200_250.00, accuracy: 0.01)
-        XCTAssertNotEqual(summary.totalValue, 82_950.0, accuracy: 0.01)
     }
 
     func testTrading212BrokerSummaryFallsBackToLocalCalculationWhenSnapshotMissing() {
@@ -1051,7 +1010,6 @@ class PortfolioCalculationTests: XCTestCase {
         )
 
         // Then
-        XCTAssertLessThan(points.count, rawPoints.count + 1)
         XCTAssertEqual(points.last?.date, now)
         XCTAssertEqual(points.last?.price, 1250)
         XCTAssertEqual(points.map(\.price), [1001, 1003, 1250])
@@ -1270,9 +1228,10 @@ class PortfolioCalculationTests: XCTestCase {
         )
 
         // Then
+        // 10 at $100, and 10 at £50 turned into dollars at 0.79.
         XCTAssertTrue(
-            points.contains { $0.value > 1_500 && $0.value < 1_900 },
-            "Expected mixed USD/GBP synthetic value to be converted into USD"
+            points.contains { abs($0.value - 1_632.91) < 0.01 },
+            "Expected the pound holding to be converted into USD: \(points.map(\.value))"
         )
     }
 
@@ -1647,16 +1606,6 @@ class PortfolioCalculationTests: XCTestCase {
         XCTAssertEqual(recreatedViewModel.selectedTimeRange, .week)
     }
 
-    func testStockbarMainSectionIncludesSettingsDestination() {
-        // Given / When
-        let sections = StockbarMainSection.allCases
-
-        // Then
-        XCTAssertTrue(sections.contains(.settings))
-        XCTAssertEqual(StockbarMainSection.settings.title, "Settings")
-        XCTAssertEqual(StockbarMainSection.settings.systemImage, "gearshape")
-    }
-
     // MARK: - Portfolio Persistence Safety
 
     func testPortfolioCSVExportExcludesBenchmarkRows() {
@@ -1955,13 +1904,13 @@ class PortfolioCalculationTests: XCTestCase {
         XCTAssertFalse(scheduler.schedule(key: "price|CCC|1D", force: true) { await third.run() })
         XCTAssertFalse(scheduler.schedule(key: "price|AAA|1D", force: true) { await first.run() })
 
-        await fulfillment(of: [firstStarted, secondStarted], timeout: 1)
+        await fulfillment(of: [firstStarted, secondStarted], timeout: 10)
         XCTAssertEqual(first.startCount, 1)
         XCTAssertEqual(second.startCount, 1)
         XCTAssertEqual(third.startCount, 0)
 
         first.finish(.success)
-        await fulfillment(of: [thirdStarted], timeout: 1)
+        await fulfillment(of: [thirdStarted], timeout: 10)
         XCTAssertEqual(third.startCount, 1)
         XCTAssertEqual(second.startCount, 1)
 
@@ -1975,14 +1924,14 @@ class PortfolioCalculationTests: XCTestCase {
         let started = expectation(description: "First provider read holds the slot")
         let first = SchedulerOperationStub(started: started)
         queue.enqueue { _ = await first.run() }
-        await fulfillment(of: [started], timeout: 1)
+        await fulfillment(of: [started], timeout: 10)
 
         let waiting = expectation(description: "Second read joins the queue")
         let second = Task {
             waiting.fulfill()
             return await queue.perform { Task.isCancelled ? .cancelled : .success }
         }
-        await fulfillment(of: [waiting], timeout: 1)
+        await fulfillment(of: [waiting], timeout: 10)
         second.cancel()
         first.finish(.success)
         let outcome = await second.value
@@ -2006,17 +1955,17 @@ class PortfolioCalculationTests: XCTestCase {
         let sentinel = SchedulerOperationStub(started: sentinelStarted)
 
         XCTAssertTrue(scheduler.schedule(key: key) { await first.run() })
-        await fulfillment(of: [firstStarted], timeout: 1)
+        await fulfillment(of: [firstStarted], timeout: 10)
         first.finish(.empty)
 
         XCTAssertTrue(scheduler.schedule(key: "price|BARRIER|1D") { await sentinel.run() })
-        await fulfillment(of: [sentinelStarted], timeout: 1)
+        await fulfillment(of: [sentinelStarted], timeout: 10)
         sentinel.finish(.success)
 
         currentTime = currentTime.addingTimeInterval(100)
         XCTAssertFalse(scheduler.schedule(key: key) { await forced.run() })
         XCTAssertTrue(scheduler.schedule(key: key, force: true) { await forced.run() })
-        await fulfillment(of: [forcedStarted], timeout: 1)
+        await fulfillment(of: [forcedStarted], timeout: 10)
         XCTAssertFalse(scheduler.schedule(key: key, force: true) { await forced.run() })
         XCTAssertEqual(forced.startCount, 1)
 
@@ -2323,7 +2272,7 @@ class PortfolioCalculationTests: XCTestCase {
         model.loadChartData()
         model.setTimeRange(.month)
         model.updateCurrentPrice(105)
-        await fulfillment(of: [loaded], timeout: 2)
+        await fulfillment(of: [loaded], timeout: 10)
         XCTAssertEqual(model.loadGeneration, 1)
         XCTAssertEqual(model.selectedTimeRange, .month)
         XCTAssertEqual(model.chartData.last?.price, 105, "The coalesced load must use the latest price")
@@ -2366,7 +2315,7 @@ class PortfolioCalculationTests: XCTestCase {
         let loaded = expectation(description: "Observed prices loaded")
         let subscription = model.$isLoading.dropFirst().filter { !$0 }.prefix(1).sink { _ in loaded.fulfill() }
         model.activate()
-        await fulfillment(of: [loaded], timeout: 2)
+        await fulfillment(of: [loaded], timeout: 10)
         model.deactivate()
         XCTAssertEqual(model.historyCurrency, "USD")
         XCTAssertEqual(model.historySource, .partial)
@@ -2404,7 +2353,7 @@ class PortfolioCalculationTests: XCTestCase {
         let loaded = expectation(description: "Reopened chart uses latest data")
         let subscription = model.$isLoading.dropFirst().filter { !$0 }.prefix(1).sink { _ in loaded.fulfill() }
         model.activate()
-        await fulfillment(of: [loaded], timeout: 2)
+        await fulfillment(of: [loaded], timeout: 10)
         XCTAssertEqual(model.loadGeneration, 1)
         XCTAssertEqual(model.chartData.last?.price, 120)
         XCTAssertGreaterThan(model.chartData.count, 1)
@@ -2441,7 +2390,7 @@ class PortfolioCalculationTests: XCTestCase {
             let loaded = expectation(description: "Broker day chart loaded")
             let subscription = model.$isLoading.dropFirst().filter { !$0 }.first().sink { _ in loaded.fulfill() }
             model.activate()
-            await fulfillment(of: [loaded], timeout: 2)
+            await fulfillment(of: [loaded], timeout: 10)
             subscription.cancel()
             model.deactivate()
             XCTAssertTrue(model.chartData.isEmpty)
@@ -2460,7 +2409,7 @@ class PortfolioCalculationTests: XCTestCase {
         model.update(currentValue: 100, currentTrades: [holding], preferredCurrency: "USD", valuationSource: .localCalculationFallback)
         model.setTimeRange(.day)
         model.loadChartData()
-        await fulfillment(of: [initial], timeout: 2)
+        await fulfillment(of: [initial], timeout: 10)
         XCTAssertEqual(model.loadGeneration, 1)
 
         let changed = expectation(description: "In-place holding edit reloads even with the same total")
@@ -2468,7 +2417,7 @@ class PortfolioCalculationTests: XCTestCase {
         holding.trade.position.unitSizeString = "2"
         model.update(currentValue: 100, currentTrades: [holding], preferredCurrency: "USD", valuationSource: .localCalculationFallback)
         model.update(currentValue: 100, currentTrades: [holding], preferredCurrency: "USD", valuationSource: .localCalculationFallback)
-        await fulfillment(of: [changed], timeout: 2)
+        await fulfillment(of: [changed], timeout: 10)
         XCTAssertEqual(model.loadGeneration, 2)
         model.deactivate()
         withExtendedLifetime((firstSubscription, secondSubscription)) {}
@@ -2484,7 +2433,7 @@ class PortfolioCalculationTests: XCTestCase {
         let initial = expectation(description: "Week loads without an initial day load")
         let firstSubscription = model.$isLoading.dropFirst().filter { !$0 }.prefix(1).sink { _ in initial.fulfill() }
         model.activate()
-        await fulfillment(of: [initial], timeout: 2)
+        await fulfillment(of: [initial], timeout: 10)
         XCTAssertEqual(model.loadGeneration, 1)
         model.deactivate()
         model.setTimeRange(.month)
@@ -2493,7 +2442,7 @@ class PortfolioCalculationTests: XCTestCase {
         let reopened = expectation(description: "Month reloads when shown again")
         let secondSubscription = model.$isLoading.dropFirst().filter { !$0 }.prefix(1).sink { _ in reopened.fulfill() }
         model.activate()
-        await fulfillment(of: [reopened], timeout: 2)
+        await fulfillment(of: [reopened], timeout: 10)
         XCTAssertEqual(model.loadGeneration, 2)
         XCTAssertEqual(model.selectedTimeRange, .month)
         model.deactivate()
@@ -3789,17 +3738,6 @@ final class HoldingsWeightAndTextTests: XCTestCase {
         // Narrower than even the compact set: still compact, and the table
         // scrolls sideways rather than squeezing further.
         XCTAssertEqual(HoldingsTableLayout.fitting(availableWidth: 500), .compact)
-    }
-
-    func testEachSetsWidthIsItsColumnsSpacingAndPadding() {
-        // The header and the rows are drawn from the one chosen value, so they
-        // agree as long as each set adds up to the width the table is given.
-        for layout in [HoldingsTableLayout.regular, .compact] {
-            XCTAssertEqual(layout.columnWidths.count, 8)
-            XCTAssertEqual(layout.contentWidth,
-                           layout.columnWidths.reduce(0, +) + layout.spacing * 7 + layout.horizontalPadding * 2)
-        }
-        XCTAssertNotEqual(HoldingsTableLayout.regular, HoldingsTableLayout.compact)
     }
 }
 

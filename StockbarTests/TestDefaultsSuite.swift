@@ -1,4 +1,5 @@
 import Foundation
+import XCTest
 
 /// Names and removes the throwaway `UserDefaults` suites that tests create.
 ///
@@ -70,5 +71,35 @@ final class InMemoryTestDefaults: UserDefaults {
 
     override func dictionaryRepresentation() -> [String: Any] {
         lock.withLock { values }
+    }
+}
+
+extension XCTestCase {
+    /// Lets queued work run until `condition` holds; fails after `timeout`.
+    ///
+    /// The limit is a time, not a number of `Task.yield()` calls. On a busy CI
+    /// runner a count ran out before the work had its turn, and a correct test
+    /// failed (2026-12-14). The limit is only reached when the test fails, so
+    /// it can be generous.
+    @nonobjc func settle(
+        _ condition: () async -> Bool, timeout: Duration = .seconds(10),
+        isolation: isolated (any Actor)? = #isolation, file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        var turns = 0
+        while await !condition() {
+            guard clock.now < deadline else {
+                return XCTFail("The condition did not hold within \(timeout)", file: file, line: line)
+            }
+            turns += 1
+            if turns < 100 { await Task.yield() } else { try? await Task.sleep(for: .milliseconds(1)) }
+        }
+    }
+
+    /// Gives stray work plenty of turns to run, before checking that none did.
+    @MainActor
+    func drain() async {
+        for _ in 0..<200 { await Task.yield() }
     }
 }

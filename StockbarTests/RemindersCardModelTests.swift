@@ -179,7 +179,7 @@ final class RemindersCardModelTests: XCTestCase {
         XCTAssertEqual(model.authorizationStatus, .notDetermined)
 
         let task = model.set(.payment, isOn: true)
-        while !held.isHolding { await Task.yield() }
+        await settle { held.isHolding }
 
         XCTAssertTrue(model.isAsking)
         XCTAssertFalse(model.needsPermission, "No second offer behind macOS's prompt")

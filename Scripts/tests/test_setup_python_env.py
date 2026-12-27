@@ -167,11 +167,15 @@ class SetupPythonEnvTests(unittest.TestCase):
 
     def test_removes_leftovers_but_keeps_the_previous_environment(self):
         self.assertEqual(self.run_setup().returncode, 0)
-        previous = (self.support / 'python-env').resolve().name
+        # Build folders are named to the second: an older name keeps the two runs apart.
+        previous = 'python-env-20240101000000'
+        link = self.support / 'python-env'
+        link.resolve().rename(self.support / previous)
+        link.unlink()
+        link.symlink_to(previous)
         for name in ('python-env-20200101000000', 'python-env-previous-20200101000000'):
             (self.support / name / 'bin').mkdir(parents=True)
         (self.support / 'python-env.new').symlink_to('python-env-20200101000000')
-        time.sleep(1.1)  # Build folders are named to the second.
 
         result = self.run_setup()
 
