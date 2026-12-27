@@ -108,6 +108,7 @@ class CurrencyConverterTests: XCTestCase {
 
     // MARK: - Invalid Currency Tests
 
+    // Good test: guards the fix for an amount counted one for one when it had no exchange rate (2026-12-12).
     func testUnknownSourceTargetAndCrossRatesAreUnavailable() {
         for (from, to) in [("XXX", "USD"), ("USD", "XXX"), ("", "USD"), ("USD", ""),
                            ("ZAR", "GBP"), ("ILS", "ZAR"), ("ZAc", "USD")] {
@@ -116,6 +117,7 @@ class CurrencyConverterTests: XCTestCase {
         XCTAssertEqual(converter.convert(amount: 100, from: "ZAR", to: "ZAR"), 100)
     }
 
+    // Good test: guards the fix for an amount counted one for one when it had no exchange rate (2026-12-12).
     @MainActor
     func testUnsupportedLegacyCurrencyLeavesNativePriceAndMarksSubtotalIncomplete() {
         let fx = CurrencyConverter(exchangeRates: [:], refreshOnInit: false, loadHistoryOnInit: false)
@@ -480,6 +482,7 @@ private actor HeldFXRouter: FolyncSupplementalFXRouting {
     }
 }
 extension CurrencyConverterTests {
+    // Good test: guards the fix for a late reply restoring exchange rates that were turned off (2026-12-13).
     @MainActor
     func testFXDeactivationDiscardsPendingFolyncResponse() async {
         let waiting = expectation(description: "FX route waiting")
@@ -503,6 +506,7 @@ extension CurrencyConverterTests {
         XCTAssertEqual(fx.sourceStatus, .legacy)
     }
 
+    // Good test: guards the fix for a late reply restoring exchange rates that were turned off (2026-12-13).
     @MainActor
     func testLateLegacySuccessAndFailureCannotReplaceNewFolyncRates() async throws {
         let suite = TestDefaultsSuite.makeName("LateLegacyRates")

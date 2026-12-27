@@ -140,6 +140,7 @@ class SetupPythonEnvTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Downloading uv', result.stderr)
 
+    # Good test: caught this: a failed Python download was reported as a bad checksum (2026-12-23).
     def test_failed_download_explains_what_to_do(self):
         self.env['STOCKBAR_UV_URL'] = (self.root / 'missing.tar.gz').as_uri()
 
@@ -151,6 +152,7 @@ class SetupPythonEnvTests(unittest.TestCase):
         self.assertFalse((self.support / 'python-env').exists())
         self.assertEqual(list((self.support / 'tools').glob('.uv-download.*')), [])
 
+    # Good test: guards the fix for a dropped Python download giving up at once (2026-12-23).
     def test_failed_download_is_tried_again(self):
         ready = self.archive.rename(self.root / 'ready.tar.gz')
 

@@ -536,6 +536,7 @@ class PortfolioCalculationTests: XCTestCase {
         XCTAssertEqual(summary.ownedPositionCount, 1)
     }
 
+    // Good test: guards the fix for a false dip in history from an incomplete valuation (2026-12-12).
     func testSnapshotRequiresEveryOwnedQuoteAndCurrencyButRetainsSymbolHistory() {
         let model = DataModel(currencyConverter: currencyConverter, startRuntimeServices: false)
         let manager = model.historicalDataManager
@@ -2361,6 +2362,7 @@ class PortfolioCalculationTests: XCTestCase {
         withExtendedLifetime(subscription) {}
     }
 
+    // Good test: guards the fix for broker cash drawn as a jump in the day chart (2026-12-13).
     @MainActor
     func testBrokerDayChartNeedsAccountObservationsEvenWithFlatHoldingsAndCash() async {
         let manager = HistoricalDataManager.shared

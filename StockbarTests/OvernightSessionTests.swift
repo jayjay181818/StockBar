@@ -177,6 +177,7 @@ final class DayChangeBaselineTests: XCTestCase {
         DayChangeBaseline.lastClose(at: try at(now))
     }
 
+    // Good test: guards the fix for yesterday's move shown as today's (2026-11-30).
     func testTheOwnersTableOfMondayAndThanksgivingMornings() throws {
         // Mon 30 Nov 09:13: T is Friday's New York early close, 18:00 UK.
         XCTAssertEqual(try lastClose("2026-11-30T09:13:00Z"), try at("2026-11-27T18:00:00Z"))
@@ -333,6 +334,7 @@ final class DayChangeBaselineTests: XCTestCase {
         return (PortfolioCalculationService(currencyConverter: converter), converter)
     }
 
+    // Good test: guards the fix for yesterday's move shown as today's (2026-11-30).
     /// The menu-bar title, the portfolio popover's Today, the Overview, the
     /// Holdings day columns and Today's movers all come from these figures.
     func testPortfolioAndHoldingDayFiguresUseTheLastClose() throws {
@@ -394,6 +396,7 @@ final class DayChangeBaselineTests: XCTestCase {
         XCTAssertEqual(us.dayChangeBaseline(at: now), 98)
     }
 
+    // Good test: guards the fix for yesterday's move shown as today's (2026-11-30).
     func testTickerPopoverAndAlertsUseTheLastClose() throws {
         let (us, uk, now) = try mondayMorningPortfolio()
         let summary = MenuPriceChangeCalculator.rollingDaySummary(

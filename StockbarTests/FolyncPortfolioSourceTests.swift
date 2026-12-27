@@ -1542,6 +1542,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertTrue(projected.last?.trade.isWatchlistOnly == true)
     }
 
+    // Good test: guards the fix for a watchlist quote overwriting a Folync holding (2026-12-12).
     @MainActor
     func testQuoteAppliesOnlyToLocalWatchlistEvenWhenProviderRowsAppearDuringFetch() async throws {
         let suite = TestDefaultsSuite.makeName("QuoteOwnership-")
@@ -1583,6 +1584,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertEqual(requests, [["VOD"], ["VOD"]])
     }
 
+    // Good test: caught this: a failed credential read still sent a deposit-history request (2026-12-14).
     @MainActor
     func testCredentialFailuresKeepTheirReasonWithoutSendingRequests() async throws {
         let env = try makeIsolatedSessionEnvironment()
@@ -1615,6 +1617,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertTrue(stub.requests.isEmpty)
     }
 
+    // Good test: guards the fix for a Keychain failure clearing the holdings on screen (2026-12-14).
     @MainActor
     func testKeychainFailureKeepsTheSnapshotAndRecoveryClearsTheWarning() async throws {
         let env = try makeIsolatedSessionEnvironment()
@@ -1732,6 +1735,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         _ = await reading.value
     }
 
+    // Good test: guards the fix for a token read for one Folync server used after a switch to another (2026-12-12).
     func testSupplementalCredentialReadUsesCapturedEndpointAndDiscardsSupersededConfiguration() async throws {
         let suiteName = TestDefaultsSuite.makeName("FolyncCredentialBinding-")
         let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
@@ -1787,6 +1791,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer new-endpoint-token")
     }
 
+    // Good test: guards the fix for a token read for one Folync server used after a switch to another (2026-12-12).
     @MainActor
     func testPreviewDiscardsAStoredTokenReadOvertakenByAnEndpointChange() async throws {
         let env = try makeIsolatedSessionEnvironment()
@@ -1829,6 +1834,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertEqual(dataModel.folyncConnectionState, .notConfigured)
     }
 
+    // Good test: guards the fix for "Prices refreshed" shown when nothing was requested (2026-12-12).
     @MainActor
     func testManualRefreshChecksFolyncAndRespectsBackoff() async throws {
         let env = try makeIsolatedSessionEnvironment()
@@ -5607,6 +5613,7 @@ extension FolyncPortfolioSourceTests {
         XCTAssertEqual(converter.refreshOutcome, .pending)
     }
 
+    // Good test: guards the fix for prices fetched elsewhere with the fallback turned off (2026-12-13).
     func testMissingCredentialsRespectFallbackAndLocalWatchlist() async throws {
         let suite = TestDefaultsSuite.makeName("MissingMarketCredentials")
         let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
@@ -5643,6 +5650,7 @@ extension FolyncPortfolioSourceTests {
         XCTAssertEqual(stub.requests.count, 1)
     }
 
+    // Good test: guards the fix for prices fetched elsewhere with the fallback turned off (2026-12-13).
     func testSupersededCredentialReadsCannotStartLegacyMarketRoutes() async throws {
         let suite = TestDefaultsSuite.makeName("SupersededMarketCredentials")
         let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
@@ -5712,6 +5720,7 @@ extension FolyncPortfolioSourceTests {
 }
 
 extension FolyncPortfolioSourceTests {
+    // Good test: guards the fix for the old portfolio left on the chart after a switch (2026-12-13).
     @MainActor
     func testVisibleChartKeepsSameScopeRefreshButClearsOnScopeOrEndpointChange() async throws {
         let env = try makeIsolatedSessionEnvironment()
@@ -5774,6 +5783,7 @@ extension FolyncPortfolioSourceTests {
 }
 
 extension FolyncPortfolioSourceTests {
+    // Good test: guards the fix for Folync totals written into local history (2026-12-13).
     @MainActor
     func testFolyncTotalsStayOutOfLocalHistoryWhileWatchlistKeepsItsQuote() async throws {
         let suite = TestDefaultsSuite.makeName("IsolatedLocalHistory")

@@ -465,6 +465,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         XCTAssertTrue(plan.missingLinkedSymbols.isEmpty)
     }
 
+    // Good test: guards the fix for an old broker link deleting a relinked holding (2026-12-12).
     func testMissingBrokerLinkCannotDeleteHoldingClaimedByAnotherActiveLink() {
         let linkedAt = Date(timeIntervalSince1970: 100)
         let oldIdentity = makeLink(
@@ -882,6 +883,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         XCTAssertEqual(gains.amount, -4012.345, accuracy: 0.01)
     }
 
+    // Good test: guards the fix for yesterday's move shown as today's (2026-11-30).
     /// A linked holding is priced by the broker during the session and by
     /// Yahoo only outside it; its 1D is still measured from the last close.
     @MainActor
@@ -1486,6 +1488,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         XCTAssertNil(try store.pendingRecoveryURL())
     }
 
+    // Good test: guards the fix for a duplicate position released by renaming the account (2026-12-13).
     func testQuarantineSurvivesAccountRenameAndCredentialRotation() async throws {
         let oldAccount = BrokerAccountIdentity(
             broker: "Trading212", brokerAccountKey: "Trading212|live|isa|oldlabel|oldcredential|account",
@@ -1676,6 +1679,7 @@ final class Trading212BrokerSyncTests: XCTestCase {
         XCTAssertEqual(snapshot.positions.map(\.manualSymbol), ["AV.L"])
     }
 
+    // Good test: guards the fix for an old broker link deleting a relinked holding (2026-12-12).
     func testRelinkingRenamedBrokerPositionRetiresTheSupersededLink() async throws {
         let fileURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("broker-link-relink-tests-\(UUID().uuidString)")
@@ -2467,6 +2471,7 @@ final class Trading212ValuationAccountTests: XCTestCase {
 
     // MARK: 3. The account changes
 
+    // Good test: caught this: renaming a Trading 212 account wiped its valuation (2026-12-12).
     func testChangingTheAccountClearsTheValuationAtOnceAndTellsTheMenuBar() async throws {
         let account = try FakeTrading212Account()
         defer { account.cleanUp() }
@@ -2534,6 +2539,7 @@ final class Trading212ValuationAccountTests: XCTestCase {
         )
     }
 
+    // Good test: guards the fix for a Demo import preview applied to the Live account (2026-12-12).
     func testDemoPreviewIsRejectedAfterSwitchingToLiveAndBackOrChangingCredentials() async throws {
         let account = try FakeTrading212Account()
         defer { account.cleanUp() }
@@ -2579,6 +2585,7 @@ final class Trading212ValuationAccountTests: XCTestCase {
         XCTAssertTrue(account.requestedRoutes.isEmpty)
     }
 
+    // Good test: guards the fix for an import preview used after its account was renamed (2026-12-12).
     func testPureAccountRenameRejectsAnOldPreviewButKeepsTheValuation() async throws {
         let account = try FakeTrading212Account()
         defer { account.cleanUp() }
@@ -2613,6 +2620,7 @@ final class Trading212ValuationAccountTests: XCTestCase {
         XCTAssertTrue(linksAfter.positions.isEmpty)
     }
 
+    // Good test: guards the fix for a stale broker price holding back ordinary quotes (2026-12-12).
     func testPartialFeedAndAccountSwitchUsePerPositionBrokerPriceFreshness() async throws {
         let account = try FakeTrading212Account()
         defer { account.cleanUp() }
@@ -3149,6 +3157,7 @@ final class FakeTrading212Account {
 }
 
 extension Trading212ValuationAccountTests {
+    // Good test: guards the fix for broker links lost after a failed load (2026-12-13).
     func testUnreadPortfolioBlocksBothOperationsBeforeRequestingPositions() async throws {
         let account = try FakeTrading212Account()
         defer { account.cleanUp() }
@@ -3167,6 +3176,7 @@ extension Trading212ValuationAccountTests {
         }
     }
 
+    // Good test: guards the fix for a sync deleting a holding after deletion was turned off (2026-12-13).
     func testDisablingDeletionOrLosingPortfolioDuringBrokerRequestPreservesHoldingsAndLinks() async throws {
         for reconcile in [false, true] {
             for losePortfolio in [false, true] {

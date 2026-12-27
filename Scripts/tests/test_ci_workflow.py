@@ -126,6 +126,7 @@ class JobTests(unittest.TestCase):
     def test_the_build_is_skipped_only_on_a_confirmed_pass(self):
         self.assertIn("    if: ${{ !cancelled() && needs.lookup.outputs.passed != 'true' }}\n", job('validate'))
 
+    # Good test: caught this: a merge that cut jobs out of ci.yml (2026-12-27).
     def test_a_pass_is_recorded_only_after_every_validation_job(self):
         record = job('record')
         self.assertIn('    needs: [lookup, validate]\n', record)

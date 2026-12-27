@@ -1495,10 +1495,12 @@ private struct PanelProbe: View {
 /// `figures.rollingDigits` missed the Settings switch in an acceptance copy.
 @MainActor
 final class StockbarRuntimeStoreTests: XCTestCase {
+    // Good test: caught this: each read of the settings store made a new object (2026-12-13).
     func testEveryReadOfTheRuntimeStoreIsTheSameObject() {
         XCTAssertTrue(StockbarRuntimeStorage.userDefaults === StockbarRuntimeStorage.userDefaults)
     }
 
+    // Good test: caught this: a view missed a setting changed elsewhere in a test copy (2026-12-13).
     func testAViewSeesADottedKeyChangedThroughAnotherReadOfTheStore() {
         let key = "stockbarTests.runtimeStore.\(UUID().uuidString)"
         defer { StockbarRuntimeStorage.userDefaults.removeObject(forKey: key) }

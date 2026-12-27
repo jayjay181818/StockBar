@@ -230,6 +230,7 @@ final class StockbarNotificationRoutingTests: XCTestCase {
         }
     }
 
+    // Good test: guards the fix for every notification showing a banner while the app is in front (2026-12-08).
     func testOnlyRemindersAndPriceAlertsAreShownInFront() {
         for category in [StockbarNotificationRouting.reminderCategory, StockbarNotificationRouting.priceAlertCategory] {
             XCTAssertEqual(StockbarNotificationRouting.presentation(forCategory: category), [.banner, .list, .sound])
@@ -498,6 +499,7 @@ final class PriceAlertNotificationTests: XCTestCase {
         )
     }
 
+    // Good test: guards the fix for price alerts reaching macOS out of order (2026-12-08).
     /// Two alerts met in one price pass reach the centre in the order they
     /// fired, even when the first post is slow.
     func testAlertsMetInOnePassArePostedInOrder() async throws {
@@ -532,6 +534,7 @@ final class PriceAlertNotificationTests: XCTestCase {
         XCTAssertEqual(center.addedRequests.map(\.identifier), [first.id.uuidString, second.id.uuidString])
     }
 
+    // Good test: guards the fix for a price alert firing without a crossing (2026-12-12).
     func testNewAboveAndBelowAlertsStartAtTheirOwnPriceWithoutChangingExistingAlerts() async {
         let center = RecordingNotificationCenter()
         center.status = .authorized
@@ -578,6 +581,7 @@ final class PriceAlertNotificationTests: XCTestCase {
         )
     }
 
+    // Good test: guards the fix for a price alert lost when its notification failed (2026-12-12).
     func testFailedAlertPostStaysPendingDeduplicatesAndRetriesUntilAccepted() async {
         let center = RecordingNotificationCenter()
         center.status = .authorized
@@ -619,6 +623,7 @@ final class PriceAlertNotificationTests: XCTestCase {
         XCTAssertEqual(center.addedRequests.count, 2, "an accepted crossing is not repeated")
     }
 
+    // Good test: guards the fix for an old notification using up an edited alert (2026-12-12).
     func testQueuedOldPostCannotConsumeAnEditedAlertsNewCrossing() async {
         let center = RecordingNotificationCenter()
         center.status = .authorized
@@ -658,6 +663,7 @@ final class PriceAlertNotificationTests: XCTestCase {
         XCTAssertNotNil(service.alerts.first(where: { $0.id == editedAlert.id })?.lastTriggered)
     }
 
+    // Good test: guards the fix for an old notification using up an edited alert (2026-12-12).
     func testInFlightOldPostCompletionCannotConsumeEditedCrossing() async {
         let center = RecordingNotificationCenter()
         center.status = .authorized

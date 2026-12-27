@@ -74,6 +74,7 @@ final class MenuBarScheduleTests: XCTestCase {
                              visible: false, next: "2026-12-08T09:00:00Z")
     }
 
+    // Good test: guards the fix for a crash from a huge margin in an imported file (2026-12-04).
     func testImportedMarginsAreCappedAtADay() throws {
         let huge = MenuBarMarketHours(session: .regular, minutesBeforeOpen: .max, minutesAfterClose: .min)
         XCTAssertEqual(huge.beforeOpen, MenuBarMarketHours.maximumMargin)

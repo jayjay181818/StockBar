@@ -3,6 +3,7 @@ import XCTest
 @testable import Stockbar
 
 final class OHLCFetchServiceTests: XCTestCase {
+    // Good test: guards the fix for prices fetched elsewhere with the fallback turned off (2026-12-13).
     func testUnavailableFolyncRouteNeverStartsPython() async throws {
         let runner = FailingPythonProcessRunner()
         let service = OHLCFetchService(
@@ -116,6 +117,7 @@ final class OHLCFetchServiceTests: XCTestCase {
         XCTAssertEqual(capturedArguments, ["/tmp/get_ohlc_data.py", "AAPL", "1mo", "1d"])
     }
 
+    // Good test: guards the fix for quotes and candles using different listings for one ticker (2026-12-12).
     func testFetchKeepsRequestedAliasAsLocalCandleIdentity() async throws {
         let json = """
         {
@@ -322,6 +324,7 @@ final class PythonNetworkServiceTests: XCTestCase {
         )
     }
 
+    // Good test: guards the fix for a pre-market bar shown with the wrong time and baseline (2026-12-12).
     @MainActor
     func testPremarketBarKeepsItsOwnTimeAndPriorCloseThroughTheSwiftBridge() async throws {
         // Monday 08:20 New York, retrieved at 08:45. No regular-session timestamp was supplied.
@@ -347,6 +350,7 @@ final class PythonNetworkServiceTests: XCTestCase {
         XCTAssertEqual(result.preMarketChangePercent, 2)
     }
 
+    // Good test: guards the fix for the wrong market clock for an aliased ticker (2026-12-13).
     @MainActor
     func testQuoteAliasesUseTheResolvedExchangeAndKeepTheirLocalIdentity() async throws {
         let response = """

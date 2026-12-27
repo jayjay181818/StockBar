@@ -71,6 +71,7 @@ class DataModelTests: XCTestCase {
         XCTAssertFalse(dataModel.hasDuplicateSymbol(other))
     }
 
+    // Good test: guards the fix for a half-typed ticker saved over a holding (2026-12-12).
     func testIncompleteTickerEditsNeverEnterTheSavedPortfolio() async {
         let holding = makeRealTimeTrade("MSFT")
         holding.realTimeInfo.currentPrice = 420
@@ -87,6 +88,7 @@ class DataModelTests: XCTestCase {
         XCTAssertFalse(dataModel.commitHoldingSymbol("NVDA", for: holding), "A stale editor cannot restore a removed row")
     }
 
+    // Good test: guards the fix for a broker-linked ticker editable once its valuation expired (2026-12-12).
     func testAStoredLinkLocksTheTickerEvenWithoutAFreshValuation() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -115,6 +117,7 @@ class DataModelTests: XCTestCase {
         XCTAssertFalse(model.positionFinancialFieldsReadOnly(for: linked))
     }
 
+    // Good test: guards the fix for Overview showing the wrong account for a shared ticker (2026-12-12).
     func testOverviewSelectionSurvivesAccountRowsBeingRebuiltAndReordered() {
         func holding(_ account: String) -> RealTimeTrade {
             RealTimeTrade(trade: makeRealTimeTrade("DEMX").trade, realTimeInfo: TradingInfo(),
@@ -128,6 +131,7 @@ class DataModelTests: XCTestCase {
         XCTAssertTrue(StockbarOverviewView.selection(in: rows, id: "removed") === rows[0])
     }
 
+    // Good test: guards the fix for "Prices refreshed" shown when nothing was requested (2026-12-12).
     func testRefreshReturnsOnlyThisRequestsOutcome() async throws {
         let suite = TestDefaultsSuite.makeName("RequestOutcome-")
         defer { TestDefaultsSuite.remove(suite) }
@@ -313,6 +317,7 @@ actor FakeQuoteNetwork: NetworkService {
 }
 
 extension DataModelTests {
+    // Good test: guards the fix for an old quote charted as a new price (2026-12-13).
     func testPartialRefreshRecordsOnlySuccessfulPricesAtTheirObservationTimes() async throws {
         let manager = HistoricalDataManager.shared
         let suite = TestDefaultsSuite.makeName("MixedRefresh")

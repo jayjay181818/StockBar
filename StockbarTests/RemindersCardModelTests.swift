@@ -170,6 +170,7 @@ final class RemindersCardModelTests: XCTestCase {
         XCTAssertEqual(changes, 2)
     }
 
+    // Good test: guards the fix for "Allow Notifications" offered behind the macOS prompt (2026-12-08).
     func testTheButtonIsNotOfferedWhileThePromptIsUp() async {
         let held = HeldPromptCenter()
         let model = RemindersCardModel(defaults: defaults, center: held, onChange: { [weak self] in

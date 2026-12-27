@@ -37,6 +37,7 @@ class CacheCoordinatorTests: XCTestCase {
         return CacheCoordinator(defaults: defaults)
     }
 
+    // Good test: guards the fix for the cache saved once per symbol in a refresh (2026-12-12).
     func testLargeMixedBatchPersistsOnceAndRestoresBreakerState() async throws {
         let store = try XCTUnwrap(defaults as? InMemoryTestDefaults)
         let now = Date()
