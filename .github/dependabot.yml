@@ -1,4 +1,6 @@
 version: 2
+# The Python helper's packages are not here: Dependabot cannot write their lock
+# file. .github/workflows/python-lock.yml updates them instead.
 updates:
   # Actions used by .github/workflows/ci.yml.
   - package-ecosystem: github-actions
@@ -12,18 +14,4 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: "chore(ci)"
-    open-pull-requests-limit: 3
-
-  # Pinned packages for the bundled Python market-data helper.
-  - package-ecosystem: pip
-    directory: /Stockbar/Resources
-    target-branch: testing
-    schedule:
-      interval: weekly
-      day: monday
-    groups:
-      python-helper:
-        patterns: ["*"]
-    commit-message:
-      prefix: "chore(python)"
     open-pull-requests-limit: 3
