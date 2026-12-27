@@ -28,10 +28,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-        - mode: --upgrade
-          branch: trial/python-lock-update
-          title: "Trial, will be closed: chore(python): update locked packages"
-          about: Weekly update of the Python helper's locked packages.
         - mode: --upgrade-pins
           branch: trial/python-pins-update
           title: "Trial, will be closed: chore(python): update pinned packages"
@@ -100,7 +96,7 @@ jobs:
           gh pr create --base testing --head "$BRANCH" \
             --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
         fi
-        if [[ "$BRANCH" == *pins* ]]; then gh workflow run ci.yml --ref "$BRANCH"; fi
+        echo "Trial: CI not started again."
         echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
     # GitHub also makes a CI run for the pull request itself. Because a workflow
