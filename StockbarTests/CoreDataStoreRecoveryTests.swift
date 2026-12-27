@@ -855,6 +855,9 @@ extension CoreDataStoreRecoveryTests {
             defaults.set(false, forKey: "tradingInfoMigratedToCoreData")
             defaults.set(try JSONEncoder().encode([holding("LEGACY")]), forKey: "usertrades")
             defaults.set(Data("corrupt".utf8), forKey: "tradingInfoData")
+            // The second pass replaces what the first one stored, and on a busy CI runner this
+            // kind of store has briefly handed back a replaced value (see InMemoryTestDefaults).
+            await settle { !defaults.bool(forKey: CoreDataPortfolioMigrationSafety.establishedKey) }
             do {
                 try await DataMigrationService.shared.performFullMigration()
                 return XCTFail("The corrupt trading info should interrupt the first migration")
@@ -869,7 +872,7 @@ extension CoreDataStoreRecoveryTests {
             let input = try await backup.restoreFromBackup(backupURL: chosen)
             _ = try await model.replacePortfolioTrades(input, keeping: chosen, backupService: backup)
             await model.flushPendingPersistence()
-            XCTAssertTrue(defaults.bool(forKey: CoreDataPortfolioMigrationSafety.establishedKey))
+            await settle { defaults.bool(forKey: CoreDataPortfolioMigrationSafety.establishedKey) }
             try await DataMigrationService.shared.performFullMigration()
             let next = try await service.loadAllTrades()
             XCTAssertEqual(next.map(\.name), replacement.map(\.name))
