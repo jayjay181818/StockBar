@@ -22,11 +22,14 @@ jobs:
     # macos-26 carries Xcode 26, the oldest toolchain the project is expected
     # to build with; xcode-27 matches the Xcode used for development. One
     # failing does not cancel the other, so each result is always reported.
+    # The Release build shares nothing with the checks and tests, so each runner
+    # type does the two parts at the same time, on separate machines.
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-26, xcode-27]
-    name: validate (${{ matrix.runner }})
+        part: [tests, release]
+    name: validate (${{ matrix.runner }}, ${{ matrix.part }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
 
@@ -37,6 +40,7 @@ jobs:
       run: xcodebuild -version
 
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      if: matrix.part == 'tests'
       with:
         # Stockbar's own environment uses Python 3.13 (setup_python_env.sh).
         python-version: '3.13'
@@ -46,36 +50,46 @@ jobs:
     # The lock file, as Stockbar's own environment installs it: exact versions,
     # each download checked against its recorded checksum.
     - name: Install locked Python dependencies
+      if: matrix.part == 'tests'
       run: python -m pip install --require-hashes -r Stockbar/Resources/requirements.lock
 
     - name: Install SwiftLint, ripgrep and uv
+      if: matrix.part == 'tests'
       run: brew install swiftlint ripgrep uv
 
     - name: Python lock file matches requirements.txt
+      if: matrix.part == 'tests'
       run: bash script/update_python_lock.sh --check
 
     - name: Python syntax and unit tests
+      if: matrix.part == 'tests'
       run: bash script/develop.sh python-tests
 
     - name: Tooling fixture tests
+      if: matrix.part == 'tests'
       run: python3 -B -m unittest discover -s Scripts/tests -p 'test_*.py'
 
     - name: Lint and invariant checks
+      if: matrix.part == 'tests'
       run: bash script/develop.sh checks
 
     - name: Build
+      if: matrix.part == 'tests'
       run: bash script/develop.sh build
 
     - name: Run Tests
+      if: matrix.part == 'tests'
       run: bash script/develop.sh test
 
     # The configuration that is released: optimised, with the hardened runtime.
     - name: Build (Release)
+      if: matrix.part == 'release'
       run: bash script/develop.sh build-release
 
     # What the release workflow does to that build: sign it, zip it, and check
     # the unpacked app still starts with its frameworks. Nothing is published.
     - name: Package the Release build
+      if: matrix.part == 'release'
       run: >
         bash script/package_release.sh --build 0.0.1
         --app build/DevelopmentDerivedData/Build/Products/Release/Stockbar.app
@@ -85,7 +99,7 @@ jobs:
       if: failure()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
-        name: test-results-${{ matrix.runner }}
+        name: test-results-${{ matrix.runner }}-${{ matrix.part }}
         path: build/results/*.xcresult
         if-no-files-found: ignore
         retention-days: 7
@@ -94,7 +108,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
-        name: validation-logs-${{ matrix.runner }}
+        name: validation-logs-${{ matrix.runner }}-${{ matrix.part }}
         path: build/logs/
         if-no-files-found: ignore
         retention-days: 14
