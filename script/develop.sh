@@ -8,7 +8,8 @@ usage() {
 Usage: bash script/develop.sh <action> [argument]
   build                       Compile only; no app launch or process termination
   build-release               The same for the Release configuration
-  test [Target/Class[/method]] Run XCTest (all tests if no filter)
+  test [Target/Class[/method]] Run XCTest. With no filter: all tests, four classes at a
+                              time (one in CI), or as many as STOCKBAR_TEST_WORKERS says
   python-tests                Offline Python syntax and unit tests
   checks                      Lint and all invariant/documentation validators
   docs-check                  Documentation links, duplicates and size review
@@ -74,7 +75,23 @@ run_action() {
       if [[ $# -eq 2 ]]; then
         xcodebuild test "${xcode_args[@]}" -resultBundlePath "$(new_result_bundle test)" "-only-testing:$2"
       else
-        xcodebuild test "${xcode_args[@]}" -resultBundlePath "$(new_result_bundle test)"
+        workers=4
+        # CI runners are smaller, and tests with real timers have failed on busy
+        # ones, so they keep to one class after another.
+        [[ "${CI:-}" == true ]] && workers=1
+        workers="${STOCKBAR_TEST_WORKERS:-$workers}"
+        if [[ "$workers" == 1 ]]; then
+          xcodebuild test "${xcode_args[@]}" -resultBundlePath "$(new_result_bundle test)"
+          return
+        fi
+        # Several classes at a time, each in an app process with storage of its
+        # own. Xcode's log then leaves out why a test failed; the summary adds it.
+        bundle="$(new_result_bundle test)"
+        status=0
+        xcodebuild test "${xcode_args[@]}" -resultBundlePath "$bundle" -parallel-testing-enabled YES \
+          -parallel-testing-worker-count "$workers" || status=$?
+        "$python_bin" Scripts/xctest_summary.py "$bundle" || [[ "$status" -ne 0 ]] || status=1
+        return "$status"
       fi ;;
     coverage)
       bundle="$(new_result_bundle coverage)"
