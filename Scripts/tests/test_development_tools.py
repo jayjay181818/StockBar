@@ -144,6 +144,12 @@ class DevelopmentToolsTests(unittest.TestCase):
             self.assertEqual(result.returncode, 64, result.stderr)
         self.assertFalse(self.calls.exists())
 
+    def test_tooling_tests_use_the_parallel_runner_and_keep_its_exit_code(self):
+        self.stub('python-stub', 'printf "%s\\n" "$*" >> "$TEST_CALLS"\nexit 3')
+        self.env['PYTHON'] = str(self.root / 'bin/python-stub')
+        self.assertEqual(self.run_tool('tooling-tests').returncode, 3)
+        self.assertEqual(self.calls.read_text(), '-B Scripts/run_tooling_tests.py\n')
+
     def test_checks_stop_at_first_failure(self):
         self.stub('swiftlint', 'echo FIRST_FAILURE\nexit 23')
         (self.root / 'Scripts/validate_entitlements.sh').write_text('echo UNEXPECTED_NEXT_GATE >> "$TEST_CALLS"\n')

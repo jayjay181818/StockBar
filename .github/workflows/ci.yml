@@ -58,7 +58,7 @@ jobs:
       run: bash script/develop.sh python-tests
 
     - name: Tooling fixture tests
-      run: python3 -B -m unittest discover -s Scripts/tests -p 'test_*.py'
+      run: bash script/develop.sh tooling-tests
 
     - name: Lint and invariant checks
       run: bash script/develop.sh checks
