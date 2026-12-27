@@ -7,6 +7,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <description>Stockbar updates.</description>
     <language>en</language>
     <item>
+      <title>3.9.7 (397.13)</title>
+      <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-397.13</link>
+      <pubDate>Sun, 27 Dec 2026 14:08:00 +0000</pubDate>
+      <sparkle:version>397.13</sparkle:version>
+      <sparkle:shortVersionString>3.9.7</sparkle:shortVersionString>
+      <sparkle:channel>testing</sparkle:channel>
+      <sparkle:minimumSystemVersion>15.4.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Testing build 397.13 of Stockbar 3.9.7. Changes since testing-397.10:
+
+- Build the Release configuration beside the tests in CI</description>
+      <enclosure url="https://github.com/jayjay181818/StockBar/releases/download/testing-397.13/Stockbar-397.13.zip" length="6114900" type="application/octet-stream" sparkle:edSignature="r6grrTE1YlKwZq9sZkM4TW9WuPPPyz3lZNUzkuSNXyzvzNyAc9otjPiSYwr5N71XMyAoCa8580H3HPOA22gTBg=="></enclosure>
+    </item>
+    <item>
       <title>3.9.7 (397.10)</title>
       <link>https://github.com/jayjay181818/StockBar/releases/tag/testing-397.10</link>
       <pubDate>Sun, 27 Dec 2026 14:00:08 +0000</pubDate>
@@ -141,6 +154,6 @@ Stockbar skips automatic backup deletion if it cannot calculate a valid retentio
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: WBiaAXyxWNWQ5p0wOYb3yOKdHtjPRN1tAhc7oMtFD4zbyZGq+aZK8KsU5e8xO/Og0ntaFJZ3tD1NzgPoGwXoDg==
-length: 8760
+edSignature: EcQ4EPIME1tIP5vwJeJiRU/q2mT5RBWL0LskgkkA8wQtCnCvcjPpg88ve5DRtLlM30Pp/nC9omIcYwLb/6niBg==
+length: 9681
 -->
