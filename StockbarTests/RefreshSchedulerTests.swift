@@ -18,18 +18,12 @@ final class RefreshSchedulerTests: XCTestCase {
         }
     }
 
-    private func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<1_000 where !condition() {
-            await Task.yield()
-        }
-    }
-
     func testRequestsMadeDuringARunningPassAreQueuedForOneFollowUp() async {
         // Given: A pass that is still running.
         let recorder = PassRecorder()
         let scheduler = RefreshPassScheduler { await recorder.run($0) }
         let first = Task { await scheduler.schedule(RefreshRequest(symbols: nil, force: false)) }
-        await waitUntil { recorder.gate != nil }
+        await settle { recorder.gate != nil }
         XCTAssertTrue(scheduler.isRunning)
 
         // When: Targeted, forced requests arrive mid-pass (e.g. manual retry).

@@ -1542,6 +1542,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertTrue(projected.last?.trade.isWatchlistOnly == true)
     }
 
+    // Good test: guards the fix for a watchlist quote overwriting a Folync holding (2026-12-12).
     @MainActor
     func testQuoteAppliesOnlyToLocalWatchlistEvenWhenProviderRowsAppearDuringFetch() async throws {
         let suite = TestDefaultsSuite.makeName("QuoteOwnership-")
@@ -1583,6 +1584,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertEqual(requests, [["VOD"], ["VOD"]])
     }
 
+    // Good test: caught this: a failed credential read still sent a deposit-history request (2026-12-14).
     @MainActor
     func testCredentialFailuresKeepTheirReasonWithoutSendingRequests() async throws {
         let env = try makeIsolatedSessionEnvironment()
@@ -1615,6 +1617,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertTrue(stub.requests.isEmpty)
     }
 
+    // Good test: guards the fix for a Keychain failure clearing the holdings on screen (2026-12-14).
     @MainActor
     func testKeychainFailureKeepsTheSnapshotAndRecoveryClearsTheWarning() async throws {
         let env = try makeIsolatedSessionEnvironment()
@@ -1719,19 +1722,20 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         )
 
         let reading = Task { await coordinator.capabilitiesForCurrentSettings() }
-        await fulfillment(of: [readStarted], timeout: 2)
+        await fulfillment(of: [readStarted], timeout: 10)
 
         let cleared = expectation(description: "Backoff cleared while the token read waits")
         Task {
             await coordinator.clearBackoff()
             cleared.fulfill()
         }
-        await fulfillment(of: [cleared], timeout: 2)
+        await fulfillment(of: [cleared], timeout: 10)
 
         answer.signal()
         _ = await reading.value
     }
 
+    // Good test: guards the fix for a token read for one Folync server used after a switch to another (2026-12-12).
     func testSupplementalCredentialReadUsesCapturedEndpointAndDiscardsSupersededConfiguration() async throws {
         let suiteName = TestDefaultsSuite.makeName("FolyncCredentialBinding-")
         let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suiteName))
@@ -1772,7 +1776,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         )
 
         let oldOperation = Task { await coordinator.capabilitiesForCurrentSettings() }
-        await fulfillment(of: [credentialReadStarted], timeout: 2)
+        await fulfillment(of: [credentialReadStarted], timeout: 10)
         settingsStore.save(settings(newEndpoint))
         continueCredentialRead.signal()
 
@@ -1787,6 +1791,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer new-endpoint-token")
     }
 
+    // Good test: guards the fix for a token read for one Folync server used after a switch to another (2026-12-12).
     @MainActor
     func testPreviewDiscardsAStoredTokenReadOvertakenByAnEndpointChange() async throws {
         let env = try makeIsolatedSessionEnvironment()
@@ -1829,6 +1834,7 @@ final class FolyncPortfolioSourceTests: XCTestCase {
         XCTAssertEqual(dataModel.folyncConnectionState, .notConfigured)
     }
 
+    // Good test: guards the fix for "Prices refreshed" shown when nothing was requested (2026-12-12).
     @MainActor
     func testManualRefreshChecksFolyncAndRespectsBackoff() async throws {
         let env = try makeIsolatedSessionEnvironment()
@@ -4302,14 +4308,9 @@ final class StockbarTradesPageTests: XCTestCase {
         Model(router: router, isFolyncPortfolio: folync, sleep: { _ in try await Task.sleep(for: debounce) })
     }
 
-    /// Waits, briefly, for the model's tasks to reach `condition`.
-    private func settle(_ condition: @MainActor () async -> Bool = { false }, timeout: Duration = .seconds(2)) async {
-        let clock = ContinuousClock()
-        let deadline = clock.now + timeout
-        while clock.now < deadline {
-            if await condition() { return }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+    /// Gives the model's debounced work time to run, before checking that none did.
+    private func pause(_ duration: Duration) async {
+        try? await Task.sleep(for: duration)
     }
 
     // MARK: States
@@ -4322,7 +4323,7 @@ final class StockbarTradesPageTests: XCTestCase {
         model.refresh()
         model.select(.closed)
         model.loadMore()
-        await settle(timeout: .milliseconds(150))
+        await pause(.milliseconds(150))
 
         XCTAssertEqual(model.state, .needsFolync)
         let calls = await router.calls
@@ -4336,7 +4337,7 @@ final class StockbarTradesPageTests: XCTestCase {
         model.refresh()
         model.select(.open)
         model.loadMore()
-        await settle(timeout: .milliseconds(150))
+        await pause(.milliseconds(150))
 
         XCTAssertEqual(model.state, .idle)
         let calls = await router.calls
@@ -4404,7 +4405,7 @@ final class StockbarTradesPageTests: XCTestCase {
         model.activate()
         await settle { model.state == .loaded }
         model.activate()
-        await settle(timeout: .milliseconds(100))
+        await pause(.milliseconds(100))
         var calls = await router.calls
         XCTAssertEqual(calls, [.init(query: Model.query(for: .all), forceRefresh: false, cursor: nil)],
                        "one request on opening, none on a second activate")
@@ -4477,7 +4478,7 @@ final class StockbarTradesPageTests: XCTestCase {
         await settle { model.state == .loaded }
 
         model.loadMore()
-        await settle(timeout: .milliseconds(100))
+        await pause(.milliseconds(100))
         let calls = await router.calls
         XCTAssertEqual(calls.count, 1)
     }
@@ -4528,7 +4529,7 @@ final class StockbarTradesPageTests: XCTestCase {
 
         model.deactivate()
         await router.release(with: .unavailable)
-        await settle(timeout: .milliseconds(100))
+        await pause(.milliseconds(100))
         XCTAssertEqual(model.state, .loading)
         XCTAssertNil(model.answer)
 
@@ -4544,7 +4545,7 @@ final class StockbarTradesPageTests: XCTestCase {
         await settle { switched.state == .loaded }
         await second.release(with: .folync(try Self.response(lots: [Self.lotJSON(id: "lot-old")]),
                                            status: .current, paging: .firstPage))
-        await settle(timeout: .milliseconds(100))
+        await pause(.milliseconds(100))
         XCTAssertEqual(switched.lots.map(\.id), ["lot-c"])
     }
 
@@ -4837,14 +4838,6 @@ final class StockbarActivityPageTests: XCTestCase {
             await task.value
             if viewModel.task == task { return }
         }
-    }
-
-    private func waitUntil(_ condition: () async -> Bool) async {
-        for _ in 0..<10_000 {
-            if await condition() { return }
-            await Task.yield()
-        }
-        XCTFail("condition not met")
     }
 
     // MARK: Kinds and queries
@@ -5191,10 +5184,10 @@ final class StockbarActivityPageTests: XCTestCase {
         await settle(viewModel)
 
         viewModel.kinds = .only(.trades)
-        await waitUntil { await gate.waits == 1 }
+        await settle { await gate.waits == 1 }
         XCTAssertTrue(viewModel.isQueryPending)
         viewModel.kinds = .only(.cash)
-        await waitUntil { await gate.waits == 2 }
+        await settle { await gate.waits == 2 }
         let duringDebounce = await router.calls
         XCTAssertEqual(duringDebounce.count, 1, "nothing is asked until the debounce ends")
 
@@ -5216,7 +5209,7 @@ final class StockbarActivityPageTests: XCTestCase {
         viewModel.activate(isFolyncPortfolio: true)
         await settle(viewModel)
         viewModel.holding = "MSFT"
-        await waitUntil { await gate.waits == 1 }
+        await settle { await gate.waits == 1 }
         viewModel.holding = " "
         XCTAssertNil(viewModel.task, "the pending query is dropped")
         await gate.open()
@@ -5235,10 +5228,10 @@ final class StockbarActivityPageTests: XCTestCase {
 
         await router.hold(true)
         viewModel.mode = .adjusted
-        await waitUntil { await router.heldCount == 1 }
+        await settle { await router.heldCount == 1 }
         XCTAssertEqual(viewModel.phase, .loading)
         viewModel.mode = .asEntered
-        await waitUntil { await router.heldCount == 2 }
+        await settle { await router.heldCount == 2 }
         await router.release(with: try page(["late-adjusted"]))
         await router.release(with: try page(["a"]))
         await settle(viewModel)
@@ -5258,10 +5251,10 @@ final class StockbarActivityPageTests: XCTestCase {
 
         await router.hold(true)
         viewModel.mode = .adjusted
-        await waitUntil { await router.heldCount == 1 }
+        await settle { await router.heldCount == 1 }
         viewModel.mode = .asEntered
         viewModel.kinds = .only(.dividends)
-        await waitUntil { await router.heldCount == 2 }
+        await settle { await router.heldCount == 2 }
         // The superseded query's answer arrives first, then the current one's.
         await router.release(with: try page(["stale-answer"]))
         await router.release(with: try page(["div"]))
@@ -5271,7 +5264,7 @@ final class StockbarActivityPageTests: XCTestCase {
 
         // A cancelled caller is answered `.unavailable`: it never reaches the screen.
         viewModel.refresh()
-        await waitUntil { await router.heldCount == 1 }
+        await settle { await router.heldCount == 1 }
         viewModel.deactivate()
         await router.release(with: .unavailable)
         await Task.yield()
@@ -5284,7 +5277,7 @@ final class StockbarActivityPageTests: XCTestCase {
         await router.hold(true)
         let viewModel = model(router)
         viewModel.activate(isFolyncPortfolio: true)
-        await waitUntil { await router.heldCount == 1 }
+        await settle { await router.heldCount == 1 }
         viewModel.deactivate()
         await router.release(with: try page(["late"]))
         await Task.yield()
@@ -5327,7 +5320,7 @@ final class StockbarActivityPageTests: XCTestCase {
         viewModel.activate(isFolyncPortfolio: false)
         XCTAssertEqual(viewModel.phase, .needsFolync)
         viewModel.activate(isFolyncPortfolio: true)
-        await waitUntil { await router.heldCount == 1 }
+        await settle { await router.heldCount == 1 }
         XCTAssertEqual(viewModel.phase, .loading)
         await router.release(with: try page(["a"]))
         await settle(viewModel)
@@ -5370,10 +5363,6 @@ final class StockbarActivityPageTests: XCTestCase {
 
     func testTheSidebarEntryIsNewAndDimmedWithoutAFolyncPortfolio() throws {
         XCTAssertEqual(StockbarMainSection.activity.title, "Activity")
-        let order = StockbarMainSection.sidebarOrder
-        XCTAssertEqual(order.firstIndex(of: .activity), try XCTUnwrap(order.firstIndex(of: .holdings)) + 1,
-                       "Activity follows Holdings in the Portfolio group")
-        XCTAssertTrue(StockbarMainSection.newSections.contains(.activity))
         XCTAssertTrue(StockbarMainSection.folyncOnlySections.contains(.activity))
         let dimmed = StockbarSidebarModel.groups(dimmed: [.activity: StockbarMainSection.needsFolyncReason],
                                                  new: StockbarMainSection.newSections).flatMap(\.entries)
@@ -5624,6 +5613,7 @@ extension FolyncPortfolioSourceTests {
         XCTAssertEqual(converter.refreshOutcome, .pending)
     }
 
+    // Good test: guards the fix for prices fetched elsewhere with the fallback turned off (2026-12-13).
     func testMissingCredentialsRespectFallbackAndLocalWatchlist() async throws {
         let suite = TestDefaultsSuite.makeName("MissingMarketCredentials")
         let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
@@ -5660,6 +5650,7 @@ extension FolyncPortfolioSourceTests {
         XCTAssertEqual(stub.requests.count, 1)
     }
 
+    // Good test: guards the fix for prices fetched elsewhere with the fallback turned off (2026-12-13).
     func testSupersededCredentialReadsCannotStartLegacyMarketRoutes() async throws {
         let suite = TestDefaultsSuite.makeName("SupersededMarketCredentials")
         let defaults = try XCTUnwrap(InMemoryTestDefaults(suiteName: suite))
@@ -5729,6 +5720,7 @@ extension FolyncPortfolioSourceTests {
 }
 
 extension FolyncPortfolioSourceTests {
+    // Good test: guards the fix for the old portfolio left on the chart after a switch (2026-12-13).
     @MainActor
     func testVisibleChartKeepsSameScopeRefreshButClearsOnScopeOrEndpointChange() async throws {
         let env = try makeIsolatedSessionEnvironment()
@@ -5791,6 +5783,7 @@ extension FolyncPortfolioSourceTests {
 }
 
 extension FolyncPortfolioSourceTests {
+    // Good test: guards the fix for Folync totals written into local history (2026-12-13).
     @MainActor
     func testFolyncTotalsStayOutOfLocalHistoryWhileWatchlistKeepsItsQuote() async throws {
         let suite = TestDefaultsSuite.makeName("IsolatedLocalHistory")

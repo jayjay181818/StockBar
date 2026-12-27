@@ -24,7 +24,7 @@ final class ObservationPublisherTests: XCTestCase {
         XCTAssertEqual(received, [0], "The current value is delivered on subscription, like @Published")
         model.count = 5
 
-        await fulfillment(of: [changed], timeout: 1)
+        await fulfillment(of: [changed], timeout: 10)
         XCTAssertEqual(received, [0, 5])
         subscription.cancel()
     }

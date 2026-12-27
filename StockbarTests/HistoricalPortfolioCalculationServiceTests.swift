@@ -39,6 +39,7 @@ final class HistoricalPortfolioCalculationServiceTests: XCTestCase {
         XCTAssertEqual(firstSnapshot.totalCost, 800, accuracy: 0.01)
     }
 
+    // Good test: guards the fix for a false dip in history from an incomplete valuation (2026-12-12).
     func testAnUnavailableConversionCannotCreateAHistoricalSubtotal() async {
         let date = Date(timeIntervalSince1970: 1_777_777_777)
         let positions = [
@@ -56,6 +57,7 @@ final class HistoricalPortfolioCalculationServiceTests: XCTestCase {
         XCTAssertTrue(snapshots.isEmpty)
     }
 
+    // Good test: guards the fix for past totals rebuilt with a holding missing (2026-12-13).
     func testUnpricedHoldingPreventsSubtotalUntilBackfill() async {
         let date = Date(timeIntervalSince1970: 1_777_777_777)
         let composition = PortfolioComposition(positions: [
@@ -257,6 +259,7 @@ final class HistoricalPortfolioCalculationServiceTests: XCTestCase {
         XCTAssertEqual(HistoricalDataManager.mergePortfolioHistory(existing: recorded, recalculated: []).count, recorded.count)
     }
 
+    // Good test: guards the fix for past totals rebuilt with a holding missing (2026-12-13).
     func testBackfillReplacesOnlyKnownEstimatesAndKeepsRecordedIntradayValues() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
@@ -317,6 +320,7 @@ final class HistoricalPortfolioCalculationServiceTests: XCTestCase {
 
 @MainActor
 final class DataIntegrityGuardTests: XCTestCase {
+    // Good test: guards the fix for an invalid retention setting deleting backups (2026-12-14).
     func testInvalidRetentionCannotProduceABackupDeletionCutoff() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         for days in [Int.min, -1, 0] {

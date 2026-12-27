@@ -134,6 +134,7 @@ class OHLCCurrencyTests(unittest.TestCase):
         result = self._fetch("VOD.L", "GBP")
         self.assertAlmostEqual(result["data"][0]["close"], 250.0)
 
+    # Good test: guards the fix for quotes and candles using different listings for one ticker (2026-12-12).
     def test_configured_alias_uses_provider_symbol_and_keeps_requested_identity(self):
         from unittest import mock
 

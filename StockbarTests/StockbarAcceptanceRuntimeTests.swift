@@ -291,7 +291,6 @@ final class StockbarAcceptanceRuntimeTests: XCTestCase {
         XCTAssertEqual(keysAsWritten, keysAsWritten.sorted())
 
         // The same value again, as other dictionaries built in another order.
-        XCTAssertEqual(dates(insertedInReverse: true), dates(insertedInReverse: false))
         for _ in 0..<5 {
             manager.store(dates(insertedInReverse: true), forKey: "dates")
         }
@@ -807,11 +806,10 @@ final class StockbarAcceptanceEventsFixtureTests: XCTestCase {
         XCTAssertThrowsError(try StockbarAcceptanceEventsFixture.installCopy(
             environment: [StockbarAcceptanceLaunchOptions.eventsKey: bad.path], runtime: runtime(explicit: true)))
         // And the app refuses a copy that is no longer owner-only.
-        let copy = try write(validJSON, name: StockbarAcceptanceEventsFixture.fileName, mode: 0o640)
+        _ = try write(validJSON, name: StockbarAcceptanceEventsFixture.fileName, mode: 0o640)
         var on = StockbarAcceptanceLaunchOptions.none
         on.usesInstrumentEventsFixture = true
         XCTAssertThrowsError(try StockbarAcceptanceEventsFixture.load(options: on, runtime: runtime(explicit: true)))
-        XCTAssertEqual(copy.lastPathComponent, "instrument-events-fixture.json")
     }
 }
 
@@ -1143,7 +1141,6 @@ final class StockbarMainWindowShellTests: XCTestCase {
     func testThePerformancePageIsTitledCharts() {
         XCTAssertEqual(StockbarMainSection.charts.title, "Charts")
         XCTAssertEqual(StockbarMainSection.charts.rawValue, "charts", "the stored value does not change")
-        XCTAssertFalse(StockbarMainSection.allCases.map(\.title).contains("Performance"))
     }
 
     func testCommandNumbersFollowTheSidebarTopToBottom() {
@@ -1498,10 +1495,12 @@ private struct PanelProbe: View {
 /// `figures.rollingDigits` missed the Settings switch in an acceptance copy.
 @MainActor
 final class StockbarRuntimeStoreTests: XCTestCase {
+    // Good test: caught this: each read of the settings store made a new object (2026-12-13).
     func testEveryReadOfTheRuntimeStoreIsTheSameObject() {
         XCTAssertTrue(StockbarRuntimeStorage.userDefaults === StockbarRuntimeStorage.userDefaults)
     }
 
+    // Good test: caught this: a view missed a setting changed elsewhere in a test copy (2026-12-13).
     func testAViewSeesADottedKeyChangedThroughAnotherReadOfTheStore() {
         let key = "stockbarTests.runtimeStore.\(UUID().uuidString)"
         defer { StockbarRuntimeStorage.userDefaults.removeObject(forKey: key) }

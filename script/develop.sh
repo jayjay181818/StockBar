@@ -18,7 +18,7 @@ Usage: bash script/develop.sh <action> [argument]
   acceptance <manifest.json>  Isolated harness; remains attached to its app
   run                         Explicit normal-app build and launch
 Environment: PYTHON, STOCKBAR_DERIVED_DATA, STOCKBAR_LOG_DIR, STOCKBAR_RESULT_DIR,
-             STOCKBAR_TEST_DIAGNOSTICS
+             STOCKBAR_TEST_DIAGNOSTICS, STOCKBAR_RELEASE_COMPILATION_MODE
 HELP
 }
 action="${1:-help}"
@@ -53,6 +53,11 @@ configuration=Debug
 [[ "$action" == build-release ]] && configuration=Release
 xcode_args=(-project "$ROOT_DIR/Stockbar.xcodeproj" -scheme Stockbar -configuration "$configuration"
   -destination 'platform=macOS' -derivedDataPath "$derived_data" CODE_SIGNING_ALLOWED=NO)
+# The released app is compiled as one unit, mostly on one processor core. CI asks
+# for `singlefile`: the same optimiser, with the files shared between all cores.
+if [[ "$action" == build-release && -n "${STOCKBAR_RELEASE_COMPILATION_MODE:-}" ]]; then
+  xcode_args+=("SWIFT_COMPILATION_MODE=$STOCKBAR_RELEASE_COMPILATION_MODE")
+fi
 # By default Xcode adds an archive of the whole Mac's system log to the result
 # of every full test run and every failed one. That takes far longer than a
 # failing test does, and the failure itself is reported without it. CI keeps

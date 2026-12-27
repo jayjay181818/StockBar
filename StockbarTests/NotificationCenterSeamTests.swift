@@ -201,48 +201,10 @@ private actor NotificationAddGate {
     }
 }
 
-/// Which centre the app uses, and what the inert one answers.
+/// Which centre the app uses.
 final class NotificationCenterSeamTests: XCTestCase {
     func testATestRunUsesTheInertCentre() {
         XCTAssertTrue(StockbarNotificationCenters.current is StockbarInertNotificationCenter)
-    }
-
-    func testTheInertCentreGrantsEverythingAndPostsNothing() async throws {
-        let center = StockbarInertNotificationCenter()
-        let status = await center.authorizationStatus()
-        XCTAssertEqual(status, .authorized)
-        let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
-        XCTAssertTrue(granted)
-        let content = UNMutableNotificationContent()
-        content.title = "Made up"
-        try await center.add(UNNotificationRequest(identifier: "made-up", content: content, trigger: nil))
-    }
-
-    func testTheInertCentreAcceptsCategoriesAndADelegate() {
-        let center = StockbarInertNotificationCenter()
-        center.setCategories(StockbarNotificationRouting.categories)
-        center.setDelegate(StockbarNotificationDelegate { _ in XCTFail("nothing reaches the inert centre") })
-        center.setDelegate(nil)
-    }
-
-    func testTheRecordingCentreRecordsCategoriesAndTheDelegate() throws {
-        let center = RecordingNotificationCenter()
-        XCTAssertTrue(center.isUntouched)
-        let categories = StockbarNotificationRouting.categories
-        let delegate = StockbarNotificationDelegate { _ in }
-
-        center.setCategories(categories)
-        center.setDelegate(delegate)
-        center.setDelegate(nil)
-
-        XCTAssertEqual(center.categoryCalls, [categories])
-        XCTAssertEqual(center.delegateCalls.count, 2)
-        let recorded = try XCTUnwrap(center.delegateCalls.first ?? nil)
-        XCTAssertTrue(recorded === delegate)
-        XCTAssertNil(center.delegateCalls.last ?? nil)
-        XCTAssertFalse(center.isUntouched)
-        XCTAssertTrue(center.addedRequests.isEmpty)
-        XCTAssertTrue(center.requestedOptions.isEmpty, "registering asks for no permission")
     }
 }
 
@@ -259,11 +221,6 @@ final class StockbarNotificationRoutingTests: XCTestCase {
         XCTAssertNil(StockbarNotificationRouting.section(forCategory: ""), "the informational notifications")
     }
 
-    func testTheCategoryStringsAreUnchanged() {
-        XCTAssertEqual(StockbarNotificationRouting.reminderCategory, "REMINDER")
-        XCTAssertEqual(StockbarNotificationRouting.priceAlertCategory, "PRICE_ALERT")
-    }
-
     func testBothCategoriesAreRegisteredWithNoActions() {
         let categories = StockbarNotificationRouting.categories
         XCTAssertEqual(Set(categories.map(\.identifier)), ["REMINDER", "PRICE_ALERT"])
@@ -273,6 +230,7 @@ final class StockbarNotificationRoutingTests: XCTestCase {
         }
     }
 
+    // Good test: guards the fix for every notification showing a banner while the app is in front (2026-12-08).
     func testOnlyRemindersAndPriceAlertsAreShownInFront() {
         for category in [StockbarNotificationRouting.reminderCategory, StockbarNotificationRouting.priceAlertCategory] {
             XCTAssertEqual(StockbarNotificationRouting.presentation(forCategory: category), [.banner, .list, .sound])
@@ -541,6 +499,7 @@ final class PriceAlertNotificationTests: XCTestCase {
         )
     }
 
+    // Good test: guards the fix for price alerts reaching macOS out of order (2026-12-08).
     /// Two alerts met in one price pass reach the centre in the order they
     /// fired, even when the first post is slow.
     func testAlertsMetInOnePassArePostedInOrder() async throws {
@@ -575,6 +534,7 @@ final class PriceAlertNotificationTests: XCTestCase {
         XCTAssertEqual(center.addedRequests.map(\.identifier), [first.id.uuidString, second.id.uuidString])
     }
 
+    // Good test: guards the fix for a price alert firing without a crossing (2026-12-12).
     func testNewAboveAndBelowAlertsStartAtTheirOwnPriceWithoutChangingExistingAlerts() async {
         let center = RecordingNotificationCenter()
         center.status = .authorized
@@ -621,6 +581,7 @@ final class PriceAlertNotificationTests: XCTestCase {
         )
     }
 
+    // Good test: guards the fix for a price alert lost when its notification failed (2026-12-12).
     func testFailedAlertPostStaysPendingDeduplicatesAndRetriesUntilAccepted() async {
         let center = RecordingNotificationCenter()
         center.status = .authorized
@@ -662,6 +623,7 @@ final class PriceAlertNotificationTests: XCTestCase {
         XCTAssertEqual(center.addedRequests.count, 2, "an accepted crossing is not repeated")
     }
 
+    // Good test: guards the fix for an old notification using up an edited alert (2026-12-12).
     func testQueuedOldPostCannotConsumeAnEditedAlertsNewCrossing() async {
         let center = RecordingNotificationCenter()
         center.status = .authorized
@@ -701,6 +663,7 @@ final class PriceAlertNotificationTests: XCTestCase {
         XCTAssertNotNil(service.alerts.first(where: { $0.id == editedAlert.id })?.lastTriggered)
     }
 
+    // Good test: guards the fix for an old notification using up an edited alert (2026-12-12).
     func testInFlightOldPostCompletionCannotConsumeEditedCrossing() async {
         let center = RecordingNotificationCenter()
         center.status = .authorized

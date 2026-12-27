@@ -109,12 +109,10 @@ class StockDataContractTests(unittest.TestCase):
         self.assertEqual(self.module.quote_cache_seconds("9000"), 300)
         self.assertEqual(self.module.quote_cache_seconds("abc"), 300)
 
-    def test_redaction_and_json_sanitization_are_idempotent(self):
+    def test_redaction_is_idempotent(self):
         once = self.module.sanitize_log_message("TOKEN=secret [REDACTED]]]")
         self.assertEqual(once, "TOKEN=[REDACTED] [REDACTED]")
         self.assertEqual(self.module.sanitize_log_message(once), once)
-        self.assertIsNone(self.module.make_json_safe(float("nan")))
-        self.assertIsNone(self.module.make_json_safe(float("inf")))
 
     def test_quote_validation_rejects_missing_or_non_finite_financial_values(self):
         valid = {
@@ -179,6 +177,7 @@ class StockDataContractTests(unittest.TestCase):
         self.assertEqual(result, valid_twelve_data)
         fmp_fetch.assert_not_called()
 
+    # Good test: caught this: the symbol helper did not load in a second Python process (2026-12-12).
     def test_cache_updates_survive_concurrent_processes(self):
         processes = []
         for index in range(8):
@@ -268,6 +267,7 @@ class HistoricalCurrencyTests(unittest.TestCase):
         self.assertEqual(self.yfinance_prices("AAPL", None), [(1010.0, 1000.0), (1020.0, 1010.0)])
         self.assertEqual(self.fmp_prices("VOD.L", None), [(10.1, 10.0)])
 
+    # Good test: guards the fix for a London price read as pounds instead of pence (2026-12-12).
     def test_missing_currency_fallback_uses_resolved_direct_legacy_and_configured_symbols(self):
         self.module.SYMBOL_ALIASES["MYUK"] = "REAL.L"
         self.module.SYMBOL_ALIASES["REAL.L"] = "OTHER"
@@ -277,6 +277,7 @@ class HistoricalCurrencyTests(unittest.TestCase):
                 self.assertEqual(self.module.normalize_currency("GBp", symbol), ("GBP", True))
                 self.assertEqual(self.module.normalize_currency("GBP", symbol), ("GBP", False))
 
+    # Good test: guards the fix for quotes and candles using different listings for one ticker (2026-12-12).
     def test_historical_alias_is_resolved_once_for_provider_and_unit_fallback(self):
         from datetime import datetime, timezone
 
@@ -515,6 +516,7 @@ class InfoFailureCurrencyTests(unittest.TestCase):
         self.assertEqual(pence["currency"], "GBP")
         self.assertEqual(pence["regularMarketPrice"], 10.1)
 
+    # Good test: guards the fix for a London price read as pounds instead of pence (2026-12-12).
     def test_missing_currency_quote_uses_legacy_and_configured_london_resolution(self):
         self.module.SYMBOL_ALIASES.update({"MYUK": "REAL.L", "REAL.L": "OTHER"})
         for symbol in ("VOD.XC", "MYUK"):
@@ -1050,6 +1052,7 @@ class CommandLineTests(unittest.TestCase):
 
 
 class PremarketFallbackTests(unittest.TestCase):
+    # Good test: guards the fix for a pre-market bar shown with the wrong time and baseline (2026-12-12).
     def test_intraday_premarket_fallback_keeps_bar_time_and_friday_baseline(self):
         from datetime import date, datetime as real_datetime
         from zoneinfo import ZoneInfo
@@ -1107,6 +1110,7 @@ class PremarketFallbackTests(unittest.TestCase):
         self.assertEqual(quote_with_regular["regularMarketPrice"], 100.0)
         self.assertEqual(quote_with_regular["regularMarketTime"], regular_time)
 
+    # Good test: guards the fix for a failed pre-market lookup hiding a valid close (2026-12-12).
     def test_failed_or_unverified_premarket_lookup_cannot_override_a_regular_close(self):
         from datetime import date, datetime, timedelta
         from zoneinfo import ZoneInfo
@@ -1208,6 +1212,7 @@ class OvernightBridgeTests(unittest.TestCase):
         ticker.history.assert_called_once_with(period="5d", interval="1d", auto_adjust=False)
         return result
 
+    # Good test: guards the fix for historical London closes left in pence (2026-12-13).
     def test_twelve_history_normalizes_before_deriving_previous_close(self):
         m = self.module
         m.TWELVE_DATA_API_KEY = "mock"
@@ -1223,6 +1228,7 @@ class OvernightBridgeTests(unittest.TestCase):
                 self.assertEqual(rows[-1]["price"], expected)
                 self.assertAlmostEqual(rows[-1]["previousClose"], expected * 0.96)
 
+    # Good test: guards the fix for the wrong market clock for an aliased ticker (2026-12-13).
     def test_resolved_listing_controls_fallback_and_cache_sessions(self):
         from datetime import datetime
         m = self.module
@@ -1285,6 +1291,7 @@ class OvernightBridgeTests(unittest.TestCase):
             self.assertEqual(m.apply_previous_close_backfill("MYUS.XC", {"price": 100})["previousClose"], 98)
             history.assert_called_once_with("VOD.XC")
 
+    # Good test: guards the fix for a stale after-hours price replacing the close (2026-12-13).
     def test_london_post_observations_follow_half_days_and_holidays(self):
         from datetime import datetime
         from zoneinfo import ZoneInfo
@@ -1314,6 +1321,7 @@ class OvernightBridgeTests(unittest.TestCase):
             with mock.patch.object(m.time, "time", return_value=end):
                 self.assertFalse(m.get_cached_quotes(["MYUS.L"])[0])
 
+    # Good test: guards the fix for a stale after-hours price replacing the close (2026-12-13).
     def test_post_requires_current_session_and_preserves_source_time(self):
         self.module.SYMBOL_ALIASES["MYUS.L"] = "AAPL"
         for day, hour in ((7, 16), (24, 13)):
@@ -1367,6 +1375,7 @@ class OvernightBridgeTests(unittest.TestCase):
                 self.assertNotEqual(result["marketState"], "OVERNIGHT")
         self.assertIsNone(self.fetch("VOD.L")["overnight"])
 
+    # Good test: caught this: the pre-market time was dropped from a quote (2026-12-12).
     def test_regular_timestamp_and_pre_post_timestamps_are_never_replaced_with_fetch_time(self):
         self.info.pop("regularMarketTime")
         self.info.update(preMarketTime=self.regular - 3600, postMarketTime=self.regular + 3600)

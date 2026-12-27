@@ -164,6 +164,7 @@ class PersonalPackaging(unittest.TestCase):
         with self.assertRaises(personal.Refusal):
             personal.scan_bundle(app)
 
+    # Good test: caught this: local paths with the account name in a private build (2026-12-19).
     def test_source_paths_are_rejected_without_revealing_the_account(self):
         app = self.work / "Stockbar.app"
         app.mkdir()

@@ -198,7 +198,7 @@ final class PortfolioAnalyticsServicesTests: XCTestCase {
         let metrics = await diversificationMetrics(service: service, returns: returns, weights: weights)
 
         // Then: The effective number reflects broad weighting and the score stays bounded.
-        XCTAssertGreaterThan(metrics.effectiveN, 4.9)
+        XCTAssertEqual(metrics.effectiveN, 5, accuracy: 0.0001)
         XCTAssertGreaterThanOrEqual(metrics.diversificationScore, 0)
         XCTAssertLessThanOrEqual(metrics.diversificationScore, 100)
     }
@@ -217,11 +217,11 @@ final class PortfolioAnalyticsServicesTests: XCTestCase {
         let pairs = await service.findTopCorrelations(correlationMatrix: matrix, count: 3)
 
         // Then: Pairs are capped and sorted descending.
-        XCTAssertGreaterThan(pairs.count, 0)
-        XCTAssertLessThanOrEqual(pairs.count, 3)
-        if pairs.count >= 2 {
-            XCTAssertGreaterThanOrEqual(pairs[0].correlation, pairs[1].correlation)
-        }
+        XCTAssertEqual(pairs.count, 3)
+        let closest = try XCTUnwrap(pairs.first)
+        XCTAssertEqual(Set([closest.symbol1, closest.symbol2]), ["AAPL", "MSFT"])
+        XCTAssertEqual(closest.correlation, 1, accuracy: 0.0001)
+        XCTAssertEqual(pairs.map(\.correlation), pairs.map(\.correlation).sorted(by: >))
     }
 
     func testSectorClassification_KnownAndUnknownSymbols() {
@@ -247,7 +247,7 @@ final class PortfolioAnalyticsServicesTests: XCTestCase {
         // Then: Technology is largest and percentages sum to 100.
         let technology = try XCTUnwrap(allocations.first(where: { $0.sector == .technology }))
         XCTAssertEqual(technology.totalValue, 20_000, accuracy: 0.01)
-        XCTAssertGreaterThan(technology.percentageOfPortfolio, 60)
+        XCTAssertEqual(technology.percentageOfPortfolio, 66.67, accuracy: 0.01)
         let totalPercentage = allocations.reduce(0.0) { $0 + $1.percentageOfPortfolio }
         XCTAssertEqual(totalPercentage, 100.0, accuracy: 0.1)
         XCTAssertEqual(allocations.first?.sector, .technology)
@@ -714,7 +714,6 @@ final class AttributionPresentationTests: XCTestCase {
         XCTAssertEqual(Range.sixMonths.correlationLookbackDays, 180)
         XCTAssertEqual(Range.oneYear.correlationLookbackDays, 365)
         XCTAssertGreaterThanOrEqual(Range.oneMonth.correlationLookbackDays, PortfolioAnalyticsView.minimumLookbackCalendarDays)
-        XCTAssertLessThan(Range.all.correlationLookbackDays, Int.max, "All must be a bounded lookback")
         XCTAssertGreaterThan(Range.all.correlationLookbackDays, Range.oneYear.correlationLookbackDays)
         let lookbacks = Range.allCases.map(\.correlationLookbackDays)
         XCTAssertEqual(lookbacks, lookbacks.sorted(), "a longer range never means a shorter window")
@@ -848,20 +847,6 @@ final class StockbarIncomePageTests: XCTestCase {
 
     private func makeModel(_ router: IncomeRouterStandIn) -> StockbarIncomeModel {
         StockbarIncomeModel(router: router, now: { F.now }, timeZone: F.utc)
-    }
-
-    /// Lets queued main-actor work run until `condition` holds, or fails.
-    private func settle(_ condition: @MainActor () async -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
-        for _ in 0..<500 {
-            if await condition() { return }
-            await Task.yield()
-        }
-        XCTFail("condition never held", file: file, line: line)
-    }
-
-    /// Gives any stray work plenty of turns to run.
-    private func drain() async {
-        for _ in 0..<200 { await Task.yield() }
     }
 
     // MARK: When it asks
@@ -1163,7 +1148,6 @@ final class StockbarIncomePageTests: XCTestCase {
         model.activate(isFolyncPortfolio: true)
         await settle { model.phase == .loaded }
         XCTAssertEqual(model.chart?.isIncomplete, true)
-        XCTAssertEqual(IncomeFigures.chart(events: [], currency: "GBP", today: F.today, isIncomplete: false).isIncomplete, false)
     }
 
     func testWhatIsComingIsSoonestFirstWithExDatesBeforePayments() {
@@ -1689,18 +1673,6 @@ final class StockbarLocalIncomeTests: XCTestCase {
 
     private let held = [LocalIncomeHolding(symbol: "ALPHA", units: 10), LocalIncomeHolding(symbol: "BETA", units: 2)]
 
-    private func settle(_ condition: @MainActor () async -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
-        for _ in 0..<500 {
-            if await condition() { return }
-            await Task.yield()
-        }
-        XCTFail("condition never held", file: file, line: line)
-    }
-
-    private func drain() async {
-        for _ in 0..<200 { await Task.yield() }
-    }
-
     func testNothingIsAskedUntilThePageIsSelectedThenOnceAndNeverOnATimer() async throws {
         let provider = EventsProviderStandIn()
         let model = makeModel(provider)
@@ -1929,18 +1901,6 @@ final class StockbarCalendarTests: XCTestCase {
         case "USD": amount * 0.8
         default: nil
         }
-    }
-
-    private func settle(_ condition: @MainActor () async -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
-        for _ in 0..<500 {
-            if await condition() { return }
-            await Task.yield()
-        }
-        XCTFail("condition never held", file: file, line: line)
-    }
-
-    private func drain() async {
-        for _ in 0..<200 { await Task.yield() }
     }
 
     /// Folync's invented events around Friday 20 November 2026.

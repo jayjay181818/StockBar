@@ -38,6 +38,7 @@ final class RiskMetricsServiceTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(var95), 0, accuracy: 0.0001)
     }
 
+    // Good test: guards the fix for value at risk differing between Charts and Risk (2026-12-12).
     func testVaRMatchesChartStatisticsForGainLossAndMixedSamples() async throws {
         let samples: [[Double]] = [
             [0.01, 0.02, 0.03, 0.04, 0.05],
@@ -473,6 +474,7 @@ final class RiskMetricsServiceTests: XCTestCase {
         XCTAssertEqual(daily.dates.count, 2)
     }
 
+    // Good test: guards the fix for a gap in history counted as one day in the risk figures (2026-12-12).
     func testDailyClosesSkipGapsButKeepTheNextDailyMove() {
         let dates = [15, 19, 20].map { utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: $0))! }
         let daily = RiskMetricsService.dailyCloses(
@@ -485,6 +487,7 @@ final class RiskMetricsServiceTests: XCTestCase {
         XCTAssertNil(RiskText.sessionCoverage(nil))
     }
 
+    // Good test: guards the fix for 0% drawdown after a 20% fall across a gap (2026-12-13).
     func testDrawdownIncludesLossAcrossMissingSessionWithoutDailyReturn() async throws {
         let friday = try XCTUnwrap(utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: 15)))
         let dates = (-28...5).map { friday.addingTimeInterval(86_400 * Double($0)) }
@@ -499,6 +502,7 @@ final class RiskMetricsServiceTests: XCTestCase {
         XCTAssertEqual(metrics.maxDrawdown, 0.20, accuracy: 1e-8, "Index ends \(series.values.suffix(3))")
     }
 
+    // Good test: guards the fix for 0% drawdown after a 20% fall across a gap (2026-12-13).
     func testGapAdjustsForTradesAndIgnoresUnmeasurableChanges() throws {
         let friday = try XCTUnwrap(utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: 15)))
         let tuesday = friday.addingTimeInterval(4 * 86_400)
@@ -530,6 +534,7 @@ final class RiskMetricsServiceTests: XCTestCase {
         XCTAssertEqual(series.sessionCoverage?.expectedSessions, 3)
     }
 
+    // Good test: guards the fix for a gap in history counted as one day in the risk figures (2026-12-12).
     func testFlowAdjustedSeriesCountsMondayHolidayAsOneSessionGap() async throws {
         let friday = utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: 22))!
         let tuesday = utcCalendar.date(from: DateComponents(year: 2026, month: 5, day: 26))!

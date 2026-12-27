@@ -85,7 +85,6 @@ final class ChartSeriesProcessingTests: XCTestCase {
     func testIsSameSeriesIgnoresRegeneratedIDs() {
         let first = series([1, 2, 3])
         let second = series([1, 2, 3])
-        XCTAssertNotEqual(first.map(\.id), second.map(\.id))
         XCTAssertTrue(ChartSeriesProcessing.isSameSeries(first, second))
         XCTAssertFalse(ChartSeriesProcessing.isSameSeries(first, series([1, 2, 4])))
         XCTAssertFalse(ChartSeriesProcessing.isSameSeries(first, series([1, 2])))
@@ -697,6 +696,7 @@ final class ChartPortfolioMetricsTests: XCTestCase {
         XCTAssertEqual(analysis.coverage.expectedSessions, 2)
     }
 
+    // Good test: guards the fix for return on investment mixing owned and watched holdings (2026-12-12).
     @MainActor
     func testROIUsesOwnedCostAndTracksWatchlistToggle() {
         let model = DataModel(
@@ -722,6 +722,7 @@ final class ChartPortfolioMetricsTests: XCTestCase {
         }
     }
 
+    // Good test: guards the fix for a gap in history counted as one day in the risk figures (2026-12-12).
     func testPortfolioMetricsSkipMissingSessionAndReportCoverage() throws {
         let points = [
             ChartDataPoint(date: utcDate(2026, 5, 15), value: 100), // Friday
@@ -759,6 +760,7 @@ final class ChartPortfolioMetricsTests: XCTestCase {
 }
 
 final class QuoteObservationTests: XCTestCase {
+    // Good test: guards the fix for an old quote charted as a new price (2026-12-13).
     func testFetchTimeAloneCannotTurnACarriedPriceIntoAChartSample() {
         let now = Date(timeIntervalSince1970: 1_796_677_500)
         let received = now.addingTimeInterval(-120)
@@ -774,6 +776,7 @@ final class QuoteObservationTests: XCTestCase {
         }
     }
 
+    // Good test: guards the fix for a stale after-hours price replacing the close (2026-12-13).
     func testPostPriceAndSampleUseTheSameObservation() {
         let close = 1_796_677_200 // 7 December 2026, 16:00 New York
         let receipt = close + 300

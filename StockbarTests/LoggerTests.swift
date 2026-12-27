@@ -3,13 +3,6 @@ import XCTest
 
 class LoggerTests: XCTestCase {
     
-    func testLogLevels() {
-        XCTAssertEqual(LogLevel.debug.emoji, "🔍")
-        XCTAssertEqual(LogLevel.info.emoji, "ℹ️")
-        XCTAssertEqual(LogLevel.warning.emoji, "⚠️")
-        XCTAssertEqual(LogLevel.error.emoji, "🔴")
-    }
-    
     func testVeryLongLinesAreCutWhenReadBack() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("LoggerTests-\(UUID().uuidString)", isDirectory: true)

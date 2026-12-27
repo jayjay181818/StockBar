@@ -3,6 +3,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('compare_report', REPO / 'Scripts/perf/compare_report.py')
@@ -27,8 +28,11 @@ class RankSumTests(unittest.TestCase):
 
     def test_large_samples_fall_back_to_a_repeatable_estimate(self):
         low, high = list(range(12)), list(range(12, 24))
-        self.assertEqual(compare.rank_sum_p(low, high), compare.rank_sum_p(low, high))
-        self.assertLess(compare.rank_sum_p(low, high), 0.001)
+        # A thousandth of the real number of samples: the same code, without the wait.
+        with mock.patch.object(compare, 'EXACT_LIMIT', 400):
+            first, second = compare.rank_sum_p(low, high), compare.rank_sum_p(low, high)
+        self.assertEqual(first, second)
+        self.assertLess(first, 0.01)
 
 
 class VerdictTests(unittest.TestCase):

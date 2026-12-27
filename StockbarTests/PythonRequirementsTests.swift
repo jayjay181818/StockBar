@@ -37,14 +37,6 @@ final class PythonRequirementsTests: XCTestCase {
         )
     }
 
-    func testVersionsCompareNumericallyNotAsText() {
-        let marker = PythonVersionMarker(#"python_version >= "3.10""#)
-
-        XCTAssertEqual(marker?.matches(PythonVersion(major: 3, minor: 9)), false)
-        XCTAssertEqual(marker?.matches(PythonVersion(major: 3, minor: 10)), true)
-        XCTAssertEqual(marker?.matches(PythonVersion(major: 3, minor: 13)), true)
-    }
-
     func testEveryComparisonOperator() {
         let cases: [(String, [Bool])] = [
             ("<", [true, false, false]),

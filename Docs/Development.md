@@ -21,7 +21,7 @@ Run from the repository root. [script/develop.sh](../script/develop.sh) is share
 | `bash script/develop.sh tooling-tests` | Offline tests of the scripts and workflows in `Scripts/tests`, several at a time |
 | `bash script/develop.sh checks` | SwiftLint, entitlements, Sendable allowlist, code invariants and documentation validation |
 | `bash script/develop.sh docs-check` | Local documentation links, duplicate instruction names and advisory size limits |
-| `bash script/develop.sh build-release` | Release build with signing disabled; CI runs it so the released configuration is always compiled |
+| `bash script/develop.sh build-release` | Release build with signing disabled, compiled as the released app is; CI sets `STOCKBAR_RELEASE_COMPILATION_MODE=singlefile` to compile the files in parallel |
 | `bash script/develop.sh coverage` | Full XCTest run with code coverage; prints overall line coverage and the largest files with the least |
 | `bash script/develop.sh acceptance /path/to/manifest.json` | Existing isolated Folync acceptance harness |
 | `bash script/develop.sh run` | Normal signed build and explicit launch |
@@ -29,6 +29,10 @@ Run from the repository root. [script/develop.sh](../script/develop.sh) is share
 Each invocation prints its private full-log path and final result; failures include up to 15 error lines and a short tail (or the last 60 lines if no error lines match), retaining the original exit code. Default logs, SwiftLint cache and DerivedData are under ignored `build/`. `PYTHON`, `STOCKBAR_LOG_DIR` and `STOCKBAR_DERIVED_DATA` override their respective defaults. Local test runs leave out the archive of the Mac's system log that Xcode otherwise collects, which makes a failing test report several times sooner; set `STOCKBAR_TEST_DIAGNOSTICS=on-failure` when a failure needs it, for example a crash or a hang. CI always collects it. Concurrent agents must use different DerivedData directories. Successful logs remain available for inspection; CI uploads them as artifacts.
 
 Run the smallest affected checks first. Broaden for changes to shared behavior or required pre-publication gates. Documentation-only changes need `docs-check`; tooling changes need shell syntax checks and `tooling-tests`. This avoids requiring an app build for every prose edit.
+
+CI splits its work into parts that run at the same time: the Swift tests and the Release build on each runner type, and the Python tests, tooling tests, lint and documentation checks once. The slowest part sets the wait, so put a new step in the part that finishes first. CI's Release build uses the released app's settings except that it compiles files in parallel, which is much faster on a small runner; only the release workflow compiles the app exactly as it ships, before it publishes.
+
+A comment that starts "Good test:" marks a test that caught a real mistake, or that guards the fix for a bug users could meet, with the date. Keep those when trimming the suite. A test that waits for other work to happen uses `settle` (in `StockbarTests/TestDefaultsSuite.swift`), which gives up after a time limit: counting `Task.yield()` calls runs out too early on a busy machine.
 
 ## Runtime and test isolation
 

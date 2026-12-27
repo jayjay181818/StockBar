@@ -37,6 +37,7 @@ class CacheCoordinatorTests: XCTestCase {
         return CacheCoordinator(defaults: defaults)
     }
 
+    // Good test: guards the fix for the cache saved once per symbol in a refresh (2026-12-12).
     func testLargeMixedBatchPersistsOnceAndRestoresBreakerState() async throws {
         let store = try XCTUnwrap(defaults as? InMemoryTestDefaults)
         let now = Date()
@@ -91,25 +92,15 @@ class CacheCoordinatorTests: XCTestCase {
         }
     }
 
-    func testStaleCacheStatus() async {
+    func testCacheTurnsStaleWhenTheFreshnessIntervalEnds() async {
         let now = Date()
-        let symbol = "AAPL"
+        await cacheCoordinator.setSuccessfulFetch(for: "AAPL", at: now)
 
-        // Record fetch 10 minutes ago
-        let fetchTime = now.addingTimeInterval(-600) // 10 minutes ago
-        await cacheCoordinator.setSuccessfulFetch(for: symbol, at: fetchTime)
+        let before = await cacheCoordinator.getCacheStatus(for: "AAPL", at: now.addingTimeInterval(899))
+        let after = await cacheCoordinator.getCacheStatus(for: "AAPL", at: now.addingTimeInterval(900))
 
-        // Check status now (15-minute fresh period has not passed, but stale period may have started)
-        let status = await cacheCoordinator.getCacheStatus(for: symbol, at: now)
-
-        // Should be stale or fresh depending on configuration
-        switch status {
-        case .fresh, .stale:
-            // Success - either is acceptable
-            break
-        default:
-            XCTFail("Expected fresh or stale status for 10-minute-old cache, got \(status.description)")
-        }
+        XCTAssertTrue(before.isFresh, before.description)
+        guard case .stale = after else { return XCTFail("Expected stale, got \(after.description)") }
     }
 
     func testExpiredCacheStatus() async {
@@ -131,20 +122,6 @@ class CacheCoordinatorTests: XCTestCase {
     }
 
     // MARK: - Fetch Success Recording Tests
-
-    func testRecordFetchSuccess() async {
-        let symbol = "AAPL"
-        let now = Date()
-
-        await cacheCoordinator.setSuccessfulFetch(for: symbol, at: now)
-
-        let status = await cacheCoordinator.getCacheStatus(for: symbol, at: now)
-        if case .fresh = status {
-            // Success
-        } else {
-            XCTFail("Expected fresh status after recording success, got \(status.description)")
-        }
-    }
 
     func testShouldRefreshWithCustomFreshnessIntervalUsesShorterCadence() async {
         let symbol = "MU"
@@ -176,23 +153,6 @@ class CacheCoordinatorTests: XCTestCase {
         )
 
         XCTAssertFalse(shouldRefresh)
-    }
-
-    func testRecordMultipleFetchSuccesses() async {
-        let symbol = "AAPL"
-        let firstFetch = Date()
-        let secondFetch = firstFetch.addingTimeInterval(600) // 10 minutes later
-
-        await cacheCoordinator.setSuccessfulFetch(for: symbol, at: firstFetch)
-        await cacheCoordinator.setSuccessfulFetch(for: symbol, at: secondFetch)
-
-        // Should use most recent fetch time
-        let status = await cacheCoordinator.getCacheStatus(for: symbol, at: secondFetch)
-        if case .fresh = status {
-            // Success
-        } else {
-            XCTFail("Expected fresh status after multiple successes, got \(status.description)")
-        }
     }
 
     // MARK: - Fetch Failure Recording Tests
@@ -274,52 +234,23 @@ class CacheCoordinatorTests: XCTestCase {
         }
     }
 
-    func testClearAllSuspensions() async {
-        let symbol1 = "AAPL"
-        let symbol2 = "GOOGL"
-        let now = Date()
-
-        // Suspend both symbols
-        for i in 0..<5 {
-            await cacheCoordinator.setFailedFetch(for: symbol1, at: now.addingTimeInterval(Double(i * 60)))
-            await cacheCoordinator.setFailedFetch(for: symbol2, at: now.addingTimeInterval(Double(i * 60)))
-        }
-
-        // Clear all suspensions
-        await cacheCoordinator.clearAllCache()
-
-        let status1 = await cacheCoordinator.getCacheStatus(for: symbol1, at: now.addingTimeInterval(300))
-        let status2 = await cacheCoordinator.getCacheStatus(for: symbol2, at: now.addingTimeInterval(300))
-
-        if case .suspended = status1 {
-            XCTFail("Symbol1 should not be suspended after clearAllCache")
-        }
-        if case .suspended = status2 {
-            XCTFail("Symbol2 should not be suspended after clearAllCache")
-        }
-    }
-
     // MARK: - Success After Failure Tests
 
     func testSuccessAfterFailureClearsFailureCount() async {
         let symbol = "AAPL"
         let now = Date()
 
-        // Record some failures
-        for i in 0..<3 {
+        // Four failures on each side of a success. Five in a row suspend a symbol.
+        for i in 0..<4 {
             await cacheCoordinator.setFailedFetch(for: symbol, at: now.addingTimeInterval(Double(i * 60)))
         }
-
-        // Record success
         await cacheCoordinator.setSuccessfulFetch(for: symbol, at: now.addingTimeInterval(200))
-
-        // Record more failures - should not suspend immediately if count was reset
-        await cacheCoordinator.setFailedFetch(for: symbol, at: now.addingTimeInterval(300))
-
-        let status = await cacheCoordinator.getCacheStatus(for: symbol, at: now.addingTimeInterval(360))
-        if case .suspended = status {
-            XCTFail("Should not be suspended after success reset failure count")
+        for i in 0..<4 {
+            await cacheCoordinator.setFailedFetch(for: symbol, at: now.addingTimeInterval(Double(300 + i)))
         }
+
+        let suspended = await cacheCoordinator.isSuspended(symbol: symbol, at: now.addingTimeInterval(360))
+        XCTAssertFalse(suspended, "A success must reset the failure count")
     }
 
     // MARK: - Multiple Symbols Tests
@@ -376,44 +307,9 @@ class CacheCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(stats.totalCached, 2, "Two symbols have fetched successfully")
         XCTAssertEqual(stats.freshCount, 1, "AAPL was fetched just now")
-        XCTAssertEqual(stats.freshCount + stats.staleCount + stats.expiredCount, stats.totalCached)
+        XCTAssertEqual(stats.staleCount, 1, "GOOGL was fetched 20 minutes ago")
+        XCTAssertEqual(stats.expiredCount, 0)
         XCTAssertEqual(stats.failedCount, 1, "TSLA failed")
-    }
-
-    // MARK: - Edge Cases
-
-    func testCacheStatusWithFutureDate() async {
-        let symbol = "AAPL"
-        let now = Date()
-
-        await cacheCoordinator.setSuccessfulFetch(for: symbol, at: now)
-
-        // Check status with a past date (before fetch)
-        let pastStatus = await cacheCoordinator.getCacheStatus(for: symbol, at: now.addingTimeInterval(-3600))
-        XCTAssertTrue(
-            pastStatus.isFresh || pastStatus.isNeverFetched,
-            "Checking with past date should handle gracefully"
-        )
-    }
-
-    func testEmptySymbolHandling() async {
-        let status = await cacheCoordinator.getCacheStatus(for: "", at: Date())
-        XCTAssertNotNil(status, "Empty symbol should be handled gracefully")
-    }
-
-    func testCaseInsensitiveSymbols() async {
-        let now = Date()
-
-        await cacheCoordinator.setSuccessfulFetch(for: "aapl", at: now)
-
-        // Most systems treat symbols as case-insensitive, but test actual behavior
-        let lowerStatus = await cacheCoordinator.getCacheStatus(for: "aapl", at: now)
-        let upperStatus = await cacheCoordinator.getCacheStatus(for: "AAPL", at: now)
-
-        // This test documents the actual behavior - adjust assertion based on implementation
-        // If case-sensitive: statuses will differ
-        // If case-insensitive: statuses will match
-        XCTAssertTrue(lowerStatus.isFresh || upperStatus.isFresh, "Should handle case consistently")
     }
 
     // MARK: - Query Purity
@@ -663,11 +559,6 @@ class CacheCoordinatorTests: XCTestCase {
 private extension CacheStatus {
     var isFresh: Bool {
         if case .fresh = self { return true }
-        return false
-    }
-
-    var isNeverFetched: Bool {
-        if case .neverFetched = self { return true }
         return false
     }
 }

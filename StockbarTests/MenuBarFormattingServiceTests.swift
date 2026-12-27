@@ -167,19 +167,6 @@ final class MenuBarFormattingServiceTests: XCTestCase {
         )
     }
 
-    func testMenuBarVisibilityPolicy_DoesNotControlPortfolioTotalSetting() {
-        let portfolioSettings = PortfolioMenuBarDisplaySettings(isEnabled: true)
-
-        XCTAssertTrue(portfolioSettings.isEnabled)
-        XCTAssertFalse(
-            MenuBarVisibilityPolicy.shouldShowStockItems(
-                hideAllMenuBarItems: false,
-                requireExternalDisplay: true,
-                isExternalDisplayConnected: false
-            )
-        )
-    }
-
     func testMenuBarVisibilityPolicy_PersistsExternalDisplayRequirement() {
         let suiteName = TestDefaultsSuite.makeName("MenuBarVisibilityPolicyTests.")
         let defaults = InMemoryTestDefaults(suiteName: suiteName)!
@@ -201,55 +188,7 @@ final class MenuBarFormattingServiceTests: XCTestCase {
         XCTAssertTrue(ExternalDisplayDetector.hasExternalDisplay(builtinStates: [false]))
     }
 
-    // MARK: - Compact Mode Tests
-
-    func testCompactMode_FormatsCorrectly() async throws {
-        // Given: Compact mode settings
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .compact
-        settings.changeFormat = .percentage
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23,
-            change: 4.29,
-            changePct: 2.51,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should show symbol + percentage
-        let string = result.string
-        XCTAssertTrue(string.contains("AAPL"), "Should contain symbol")
-        XCTAssertTrue(string.contains("2.51%") || string.contains("+2.51%"), "Should contain percentage")
-    }
-
-    func testCompactMode_WithNegativeChange() async throws {
-        // Given: Compact mode with negative change
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .compact
-        settings.changeFormat = .percentage
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "TSLA",
-            price: 250.00,
-            change: -10.50,
-            changePct: -4.03,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should show negative percentage
-        let string = result.string
-        XCTAssertTrue(string.contains("TSLA"), "Should contain symbol")
-        XCTAssertTrue(string.contains("-4.03%") || string.contains("4.03%"), "Should contain negative percentage")
-    }
-
-    // MARK: - Expanded Mode Tests
+    // MARK: - Price Mode Tests
 
     func testDefaultDisplayModeUsesCurrentPriceAndPercentage() {
         // Given: Fresh menu bar display settings
@@ -258,20 +197,6 @@ final class MenuBarFormattingServiceTests: XCTestCase {
         // Then: The default explicitly shows current price and percentage change
         XCTAssertEqual(settings.displayMode, .priceAndPercentage)
         XCTAssertEqual(settings.effectiveTemplate, "{symbol} {price} {changePct}")
-    }
-
-    func testCurrentPriceModesAreAvailableInDisplayModePicker() {
-        // Given: The modes rendered by the settings picker
-        let modes = MenuBarDisplaySettings.DisplayMode.allCases
-
-        // Then: Both explicit current-price choices are available with clear labels
-        XCTAssertTrue(modes.contains(.priceAndPercentage))
-        XCTAssertTrue(modes.contains(.priceAndShareChange))
-        XCTAssertEqual(MenuBarDisplaySettings.DisplayMode.priceAndPercentage.description, "Current price + % change")
-        XCTAssertEqual(
-            MenuBarDisplaySettings.DisplayMode.priceAndShareChange.description,
-            "Current price + per-share change"
-        )
     }
 
     func testPriceAndPercentageModeShowsPriceAndPercentage() async throws {
@@ -334,92 +259,21 @@ final class MenuBarFormattingServiceTests: XCTestCase {
         XCTAssertEqual(result.string, "TSLA $250.00 -$10.50")
     }
 
-    func testExpandedMode_FormatsCorrectly() async throws {
-        // Given: Expanded mode settings
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.changeFormat = .percentage
-        settings.decimalPlaces = 2
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "GOOGL",
-            price: 140.75,
-            change: 3.25,
-            changePct: 2.36,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should show symbol + price + percentage
-        let string = result.string
-        XCTAssertTrue(string.contains("GOOGL"), "Should contain symbol")
-        XCTAssertTrue(string.contains("140.75") || string.contains("$140.75"), "Should contain price")
-        XCTAssertTrue(string.contains("2.36%") || string.contains("+2.36%"), "Should contain percentage")
-    }
-
-    func testExpandedMode_WithCurrencySymbol() async throws {
-        // Given: Expanded mode with currency display
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.changeFormat = .percentage
-        settings.showCurrency = true
-        settings.decimalPlaces = 2
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "MSFT",
-            price: 425.00,
-            change: 5.00,
-            changePct: 1.19,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should contain currency symbol
-        let string = result.string
-        XCTAssertTrue(string.contains("$") || string.contains("USD"), "Should contain currency")
-    }
-
-    // MARK: - Minimal Mode Tests
-
-    func testMinimalMode_FormatsCorrectly() async throws {
-        // Given: Minimal mode settings
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .minimal
-        settings.arrowStyle = .simple
-        settings.arrowStyle = .simple
-
-        // When: Format stock title (positive change)
-        let result = service.formatStockTitle(
-            symbol: "NVDA",
-            price: 450.00,
-            change: 10.00,
-            changePct: 2.27,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should show symbol + indicator
-        let string = result.string
-        XCTAssertTrue(string.contains("NVDA"), "Should contain symbol")
-        // Should contain some form of up indicator
-    }
+    // MARK: - Exact Titles
 
     func testMinimalModePrintsTheArrowOnce() async {
         var settings = MenuBarDisplaySettings()
         settings.displayMode = .minimal
         settings.arrowStyle = .simple
-        for before in [true, false] {
-            settings.showArrowBeforeSymbol = before
-            let result = service.formatStockTitle(
-                symbol: "NVDA", price: 450, change: 10, changePct: 2.27,
-                currency: "USD", settings: settings, useColorCoding: false
-            )
-            XCTAssertEqual(result.string, "NVDA \(settings.arrowStyle.upArrow())")
+        for (change, arrow) in [(10.0, "▲"), (-10.0, "▼")] {
+            for before in [true, false] {
+                settings.showArrowBeforeSymbol = before
+                let result = service.formatStockTitle(
+                    symbol: "NVDA", price: 450, change: change, changePct: change / 4.5,
+                    currency: "USD", settings: settings, useColorCoding: false
+                )
+                XCTAssertEqual(result.string, "NVDA \(arrow)")
+            }
         }
     }
 
@@ -457,6 +311,35 @@ final class MenuBarFormattingServiceTests: XCTestCase {
         XCTAssertEqual(noPrice, "NVDA — —")
     }
 
+    func testExactTitlesForTemplatesPrecisionArrowsAndHiddenCurrency() {
+        func title(_ settings: MenuBarDisplaySettings) -> String {
+            service.formatStockTitle(
+                symbol: "AAPL", price: 175.23456, change: 4.29123, changePct: 2.51234,
+                currency: "USD", settings: settings, useColorCoding: false
+            ).string
+        }
+
+        XCTAssertEqual(
+            title(.init(displayMode: .custom, customTemplate: "{symbol}: {price} ({changePct})")),
+            "AAPL: $175.23 (+2.51%)"
+        )
+        XCTAssertEqual(
+            title(.init(displayMode: .custom, customTemplate: "{symbol} {change} {changePct} {currency}")),
+            "AAPL +$4.29 +2.51% USD"
+        )
+        XCTAssertEqual(title(.init(displayMode: .expanded, decimalPlaces: 0)), "AAPL $175 +3%")
+        XCTAssertEqual(title(.init(displayMode: .expanded, decimalPlaces: 4)), "AAPL $175.2346 +2.5123%")
+        XCTAssertEqual(
+            title(.init(displayMode: .expanded, changeFormat: .dollar, showCurrency: false)),
+            "AAPL 175.23 +4.29"
+        )
+        XCTAssertEqual(title(.init(displayMode: .compact, arrowStyle: .simple)), "AAPL ▲ +2.51%")
+        XCTAssertEqual(
+            title(.init(displayMode: .compact, arrowStyle: .simple, showArrowBeforeSymbol: true)),
+            "▲ AAPL +2.51%"
+        )
+    }
+
     func testChangeTooSmallToShowIsNeutral() async {
         var settings = MenuBarDisplaySettings()
         settings.displayMode = .compact
@@ -471,199 +354,6 @@ final class MenuBarFormattingServiceTests: XCTestCase {
         XCTAssertEqual(
             result.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, NSColor.labelColor
         )
-    }
-
-    func testMinimalMode_WithNegativeChange() async throws {
-        // Given: Minimal mode with down arrow
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .minimal
-        settings.arrowStyle = .simple
-        settings.arrowStyle = .simple
-
-        // When: Format stock title (negative change)
-        let result = service.formatStockTitle(
-            symbol: "AMD",
-            price: 120.00,
-            change: -5.00,
-            changePct: -4.00,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should show symbol (arrow tested in display)
-        let string = result.string
-        XCTAssertTrue(string.contains("AMD"), "Should contain symbol")
-    }
-
-    // MARK: - Custom Template Mode Tests
-
-    func testCustomTemplate_WithAllPlaceholders() async throws {
-        // Given: Custom template with all placeholders
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .custom
-        settings.customTemplate = "{symbol}: {price} ({changePct})"
-        settings.decimalPlaces = 2
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23,
-            change: 4.29,
-            changePct: 2.51,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should match template
-        let string = result.string
-        XCTAssertTrue(string.contains("AAPL"), "Should contain symbol")
-        XCTAssertTrue(string.contains("175.23"), "Should contain price")
-        XCTAssertTrue(string.contains("2.51%") || string.contains("+2.51%"), "Should contain percentage")
-    }
-
-    func testCustomTemplate_WithChangeAndChangePct() async throws {
-        // Given: Custom template with both change formats
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .custom
-        settings.customTemplate = "{symbol} {change} {changePct}"
-        settings.decimalPlaces = 2
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "TSLA",
-            price: 250.00,
-            change: 10.50,
-            changePct: 4.38,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should contain both change formats
-        let string = result.string
-        XCTAssertTrue(string.contains("TSLA"), "Should contain symbol")
-        XCTAssertTrue(string.contains("10.50") || string.contains("+10.50"), "Should contain dollar change")
-        XCTAssertTrue(string.contains("4.38%") || string.contains("+4.38%"), "Should contain percentage change")
-    }
-
-    // MARK: - Change Format Tests
-
-    func testChangeFormat_Percentage() async throws {
-        // Given: Percentage format
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.changeFormat = .percentage
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23,
-            change: 4.29,
-            changePct: 2.51,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should contain percentage
-        let string = result.string
-        XCTAssertTrue(string.contains("%"), "Should contain percentage symbol")
-    }
-
-    func testChangeFormat_Dollar() async throws {
-        // Given: Dollar format
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.changeFormat = .dollar
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23,
-            change: 4.29,
-            changePct: 2.51,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should contain dollar change
-        let string = result.string
-        XCTAssertTrue(string.contains("4.29") || string.contains("+4.29"), "Should contain dollar change")
-    }
-
-    func testChangeFormat_Both() async throws {
-        // Given: Both formats
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.changeFormat = .both
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23,
-            change: 4.29,
-            changePct: 2.51,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should contain both formats
-        let string = result.string
-        XCTAssertTrue(string.contains("4.29") || string.contains("+4.29"), "Should contain dollar change")
-        XCTAssertTrue(string.contains("%"), "Should contain percentage")
-    }
-
-    // MARK: - Decimal Places Tests
-
-    func testDecimalPlaces_Zero() async throws {
-        // Given: Zero decimal places
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.changeFormat = .percentage
-        settings.decimalPlaces = 0
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23,
-            change: 4.29,
-            changePct: 2.51,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should round to whole numbers
-        let string = result.string
-        XCTAssertTrue(string.contains("175") || string.contains("$175"), "Should show rounded price")
-    }
-
-    func testDecimalPlaces_Four() async throws {
-        // Given: Four decimal places
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.changeFormat = .percentage
-        settings.decimalPlaces = 4
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23456,
-            change: 4.29123,
-            changePct: 2.51234,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should show 4 decimal places
-        let string = result.string
-        // Check that price has appropriate precision
-        XCTAssertTrue(string.contains("175.2"), "Should show detailed price")
     }
 
     // MARK: - Color Coding Tests
@@ -693,104 +383,7 @@ final class MenuBarFormattingServiceTests: XCTestCase {
         }
     }
 
-    func testColorCoding_PositiveChange() async throws {
-        // Given: Positive change with color coding
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.changeFormat = .percentage
-
-        // When: Format with color coding enabled
-        let result = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23,
-            change: 4.29,
-            changePct: 2.51,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: true
-        )
-
-        // Then: Should have green color attribute
-        var foundGreenColor = false
-        result.enumerateAttribute(
-            NSAttributedString.Key.foregroundColor,
-            in: NSRange(location: 0, length: result.length)
-        ) { value, range, stop in
-            if let color = value as? NSColor {
-                if color.isGreenishForTest {
-                    foundGreenColor = true
-                    stop.pointee = true
-                }
-            }
-        }
-        XCTAssertTrue(foundGreenColor, "Should have green color for positive change")
-    }
-
-    func testColorCoding_NegativeChange() async throws {
-        // Given: Negative change with color coding
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.changeFormat = .percentage
-
-        // When: Format with color coding enabled
-        let result = service.formatStockTitle(
-            symbol: "TSLA",
-            price: 250.00,
-            change: -10.50,
-            changePct: -4.03,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: true
-        )
-
-        // Then: Should have red color attribute
-        var foundRedColor = false
-        result.enumerateAttribute(
-            NSAttributedString.Key.foregroundColor,
-            in: NSRange(location: 0, length: result.length)
-        ) { value, range, stop in
-            if let color = value as? NSColor {
-                if color.isReddishForTest {
-                    foundRedColor = true
-                    stop.pointee = true
-                }
-            }
-        }
-        XCTAssertTrue(foundRedColor, "Should have red color for negative change")
-    }
-
     // MARK: - Cache Tests
-
-    func testCache_ReturnsCachedResult() async throws {
-        // Given: Same parameters twice
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.changeFormat = .percentage
-
-        // When: Format same stock twice
-        let result1 = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23,
-            change: 4.29,
-            changePct: 2.51,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        let result2 = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23,
-            change: 4.29,
-            changePct: 2.51,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should return identical strings (from cache)
-        XCTAssertEqual(result1.string, result2.string, "Cache should return identical results")
-    }
 
     func testCache_InvalidatesOnSettingsChange() async throws {
         // Given: Format with one setting
@@ -827,28 +420,6 @@ final class MenuBarFormattingServiceTests: XCTestCase {
 
     // MARK: - Arrow Indicator Tests
 
-    func testArrowIndicators_UpArrow() async throws {
-        // Given: Settings with arrow indicators
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .compact
-        settings.arrowStyle = .simple
-        settings.arrowStyle = .simple
-
-        // When: Format with positive change
-        let result = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23,
-            change: 4.29,
-            changePct: 2.51,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Result should be generated (arrow symbols are implementation-specific)
-        XCTAssertFalse(result.string.isEmpty, "Should generate formatted string")
-    }
-
     func testZeroChangeIsNeutralWithoutArrowOrGreen() async throws {
         var settings = MenuBarDisplaySettings()
         settings.displayMode = .compact
@@ -881,52 +452,6 @@ final class MenuBarFormattingServiceTests: XCTestCase {
             XCTAssertTrue(result.string.contains("—"), "price \(missing) must render as a dash: \(result.string)")
             XCTAssertFalse(result.string.contains("0.00"), "missing price must not render as 0.00: \(result.string)")
         }
-    }
-
-    // MARK: - Currency Symbol Tests
-
-    func testCurrencySymbol_USD() async throws {
-        // Given: USD currency
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.showCurrency = true
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "AAPL",
-            price: 175.23,
-            change: 4.29,
-            changePct: 2.51,
-            currency: "USD",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should contain USD symbol
-        let string = result.string
-        XCTAssertTrue(string.contains("$") || string.contains("USD"), "Should contain USD symbol")
-    }
-
-    func testCurrencySymbol_GBP() async throws {
-        // Given: GBP currency
-        var settings = MenuBarDisplaySettings()
-        settings.displayMode = .expanded
-        settings.showCurrency = true
-
-        // When: Format stock title
-        let result = service.formatStockTitle(
-            symbol: "VOD.L",
-            price: 75.50,
-            change: 2.50,
-            changePct: 3.42,
-            currency: "GBP",
-            settings: settings,
-            useColorCoding: false
-        )
-
-        // Then: Should contain GBP symbol
-        let string = result.string
-        XCTAssertTrue(string.contains("£") || string.contains("GBP"), "Should contain GBP symbol")
     }
 }
 

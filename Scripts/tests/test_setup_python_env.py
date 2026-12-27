@@ -140,6 +140,7 @@ class SetupPythonEnvTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Downloading uv', result.stderr)
 
+    # Good test: caught this: a failed Python download was reported as a bad checksum (2026-12-23).
     def test_failed_download_explains_what_to_do(self):
         self.env['STOCKBAR_UV_URL'] = (self.root / 'missing.tar.gz').as_uri()
 
@@ -151,6 +152,7 @@ class SetupPythonEnvTests(unittest.TestCase):
         self.assertFalse((self.support / 'python-env').exists())
         self.assertEqual(list((self.support / 'tools').glob('.uv-download.*')), [])
 
+    # Good test: guards the fix for a dropped Python download giving up at once (2026-12-23).
     def test_failed_download_is_tried_again(self):
         ready = self.archive.rename(self.root / 'ready.tar.gz')
 
@@ -167,11 +169,15 @@ class SetupPythonEnvTests(unittest.TestCase):
 
     def test_removes_leftovers_but_keeps_the_previous_environment(self):
         self.assertEqual(self.run_setup().returncode, 0)
-        previous = (self.support / 'python-env').resolve().name
+        # Build folders are named to the second: an older name keeps the two runs apart.
+        previous = 'python-env-20240101000000'
+        link = self.support / 'python-env'
+        link.resolve().rename(self.support / previous)
+        link.unlink()
+        link.symlink_to(previous)
         for name in ('python-env-20200101000000', 'python-env-previous-20200101000000'):
             (self.support / name / 'bin').mkdir(parents=True)
         (self.support / 'python-env.new').symlink_to('python-env-20200101000000')
-        time.sleep(1.1)  # Build folders are named to the second.
 
         result = self.run_setup()
 

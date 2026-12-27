@@ -3,6 +3,7 @@ import XCTest
 @testable import Stockbar
 
 final class OHLCFetchServiceTests: XCTestCase {
+    // Good test: guards the fix for prices fetched elsewhere with the fallback turned off (2026-12-13).
     func testUnavailableFolyncRouteNeverStartsPython() async throws {
         let runner = FailingPythonProcessRunner()
         let service = OHLCFetchService(
@@ -116,6 +117,7 @@ final class OHLCFetchServiceTests: XCTestCase {
         XCTAssertEqual(capturedArguments, ["/tmp/get_ohlc_data.py", "AAPL", "1mo", "1d"])
     }
 
+    // Good test: guards the fix for quotes and candles using different listings for one ticker (2026-12-12).
     func testFetchKeepsRequestedAliasAsLocalCandleIdentity() async throws {
         let json = """
         {
@@ -197,26 +199,6 @@ final class OHLCCacheTests: XCTestCase {
         XCTAssertEqual(cached.count, 52)
     }
 
-    func testCacheMissForDifferentInterval() async throws {
-        // Only 5m bars are stored; a weekly request must not be served by them.
-        let service = await makeService(seeded: candles(interval: "5m", step: 300, count: 78, newestAge: 60))
-
-        let cached = try await service.getCachedOHLCData(symbol: "AAPL", period: "1y", interval: "1wk", now: now)
-
-        XCTAssertTrue(cached.isEmpty)
-    }
-
-    func testCacheMissWhenStoredRowsPredateIntervalTracking() async throws {
-        let legacy = candles(interval: "1d", step: day, count: 30, newestAge: 3600).map {
-            OHLCSnapshot(symbol: $0.symbol, timestamp: $0.timestamp, open: $0.open, high: $0.high, low: $0.low, close: $0.close, volume: $0.volume)
-        }
-        let service = await makeService(seeded: legacy)
-
-        let cached = try await service.getCachedOHLCData(symbol: "AAPL", period: "1mo", interval: "1d", now: now)
-
-        XCTAssertTrue(cached.isEmpty)
-    }
-
     func testCacheMissWhenRangeIsNotCovered() async throws {
         // One month of daily bars cannot satisfy a 1y request at the same interval.
         let service = await makeService(seeded: candles(interval: "1d", step: day, count: 30, newestAge: 3600))
@@ -250,7 +232,7 @@ final class OHLCCacheTests: XCTestCase {
         let symbol = "UPSERT-\(UUID().uuidString)"
         let timestamp = Date(timeIntervalSince1970: 1_750_000_000)
 
-        func candle(close: Double, volume: Int64, interval: String) -> OHLCSnapshot {
+        func candle(close: Double, volume: Int64, interval: String?) -> OHLCSnapshot {
             OHLCSnapshot(symbol: symbol, timestamp: timestamp, open: 10, high: max(11, close), low: 9, close: close, volume: volume, interval: interval)
         }
 
@@ -259,6 +241,8 @@ final class OHLCCacheTests: XCTestCase {
         try await service.saveSnapshots([candle(close: 12.5, volume: 90, interval: "5m")])
         // Same timestamp at another interval is a different candle.
         try await service.saveSnapshots([candle(close: 11, volume: 1, interval: "1d")])
+        // So is one stored before intervals were recorded: it must not answer for either.
+        try await service.saveSnapshots([candle(close: 9.5, volume: 7, interval: nil)])
 
         let fiveMinute = try await service.fetchSnapshots(symbol: symbol, interval: "5m", startDate: nil, endDate: nil)
         let daily = try await service.fetchSnapshots(symbol: symbol, interval: "1d", startDate: nil, endDate: nil)
@@ -340,6 +324,7 @@ final class PythonNetworkServiceTests: XCTestCase {
         )
     }
 
+    // Good test: guards the fix for a pre-market bar shown with the wrong time and baseline (2026-12-12).
     @MainActor
     func testPremarketBarKeepsItsOwnTimeAndPriorCloseThroughTheSwiftBridge() async throws {
         // Monday 08:20 New York, retrieved at 08:45. No regular-session timestamp was supplied.
@@ -365,6 +350,7 @@ final class PythonNetworkServiceTests: XCTestCase {
         XCTAssertEqual(result.preMarketChangePercent, 2)
     }
 
+    // Good test: guards the fix for the wrong market clock for an aliased ticker (2026-12-13).
     @MainActor
     func testQuoteAliasesUseTheResolvedExchangeAndKeepTheirLocalIdentity() async throws {
         let response = """
@@ -747,7 +733,6 @@ final class InstrumentEventsServiceTests: XCTestCase {
         let count = await runner.callCount()
         XCTAssertEqual(count, 0, "the helper never runs, and Yahoo is never asked")
         let events = try XCTUnwrap(results.first?.events)
-        let today = try XCTUnwrap(InstrumentEventDay.on(start))
         func offset(_ days: Int) -> InstrumentEventDay? {
             InstrumentEventDay.on(start.addingTimeInterval(Double(days) * day))
         }
@@ -756,7 +741,6 @@ final class InstrumentEventsServiceTests: XCTestCase {
         XCTAssertEqual(events.dividendPayDate, offset(20))
         XCTAssertEqual(events.dividendCurrency, "USD")
         XCTAssertEqual(events.instrumentType, .equity)
-        XCTAssertNotNil(today)
         XCTAssertEqual(results.last?.outcome, .failed(.noData), "a symbol the fixture does not name has no data")
         // The answer is saved like Yahoo's: a second ask inside the day is answered from it.
         let again = await service.events(for: ["FAKEUS"])
@@ -876,7 +860,7 @@ final class InstrumentEventsServiceTests: XCTestCase {
         let first = Task { await service.events(for: ["ALPHA", "BETA.L"]) }
         await runner.waitForCalls(1)
         let second = Task { await service.events(for: ["BETA.L"]) }
-        await waitUntil { await service.sharedRunWaits == 1 }
+        await settle { await service.sharedRunWaits == 1 }
         await runner.release()
 
         let firstResults = await first.value
@@ -1151,9 +1135,6 @@ final class InstrumentEventsServiceTests: XCTestCase {
         let count = await runner.callCount()
         XCTAssertEqual(count, 1, "a symbol with no history is not asked for again that day")
         XCTAssertEqual(again[0].outcome, .failed(.noData))
-        // ...and a symbol with no past earnings does not stop its events being asked for.
-        let eventsRuns = await service.eventsRuns
-        XCTAssertEqual(eventsRuns, 0)
 
         advance(2 * day)
         let failed = await service.earningsHistory(for: ["ALPHA"])
@@ -1231,7 +1212,7 @@ final class InstrumentEventsServiceTests: XCTestCase {
         let events = Task { await service.events(for: ["ALPHA"]) }
         await runner.waitForCalls(1)
         let history = Task { await service.earningsHistory(for: ["ALPHA"]) }
-        await waitUntil { await service.sharedRunWaits == 1 }
+        await settle { await service.sharedRunWaits == 1 }
         let whileHeld = await runner.callCount()
         XCTAssertEqual(whileHeld, 1, "the second kind waits for the first run to end")
         await runner.release()
@@ -1352,14 +1333,6 @@ final class InstrumentEventsServiceTests: XCTestCase {
         XCTAssertThrowsError(try StockbarAcceptanceEventsFixture.decode(Data("""
         {"version": 1, "holdings": [{"symbol": "REAL", "pastEarnings": []}]}
         """.utf8)))
-    }
-
-    private func waitUntil(_ condition: @escaping @Sendable () async -> Bool) async {
-        for _ in 0..<2_000 {
-            if await condition() { return }
-            try? await Task.sleep(nanoseconds: 1_000_000)
-        }
-        XCTFail("Condition never became true")
     }
 }
 

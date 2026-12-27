@@ -99,6 +99,7 @@ final class SettingsTransferTests: XCTestCase {
         XCTAssertEqual(try target.folync.load(), "keep-folync")
     }
 
+    // Good test: guards the fix for a relaunch undoing a successful restore (2026-12-13).
     func testEverythingRoundTripReplacesStoreWithTradesAndSnapshots() async throws {
         let source = try makeSide("source", withStore: true)
         try source.store?.insertPortfolio(trades: ["AAPL", "VOD.L", "MSFT"], snapshots: 2, priceSnapshots: 4)
@@ -1143,11 +1144,11 @@ final class GlassEffectsSettingTests: XCTestCase {
         XCTAssertEqual(callers, ["StockbarMainView.swift"], "only the main window's root reads Glass effects")
     }
 
+    // Good test: guards the fix for the Glass switch not updating the open window (2026-12-08).
     func testTheSwitchIsOnTheSettingsExportList() {
         XCTAssertEqual(SettingsTransferKeys.settingsKeys[StockbarGlassEffects.key], .bool)
+        // No dot: a key with one cannot be observed, so the window would not follow the switch.
         XCTAssertEqual(StockbarGlassEffects.key, "appearanceGlassEffects")
-        // A key with a dot cannot be observed, so the window would not follow the switch.
-        XCTAssertFalse(StockbarGlassEffects.key.contains("."))
         XCTAssertTrue(StockbarGlassEffects.defaultValue)
     }
 

@@ -81,6 +81,7 @@ final class CoreDataStoreRecoveryTests: XCTestCase {
         XCTAssertTrue(notice?.message.contains("avoid making portfolio changes") == true)
     }
 
+    // Good test: guards the fix for a restore refused when only the holdings failed to load (2026-12-12).
     func testLoadedStoreAllowsJSONRestoreAfterHoldingsReadFailure() {
         // Given: The store opened, but a later holdings read failed.
         let state = CoreDataStoreLoadState.loaded
@@ -91,6 +92,7 @@ final class CoreDataStoreRecoveryTests: XCTestCase {
         XCTAssertFalse(CoreDataStoreLoadState.notLoaded.allowsJSONPortfolioRestore)
     }
 
+    // Good test: guards the fix for a restore offered while the database could not open (2026-12-12).
     func testUnavailableStoreDisablesJSONRestoreAndExplainsFileRecovery() throws {
         // Given: Core Data failed to open the store and preserved its files.
         let backupDirectory = temporaryDirectory.appendingPathComponent("StoreRecovery", isDirectory: true)
@@ -110,6 +112,7 @@ final class CoreDataStoreRecoveryTests: XCTestCase {
         XCTAssertTrue(failedBackup.unavailableStoreRecoveryGuidance?.contains("permission denied") == true)
     }
 
+    // Good test: guards the fix for an emptied portfolio refilled by an old migration (2026-12-12).
     func testEstablishedPortfolioMarkerBlocksLegacyTradeMigrationIntoAnEmptyStore() throws {
         // Given: The user previously had a Core Data portfolio and later emptied it.
         let suite = TestDefaultsSuite.makeName("EstablishedEmptyPortfolio-")
@@ -121,6 +124,7 @@ final class CoreDataStoreRecoveryTests: XCTestCase {
         XCTAssertFalse(CoreDataPortfolioMigrationSafety.shouldMigrateLegacyTrades(in: defaults))
     }
 
+    // Good test: guards the fix for an interrupted first migration never finishing (2026-12-12).
     func testInterruptedFirstTradeMigrationCanResumeBeforePortfolioIsEstablished() throws {
         // Given: The first migration was interrupted before it established a portfolio.
         let suite = TestDefaultsSuite.makeName("InterruptedFirstTradeMigration-")
@@ -787,6 +791,7 @@ extension CoreDataStoreRecoveryTests {
         Trade(name: symbol, position: Position(unitSize: "10", positionAvgCost: "100", currency: "USD"))
     }
 
+    // Good test: guards the fix for a restore replacing holdings with no safety copy (2026-12-13).
     @MainActor
     func testFailedReadRequiresReadableSQLiteCopyBeforeReplacingHoldings() async throws {
         let model = try failedReadModel()
@@ -832,6 +837,7 @@ extension CoreDataStoreRecoveryTests {
         XCTAssertNil(try manifest.pendingRecoveryURL())
     }
 
+    // Good test: guards the fix for a relaunch undoing a successful restore (2026-12-13).
     @MainActor
     func testInterruptedMigrationCannotReplaceRestoredOrIntentionallyEmptyPortfolio() async throws {
         let model = try failedReadModel()
@@ -849,6 +855,9 @@ extension CoreDataStoreRecoveryTests {
             defaults.set(false, forKey: "tradingInfoMigratedToCoreData")
             defaults.set(try JSONEncoder().encode([holding("LEGACY")]), forKey: "usertrades")
             defaults.set(Data("corrupt".utf8), forKey: "tradingInfoData")
+            // The second pass replaces what the first one stored, and on a busy CI runner this
+            // kind of store has briefly handed back a replaced value (see InMemoryTestDefaults).
+            await settle { !defaults.bool(forKey: CoreDataPortfolioMigrationSafety.establishedKey) }
             do {
                 try await DataMigrationService.shared.performFullMigration()
                 return XCTFail("The corrupt trading info should interrupt the first migration")
@@ -863,7 +872,7 @@ extension CoreDataStoreRecoveryTests {
             let input = try await backup.restoreFromBackup(backupURL: chosen)
             _ = try await model.replacePortfolioTrades(input, keeping: chosen, backupService: backup)
             await model.flushPendingPersistence()
-            XCTAssertTrue(defaults.bool(forKey: CoreDataPortfolioMigrationSafety.establishedKey))
+            await settle { defaults.bool(forKey: CoreDataPortfolioMigrationSafety.establishedKey) }
             try await DataMigrationService.shared.performFullMigration()
             let next = try await service.loadAllTrades()
             XCTAssertEqual(next.map(\.name), replacement.map(\.name))
@@ -871,6 +880,7 @@ extension CoreDataStoreRecoveryTests {
         }
     }
 
+    // Good test: guards the fix for a safety backup overwriting one from the same second (2026-12-13).
     @MainActor
     func testManualAndSafetyBackupsInSameSecondPreserveBothFiles() async throws {
         _ = try failedReadModel()

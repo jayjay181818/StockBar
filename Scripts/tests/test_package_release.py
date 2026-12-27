@@ -71,6 +71,7 @@ class CoverageInstrumentationTests(unittest.TestCase):
         # The stand-in has no frameworks, so the next check is the one that stops it.
         self.assertIn('Sparkle.framework is missing from the build', finished.stderr)
 
+    # Good test: caught this: local paths with the account name in a public build (2026-12-19).
     def test_build_paths_are_refused_without_printing_the_account(self):
         for encoding in ('utf-8', 'utf-16le'):
             with self.subTest(encoding=encoding):

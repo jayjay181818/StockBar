@@ -285,6 +285,7 @@ final class ReminderSchedulerTests: XCTestCase {
         XCTAssertTrue(center.removedIdentifiers.isEmpty)
     }
 
+    // Good test: guards the fix for a reminder sent twice when the clock moved back (2026-12-08).
     /// A time zone change that moves the clock back to before 09:00 must not
     /// send a reminder that has already fired.
     func testAReminderThatFiredIsNotScheduledAgainWhenTheClockMovesBack() async throws {
@@ -300,6 +301,7 @@ final class ReminderSchedulerTests: XCTestCase {
         XCTAssertTrue(center.pending.isEmpty)
     }
 
+    // Good test: guards the fix for reminders removed while the portfolio was loading (2026-12-08).
     /// A portfolio that is not ready gives no rows to plan from. Planning from
     /// nothing would remove every pending reminder, so the pass changes nothing.
     func testWhileThePortfolioIsNotReadyNothingIsRemovedOrAdded() async throws {
@@ -318,6 +320,7 @@ final class ReminderSchedulerTests: XCTestCase {
         XCTAssertEqual(ledger, ledgerBefore)
     }
 
+    // Good test: guards the fix for reminders removed after a failed load (2026-12-13).
     func testFailedInitialLoadPreservesRemindersAndDailyAttemptUntilSuccessfulEmptyRead() async {
         let model = DataModel(currencyConverter: CurrencyConverter(refreshOnInit: false, loadHistoryOnInit: false),
                               startRuntimeServices: false)
@@ -569,6 +572,7 @@ final class ReminderSchedulerTests: XCTestCase {
 
     // MARK: Serialised
 
+    // Good test: guards the fix for each reminder scheduled twice by overlapping updates (2026-12-08).
     func testTwoReconcilesStartedTogetherScheduleEachReminderOnce() async throws {
         rows = [row("a", .payment, "2026-12-10", symbol: "ZZA"),
                 row("b", .payment, "2026-12-11", symbol: "ZZB")]
