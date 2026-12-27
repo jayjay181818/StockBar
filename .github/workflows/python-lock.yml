@@ -1,9 +1,15 @@
 name: Update Python lock
 
-# Once a week, moves the packages in Stockbar/Resources/requirements.lock to
-# their newest releases that are at least a week old and opens a pull request
-# into testing. Direct pins in requirements.txt are not changed here;
-# Dependabot proposes those.
+# Once a week, looks for releases of the Python helper's packages that are at
+# least a week old and opens up to two pull requests into testing:
+#
+#   chore/python-lock-update   the packages that only requirements.lock names
+#   chore/python-pins-update   the exact pins in requirements.txt, with the lock
+#                              to match. Kept apart because these need trying
+#                              against live market data before they are merged.
+#
+# Dependabot does not do this: it cannot write requirements.lock, so CI could
+# never pass on its pull requests.
 on:
   schedule:
     - cron: '17 6 * * 1'   # Mondays 06:17 UTC
@@ -18,15 +24,30 @@ permissions:
 
 jobs:
   update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - mode: --upgrade
+          branch: chore/python-lock-update
+          title: "chore(python): update locked packages"
+          about: Weekly update of the Python helper's locked packages.
+        - mode: --upgrade-pins
+          branch: chore/python-pins-update
+          title: "chore(python): update pinned packages"
+          about: Weekly update of the exact pins in `requirements.txt`, with the lock to match. Try it against live market data before merging.
+    name: update (${{ matrix.mode }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write        # push the update branch
       pull-requests: write   # open the pull request
-      actions: write         # start CI on the update branch
+      actions: write         # start CI on the update branch, delete a run
     env:
       GH_TOKEN: ${{ github.token }}
-      BRANCH: chore/python-lock-update
+      BRANCH: ${{ matrix.branch }}
+      TITLE: ${{ matrix.title }}
+      ABOUT: ${{ matrix.about }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
@@ -35,34 +56,72 @@ jobs:
     - name: Install uv
       run: python3 -m pip install --quiet --user uv && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-    - name: Upgrade the lock
-      run: bash script/update_python_lock.sh --upgrade
+    - name: Upgrade the packages
+      run: bash script/update_python_lock.sh ${{ matrix.mode }}
 
     - name: Open or refresh the pull request
+      id: publish
       run: |
-        if git diff --quiet -- Stockbar/Resources/requirements.lock; then
+        files=(Stockbar/Resources/requirements.txt Stockbar/Resources/requirements.lock)
+        if git diff --quiet -- "${files[@]}"; then
           echo "Nothing to update."
           exit 0
         fi
+        bot="41898282+github-actions[bot]@users.noreply.github.com"
+        # The push below replaces the branch, so keep away from other people's work.
+        if git fetch --quiet --depth=1 origin "$BRANCH" 2>/dev/null \
+            && [[ "$(git log -1 --format=%ae FETCH_HEAD)" != "$bot" ]]; then
+          echo "::notice::Somebody else has committed to $BRANCH, so it was left as it is."
+          exit 0
+        fi
         {
-          echo "Weekly update of the Python helper's locked packages. Only releases at least a week old are taken."
+          echo "$ABOUT Only releases at least a week old are taken."
           echo
           echo '```diff'
           git diff --unified=0 -- Stockbar/Resources/requirements.lock | grep -E '^[+-][A-Za-z0-9_.-]+==' || true
           echo '```'
           echo
-          echo "CI was started on this branch by the update workflow; its result appears in the checks below."
+          # GitHub leaves a run that a workflow starts out of the pull
+          # request's checks, so the result is shown here.
+          ci="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/ci.yml"
+          echo "[![CI result]($ci/badge.svg?branch=$BRANCH&event=workflow_dispatch)]($ci?query=branch:$BRANCH)"
+          echo
+          echo "This is the CI result for this branch. GitHub does not list it in the checks below, because a workflow started it."
         } > "$RUNNER_TEMP/body.md"
         git config user.name "github-actions[bot]"
-        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git config user.email "$bot"
         git checkout -B "$BRANCH"
-        git add Stockbar/Resources/requirements.lock
-        git commit -m "chore(python): update locked packages"
+        git add -- "${files[@]}"
+        git commit -m "$TITLE"
         git push --force origin "$BRANCH"
         if gh pr view "$BRANCH" --json state --jq .state 2>/dev/null | grep -qx OPEN; then
           gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/body.md"
         else
           gh pr create --base testing --head "$BRANCH" \
-            --title "chore(python): update locked packages" --body-file "$RUNNER_TEMP/body.md"
+            --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
         fi
         gh workflow run ci.yml --ref "$BRANCH"
+        echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+    # GitHub also makes a CI run for the pull request itself. Because a workflow
+    # opened it, that run waits for somebody to approve it, and is marked as
+    # failed when the pull request closes. The run started above tests the same
+    # commit, so the waiting one is deleted.
+    - name: Delete the CI run that waits for approval
+      if: steps.publish.outputs.commit
+      env:
+        COMMIT: ${{ steps.publish.outputs.commit }}
+      run: |
+        runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$COMMIT"
+        for _ in {1..12}; do
+          sleep 5
+          waiting="$(gh api "$runs" --jq '.workflow_runs[] | select(.conclusion == "action_required") | .id')" || continue
+          if [[ -n "$waiting" ]]; then
+            for run in $waiting; do
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$run" \
+                || echo "::warning::Could not delete run $run. It does no harm, but it will count as a failure."
+            done
+            exit 0
+          fi
+        done
+        echo "No run is waiting for approval."
