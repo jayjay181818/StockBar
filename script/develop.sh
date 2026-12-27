@@ -8,20 +8,23 @@ usage() {
 Usage: bash script/develop.sh <action> [argument]
   build                       Compile only; no app launch or process termination
   build-release               The same for the Release configuration
-  test [Target/Class[/method]] Run XCTest (all tests if no filter)
+  test [Target/Class[/method]] Run XCTest. With no filter: all tests, four classes at a
+                              time (one in CI), or as many as STOCKBAR_TEST_WORKERS says
   python-tests                Offline Python syntax and unit tests
+  tooling-tests               Offline tests of the scripts and workflows, several at a time
   checks                      Lint and all invariant/documentation validators
   docs-check                  Documentation links, duplicates and size review
   coverage                    Full XCTest run with coverage; prints the least-covered files
   acceptance <manifest.json>  Isolated harness; remains attached to its app
   run                         Explicit normal-app build and launch
-Environment: PYTHON, STOCKBAR_DERIVED_DATA, STOCKBAR_LOG_DIR, STOCKBAR_RESULT_DIR
+Environment: PYTHON, STOCKBAR_DERIVED_DATA, STOCKBAR_LOG_DIR, STOCKBAR_RESULT_DIR,
+             STOCKBAR_TEST_DIAGNOSTICS
 HELP
 }
 action="${1:-help}"
 case "$action" in
   help|--help|-h) usage; exit 0 ;;
-  build|build-release|python-tests|checks|docs-check|coverage|run) [[ $# -eq 1 ]] || { usage >&2; exit 64; } ;;
+  build|build-release|python-tests|tooling-tests|checks|docs-check|coverage|run) [[ $# -eq 1 ]] || { usage >&2; exit 64; } ;;
   test) [[ $# -le 2 ]] || { usage >&2; exit 64; }
     if [[ $# -eq 2 && ! "$2" =~ ^StockbarTests/[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)?$ ]]; then
       echo 'Test filter must be StockbarTests/ClassName[/methodName].' >&2; exit 64
@@ -50,6 +53,15 @@ configuration=Debug
 [[ "$action" == build-release ]] && configuration=Release
 xcode_args=(-project "$ROOT_DIR/Stockbar.xcodeproj" -scheme Stockbar -configuration "$configuration"
   -destination 'platform=macOS' -derivedDataPath "$derived_data" CODE_SIGNING_ALLOWED=NO)
+# By default Xcode adds an archive of the whole Mac's system log to the result
+# of every full test run and every failed one. That takes far longer than a
+# failing test does, and the failure itself is reported without it. CI keeps
+# it, because a runner cannot be looked at afterwards.
+if [[ "$action" == test || "$action" == coverage ]]; then
+  test_diagnostics=never
+  [[ "${CI:-}" == true ]] && test_diagnostics=on-failure
+  xcode_args+=(-collect-test-diagnostics "${STOCKBAR_TEST_DIAGNOSTICS:-$test_diagnostics}")
+fi
 # A fresh result bundle per run; CI uploads it when the tests fail.
 new_result_bundle() {
   mkdir -p "$result_dir"
@@ -64,7 +76,23 @@ run_action() {
       if [[ $# -eq 2 ]]; then
         xcodebuild test "${xcode_args[@]}" -resultBundlePath "$(new_result_bundle test)" "-only-testing:$2"
       else
-        xcodebuild test "${xcode_args[@]}" -resultBundlePath "$(new_result_bundle test)"
+        workers=4
+        # CI runners are smaller, and tests with real timers have failed on busy
+        # ones, so they keep to one class after another.
+        [[ "${CI:-}" == true ]] && workers=1
+        workers="${STOCKBAR_TEST_WORKERS:-$workers}"
+        if [[ "$workers" == 1 ]]; then
+          xcodebuild test "${xcode_args[@]}" -resultBundlePath "$(new_result_bundle test)"
+          return
+        fi
+        # Several classes at a time, each in an app process with storage of its
+        # own. Xcode's log then leaves out why a test failed; the summary adds it.
+        bundle="$(new_result_bundle test)"
+        status=0
+        xcodebuild test "${xcode_args[@]}" -resultBundlePath "$bundle" -parallel-testing-enabled YES \
+          -parallel-testing-worker-count "$workers" || status=$?
+        "$python_bin" Scripts/xctest_summary.py "$bundle" || [[ "$status" -ne 0 ]] || status=1
+        return "$status"
       fi ;;
     coverage)
       bundle="$(new_result_bundle coverage)"
@@ -74,6 +102,7 @@ run_action() {
     python-tests)
       PYTHONPYCACHEPREFIX="$ROOT_DIR/build/python-cache" "$python_bin" -m py_compile Stockbar/Resources/get_stock_data.py Stockbar/Resources/get_ohlc_data.py Stockbar/Resources/get_instrument_events.py Stockbar/Resources/stockbar_worker.py
       PYTHONDONTWRITEBYTECODE=1 "$python_bin" -m unittest discover -s PythonTests -p 'test_*.py' ;;
+    tooling-tests) "$python_bin" -B Scripts/run_tooling_tests.py ;;
     checks)
       mkdir -p "$ROOT_DIR/build/swiftlint-cache"
       swiftlint lint --cache-path "$ROOT_DIR/build/swiftlint-cache"

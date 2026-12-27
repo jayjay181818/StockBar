@@ -1,5 +1,6 @@
 """Exercise command side effects and failure propagation without Xcode or app data."""
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -57,6 +58,22 @@ class DevelopmentToolsTests(unittest.TestCase):
         self.assertIn('-only-testing:StockbarTests/ExampleTests/testExample', self.calls.read_text())
         self.assertIn('Full log:', result.stderr)
 
+    def test_system_log_collection_is_off_locally_on_in_ci_and_can_be_chosen(self):
+        self.env.pop('STOCKBAR_TEST_DIAGNOSTICS', None)
+        for name, change, expected in [('local', {'CI': ''}, 'never'), ('CI', {'CI': 'true'}, 'on-failure'),
+                                       ('chosen', {'CI': '', 'STOCKBAR_TEST_DIAGNOSTICS': 'on-failure'}, 'on-failure')]:
+            for args in (('test',), ('test', 'StockbarTests/ExampleTests')):
+                with self.subTest(name, args=args):
+                    self.calls.unlink(missing_ok=True)
+                    self.env.update(change)
+                    self.run_tool(*args)
+                    calls = self.calls.read_text().splitlines()
+                    self.assertEqual(calls[calls.index('-collect-test-diagnostics') + 1], expected)
+        # It is a testing option only.
+        self.calls.unlink()
+        self.assertEqual(self.run_tool('build').returncode, 0)
+        self.assertNotIn('-collect-test-diagnostics', self.calls.read_text())
+
     def test_failure_reports_early_error_hidden_by_build_tail(self):
         self.stub('xcodebuild', 'echo "Example.swift:1: error: fixture failure"\nfor i in {1..100}; do echo "compile progress"; done\nexit 65')
         result = self.run_tool('build')
@@ -64,11 +81,74 @@ class DevelopmentToolsTests(unittest.TestCase):
         self.assertIn('error: fixture failure', result.stderr)
         self.assertLess(len(result.stderr.splitlines()), 25)
 
+    def full_run(self, xcode_exit, results):
+        """`develop.sh test` with a stand-in for the result bundle's reader."""
+        shutil.copy2(REPO / 'Scripts/xctest_summary.py', self.root / 'Scripts')
+        (self.root / 'results.json').write_text(results)
+        self.stub('xcrun', f'cat "{self.root}/results.json"')
+        self.env.update(TEST_XCODE_EXIT=str(xcode_exit), CI='')
+        self.env.pop('STOCKBAR_TEST_WORKERS', None)
+        return self.run_tool('test')
+
+    @staticmethod
+    def bundle(*cases):
+        return json.dumps({'testNodes': [{'nodeType': 'Test Plan', 'children': [
+            {'nodeType': 'Test Suite', 'name': 'ExampleTests', 'children': list(cases)}]}]})
+
+    PASSED = {'nodeType': 'Test Case', 'nodeIdentifier': 'ExampleTests/testGood()', 'result': 'Passed'}
+
+    def test_a_full_run_uses_several_processes_and_a_filtered_one_does_not(self):
+        result = self.full_run(0, self.bundle(self.PASSED))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text().splitlines()
+        self.assertEqual(calls[calls.index('-parallel-testing-enabled') + 1], 'YES')
+        self.assertEqual(calls[calls.index('-parallel-testing-worker-count') + 1], '4')
+        log = next((self.root / 'logs').glob('test.*')).read_text()
+        self.assertIn('Executed 1 tests, with 0 failures', log)
+
+        self.calls.unlink()
+        self.assertEqual(self.run_tool('test', 'StockbarTests/ExampleTests').returncode, 0)
+        self.assertNotIn('-parallel-testing-enabled', self.calls.read_text())
+
+    def test_ci_and_one_worker_run_one_class_after_another(self):
+        for change in ({'CI': 'true'}, {'CI': '', 'STOCKBAR_TEST_WORKERS': '1'}):
+            with self.subTest(change):
+                self.env.pop('STOCKBAR_TEST_WORKERS', None)
+                self.env.update(change)
+                self.calls.unlink(missing_ok=True)
+                self.assertEqual(self.run_tool('test').returncode, 0)
+                self.assertNotIn('-parallel-testing-enabled', self.calls.read_text())
+
+    def test_a_failed_full_run_says_why_and_keeps_the_exit_code(self):
+        failed = {'nodeType': 'Test Case', 'nodeIdentifier': 'ExampleTests/testBad()', 'result': 'Failed', 'children': [
+            {'nodeType': 'Failure Message', 'name': 'XCTAssertEqual failed: left is not right',
+             'sourceLocation': {'filePath': '/src/ExampleTests.swift', 'lineNumber': 7}},
+            {'nodeType': 'Failure Message', 'name': 'Crash: no place is known'}]}
+        result = self.full_run(65, self.bundle(self.PASSED, failed))
+        self.assertEqual(result.returncode, 65)
+        self.assertIn('/src/ExampleTests.swift:7: error: ExampleTests/testBad() : XCTAssertEqual failed: left is not right',
+                      result.stderr)
+        self.assertIn('XCTest: error: ExampleTests/testBad() : Crash: no place is known', result.stderr)
+        self.assertIn('Executed 2 tests, with 1 failures', result.stderr)
+
+    def test_a_full_run_without_results_never_passes(self):
+        for results in ('', '{"testNodes": []}'):
+            with self.subTest(results):
+                self.assertEqual(self.full_run(0, results).returncode, 1)
+        # A build that fails leaves no results; its own exit code is the one to report.
+        self.assertEqual(self.full_run(65, '').returncode, 65)
+
     def test_invalid_input_has_no_build_side_effect(self):
         for args in [('unknown',), ('test', '-bad'), ('build', 'unexpected'), ('acceptance',)]:
             result = self.run_tool(*args)
             self.assertEqual(result.returncode, 64, result.stderr)
         self.assertFalse(self.calls.exists())
+
+    def test_tooling_tests_use_the_parallel_runner_and_keep_its_exit_code(self):
+        self.stub('python-stub', 'printf "%s\\n" "$*" >> "$TEST_CALLS"\nexit 3')
+        self.env['PYTHON'] = str(self.root / 'bin/python-stub')
+        self.assertEqual(self.run_tool('tooling-tests').returncode, 3)
+        self.assertEqual(self.calls.read_text(), '-B Scripts/run_tooling_tests.py\n')
 
     def test_checks_stop_at_first_failure(self):
         self.stub('swiftlint', 'echo FIRST_FAILURE\nexit 23')

@@ -14,7 +14,10 @@ REPO = Path(__file__).resolve().parents[2]
 
 # Passes the preflight and makes a store the fixture can fill, as the app does.
 # Launched normally, it logs one line and exits at once.
-STAND_IN = '''#!{python}
+# A shell starts Python: a `#!` line cannot name an interpreter whose path has a
+# space, and Stockbar's own Python is under "Application Support".
+STAND_IN = '''#!/bin/sh
+"exec" "{python}" "$0" "$@"
 import os, sqlite3, sys
 root = os.environ['STOCKBAR_ACCEPTANCE_ROOT']
 if sys.argv[1:] == ['--acceptance-preflight']:
