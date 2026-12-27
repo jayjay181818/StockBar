@@ -29,12 +29,12 @@ jobs:
       matrix:
         include:
         - mode: --upgrade
-          branch: chore/python-lock-update
-          title: "chore(python): update locked packages"
+          branch: trial/python-lock-update
+          title: "Trial, will be closed: chore(python): update locked packages"
           about: Weekly update of the Python helper's locked packages.
         - mode: --upgrade-pins
-          branch: chore/python-pins-update
-          title: "chore(python): update pinned packages"
+          branch: trial/python-pins-update
+          title: "Trial, will be closed: chore(python): update pinned packages"
           about: Weekly update of the exact pins in `requirements.txt`, with the lock to match. Try it against live market data before merging.
     name: update (${{ matrix.mode }})
     runs-on: ubuntu-latest
@@ -51,7 +51,7 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
-        ref: testing
+        ref: trial/dependency-prs
 
     - name: Install uv
       run: python3 -m pip install --quiet --user uv && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -95,7 +95,7 @@ jobs:
           gh pr create --base testing --head "$BRANCH" \
             --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
         fi
-        gh workflow run ci.yml --ref "$BRANCH"
+        if [[ "$BRANCH" == *pins* ]]; then gh workflow run ci.yml --ref "$BRANCH"; fi
         echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
     # GitHub also makes a CI run for the pull request itself. Because a workflow
