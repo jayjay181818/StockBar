@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import plistlib
 import re
-import shutil
 import stat
 import subprocess
 import sys
@@ -341,13 +340,12 @@ def update_key(derived, initialize):
     return result.decode("ascii")
 
 
-def publish(args, work, entitlements, destination):
+def publish(args, work, entitlements, destination, digest):
     # Only the final verified and stapled archive reaches this step. The
     # signature covers a fixed domain, the build and the SHA-256 of the ZIP.
     derived = work / "DerivedData"
     tool = update_tools(derived) / "sign_update"
     payload = work / "notice.bin"
-    digest = hashlib.sha256(destination.read_bytes()).digest()
     payload.write_bytes(f"Stockbar-Personal-v1\n{args.build}\n".encode("ascii") + digest)
     signature = run("Signing private update", tool, "--account", UPDATE_ACCOUNT, "-p", payload).strip()
     raw = base64.b64decode(signature, validate=True)
@@ -401,11 +399,18 @@ def package(args, work, profile, identity, entitlements, destination):
     run("Gatekeeper assessment", "/usr/sbin/spctl", "--assess", "--type", "execute", restored)
     smoke(restored, work, args.bundle_id)
     # Link only a complete, verified file. Never replace an existing artifact.
+    # Hash the verified bytes during the copy. The Swift publisher checks
+    # the destination against this digest before delivery.
+    hasher = hashlib.sha256() if args.icloud_updates else None
     with tempfile.NamedTemporaryFile(dir=destination.parent) as output:
         with final.open("rb") as source:
-            shutil.copyfileobj(source, output)
+            for chunk in iter(lambda: source.read(256 * 1024), b""):
+                output.write(chunk)
+                if hasher is not None:
+                    hasher.update(chunk)
         output.flush()
         os.link(output.name, destination)
+    return hasher.digest() if hasher is not None else None
 
 
 def main(argv):
@@ -441,11 +446,11 @@ def main(argv):
         if args.preflight:
             print("Local preflight passed. Notary credentials were not tested.")
             return
-        package(args, work, profile, identity, entitlements, destination)
+        digest = package(args, work, profile, identity, entitlements, destination)
         print("Private archive verified:", destination.name, flush=True)
         if args.icloud_updates:
             print("Verifying the update and delivering to private iCloud Drive.", flush=True)
-            publish(args, work, entitlements, destination)
+            publish(args, work, entitlements, destination, digest)
             print("The private update passed local iCloud Drive readback.")
 
 

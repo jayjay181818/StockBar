@@ -231,7 +231,7 @@ class PersonalPackaging(unittest.TestCase):
         self.status, self.unsafe, self.live = status, unsafe, live
         self.process.side_effect = self.fake_tool
         with contextlib.redirect_stdout(io.StringIO()):
-            personal.package(self.args, self.work, self.source, HASH, CLAIMS, self.work / "private.zip")
+            return personal.package(self.args, self.work, self.source, HASH, CLAIMS, self.work / "private.zip")
 
     def test_preflight_accepts_only_an_alias_of_the_isolated_directory(self):
         alias = self.work / "short"
@@ -255,7 +255,7 @@ class PersonalPackaging(unittest.TestCase):
                 personal.smoke(other / "Stockbar.app", other, BUNDLE)
 
     def test_verified_archive_only(self):
-        self.package()
+        self.assertIsNone(self.package())
         calls = [call.args[0] for call in self.process.call_args_list]
         self.assertIn("CODE_SIGNING_ALLOWED=NO", calls[0])
         signing = [cmd for cmd in calls if "--sign" in cmd]
@@ -326,14 +326,19 @@ class PersonalPackaging(unittest.TestCase):
 
     def test_delivery_signs_the_build_and_verified_archive_digest(self):
         archive = self.work / "private.zip"
-        archive.write_bytes(b"fixture")
-        self.args.update_key = "synthetic"
+        self.args.icloud_updates = True
+        self.source.write_bytes(b"fixture" * 100_000)
+        key = base64.b64encode(bytes(range(32))).decode()
+        with mock.patch.object(personal, "update_key", return_value=key):
+            digest = self.package()
+        expected_digest = hashlib.sha256(archive.read_bytes()).digest()
+        self.assertEqual(digest, expected_digest)
         signature = bytes(range(64))
         with mock.patch.object(personal, "run", return_value=base64.b64encode(signature)) as run:
-            personal.publish(self.args, self.work, CLAIMS, archive)
+            personal.publish(self.args, self.work, CLAIMS, archive, digest)
             signing, compile_command, delivery = run.call_args_list
             self.assertEqual(signing.args[2:5], ("--account", "stockbar-private-updates", "-p"))
             self.assertIn("swiftc", compile_command.args)
-            expected = signature + b"Stockbar-Personal-v1\n396.2\n" + hashlib.sha256(b"fixture").digest()
+            expected = signature + b"Stockbar-Personal-v1\n396.2\n" + expected_digest
             self.assertEqual(delivery.args[-2].read_bytes(), expected)
             self.assertEqual(delivery.args[-1], archive)
